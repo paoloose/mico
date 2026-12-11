@@ -30,7 +30,7 @@ const { detailed = false } = Astro.props;
                 <Icon name={d.icon} aria-hidden="true" />
                 <span class="label">{d.label}</span>
                 <span class="file">{d.file}</span>
-                <Icon name={d.href.includes('/actions/') ? 'ph:arrow-up-right' : 'ph:download-simple'} class="go" aria-hidden="true" />
+                <Icon name="ph:download-simple" class="go" aria-hidden="true" />
               </a>
               {detailed && <code class="how">{d.how}</code>}
             </li>
