@@ -35,6 +35,11 @@ fn have(prog: &str) -> bool {
 }
 
 fn browser_available(which: &str) -> bool {
+    if which != "firefox"
+        && let Some(path) = std::env::var_os("MICO_BROWSER_PATH")
+    {
+        return Path::new(&path).is_file();
+    }
     match which {
         "chrome" => have("google-chrome") || have("google-chrome-stable"),
         // Playwright's own builds live in its cache

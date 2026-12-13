@@ -4,6 +4,7 @@
 //
 // Environment:
 //   MICO_BROWSER   chromium channel ("chrome" = installed Google Chrome) or "firefox"
+//   MICO_BROWSER_PATH  optional absolute Chromium executable path, e.g. /usr/bin/brave-browser
 //   MICO_HEADLESS  "0" to show the window (default headless)
 //   MICO_LABEL     device label to select (default "Mico Mic")
 //
@@ -99,7 +100,9 @@ try {
       'media.navigator.permission.disabled': true, 'media.navigator.streams.fake': false,
       'media.cubeb.backend': 'pulse', 'media.autoplay.default': 0 } });
   } else {
-    browser = await chromium.launch({ channel: which === 'chromium' ? undefined : which, headless,
+    const executablePath = process.env.MICO_BROWSER_PATH;
+    browser = await chromium.launch({ executablePath, headless,
+      channel: executablePath || which === 'chromium' ? undefined : which,
       ignoreDefaultArgs: process.env.MICO_PLAYBACK ? ['--mute-audio'] : [], args: [
       '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required',
       '--disable-features=WebRtcAllowInputVolumeAdjustment'] });
