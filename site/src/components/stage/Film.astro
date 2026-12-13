@@ -15,16 +15,14 @@ const path = href('showcase/' + scene);
     <img src={path + '.webp'} alt={description} width="1920" height="1080"
       loading={first ? 'eager' : 'lazy'} fetchpriority={first ? 'high' : 'auto'} />
   </picture>
-  <video muted loop playsinline preload="none" aria-hidden="true">
-    <source media="(max-width: 640px)" data-src={path + '-mobile.mp4'} type="video/mp4" />
-    <source data-src={path + '.mp4'} type="video/mp4" />
-  </video>
+  <video muted loop playsinline preload="none" aria-hidden="true" data-path={path}></video>
   <button type="button" hidden aria-label={'Play ' + scene + ' animation'}>
     <Icon name="ph:play-fill" class="play" /><Icon name="ph:pause-fill" class="pause" />
   </button>
 </figure>
 <script>
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const phone = matchMedia('(max-width: 640px)');
   const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
   for (const film of document.querySelectorAll<HTMLElement>('[data-film]')) {
     const video = film.querySelector('video')!;
@@ -37,9 +35,8 @@ const path = href('showcase/' + scene);
         video.pause();
         return;
       }
-      if (!video.querySelector('source[src]')) {
-        video.querySelectorAll('source').forEach(source => source.src = source.dataset.src!);
-        video.load();
+      if (!video.hasAttribute('src')) {
+        video.src = video.dataset.path + (phone.matches ? '-mobile.mp4' : '.mp4');
       }
       video.play().catch(() => { /* The play button remains available if autoplay is blocked. */ });
     };
@@ -59,6 +56,13 @@ const path = href('showcase/' + scene);
       update();
     }, { threshold: [0, 0.18] }).observe(film);
     document.addEventListener('visibilitychange', update);
+    phone.addEventListener('change', () => {
+      if (!video.hasAttribute('src')) return;
+      film.classList.remove('started');
+      video.removeAttribute('src');
+      video.load();
+      update();
+    });
     reduced.addEventListener('change', () => { manual = undefined; update(); });
   }
 </script>

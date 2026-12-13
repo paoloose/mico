@@ -46,3 +46,12 @@ call settings are illustrative. Never use these meters as measured results.
 Review the opening, connections, poster and loop in both layouts. The frame
 numbers in scripts/showcase.py select the posters. When adding a published
 scene, include it in site/check-films.mjs and the homepage.
+
+## Browser smoke test
+
+After the production build, run `npm --prefix site run preview`. With the browser
+test dependencies installed (`npm --prefix e2e/browser ci`), run
+`MICO_BROWSER_PATH=/usr/bin/brave-browser node e2e/browser/showcase.mjs`.
+Pass the preview URL as the first argument when it uses a different port.
+This checks reduced motion, video playback, offscreen suspension, responsive
+sources and page widths. Desktop and phone screenshots go in `target/showcase/`.
