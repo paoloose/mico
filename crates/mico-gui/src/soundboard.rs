@@ -66,7 +66,7 @@ impl MicoApp {
                     ui.add_space(12.0);
                     if let (Some(graph), Some(node)) = (graph, node.as_ref()) {
                         ui.allocate_ui(
-                            Vec2::new(ui.available_width().min(200.0).max(120.0), 30.0),
+                            Vec2::new(ui.available_width().clamp(120.0, 200.0), 30.0),
                             |ui| {
                                 ui.vertical(|ui| {
                                     self.gain_bar(ui, node, "Level", 12.0);
@@ -76,7 +76,7 @@ impl MicoApp {
                         );
                     }
                     ui.allocate_ui(
-                        Vec2::new(ui.available_width().min(170.0).max(120.0), 18.0),
+                        Vec2::new(ui.available_width().clamp(120.0, 170.0), 18.0),
                         |ui| {
                             ValueBar::db("Next play", &mut self.board.next_gain_db, -30.0, 12.0)
                                 .color(color)
@@ -87,7 +87,7 @@ impl MicoApp {
                         },
                     );
                     ui.allocate_ui(
-                        Vec2::new(ui.available_width().min(150.0).max(120.0), 18.0),
+                        Vec2::new(ui.available_width().clamp(120.0, 150.0), 18.0),
                         |ui| {
                             ValueBar::new("Fade time", &mut self.board.fade_secs, 0.2, 10.0)
                                 .unit("s")
