@@ -67,6 +67,7 @@ pub(crate) fn mico_cli() -> PathBuf {
 
 /// Everything the window shows; public so tests can inspect it.
 pub struct MicoApp {
+    pub show_guide: bool,
     pub link: Box<dyn DaemonLink>,
     pub status: Option<Status>,
     pub clips: Vec<ClipInfo>,
@@ -214,6 +215,7 @@ impl MicoApp {
             view: Default::default(),
             desktop: Default::default(),
             desktop_path: None,
+            show_guide: false,
             session_open: false,
             settings: None,
             settings_asked: false,
@@ -233,6 +235,7 @@ impl MicoApp {
     /// Loads and saves module positions in `desktop.toml` at `path` (without one, they live
     /// in memory only).
     pub fn with_desktop_file(mut self, path: PathBuf) -> Self {
+        self.show_guide = !path.exists();
         self.desktop = crate::desktop::Desktop::load(&path);
         self.patch.collapsed = self.desktop.collapsed.clone();
         if let Some([a, b, c, d]) = self.desktop.patch_view {
@@ -920,6 +923,9 @@ impl MicoApp {
             });
         self.secondary_windows(&ctx);
         self.remove_dialog(&ctx);
+        if running && self.show_guide && self.patch.graph().is_some() && !self.quit_prompt {
+            self.guide(&ctx);
+        }
         self.quit_dialog(&ctx);
         // meters arrive ~30×/s; keep the window fresh while connected
         ctx.request_repaint_after(Duration::from_millis(if running { 33 } else { 250 }));

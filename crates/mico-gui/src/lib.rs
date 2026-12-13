@@ -22,6 +22,7 @@ mod patch;
 mod player;
 mod settings;
 mod soundboard;
+mod welcome;
 mod widgets;
 
 /// Opens a link or file with the desktop's default app: `open` on macOS, the shell's handler

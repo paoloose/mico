@@ -719,6 +719,7 @@ fn main() -> eframe::Result {
                     "inspector" => {
                         app.fx.inspectors.insert("B".into());
                     }
+                    "guide" => app.show_guide = true,
                     "board" => app.view = mico_gui::shell::View::Board("board".into()),
                     "settings" => app.view = mico_gui::shell::View::Settings,
                     _ => {}

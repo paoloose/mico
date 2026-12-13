@@ -63,6 +63,9 @@ impl MicoApp {
     }
 
     fn settings_left(&mut self, ui: &mut Ui) {
+        if ui.button("Getting started").clicked() {
+            self.show_guide = true;
+        }
         theme::card(ui, "Microphone", |ui| self.mic_settings(ui));
         ui.add_space(10.0);
         theme::card(ui, "Tempo", |ui| self.tempo_settings(ui));

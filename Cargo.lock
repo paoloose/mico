@@ -2533,6 +2533,7 @@ dependencies = [
  "eframe",
  "egui",
  "egui_kittest",
+ "hound",
  "mico-config",
  "mico-fx",
  "mico-graph",

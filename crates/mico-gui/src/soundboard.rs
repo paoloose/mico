@@ -158,10 +158,11 @@ impl MicoApp {
                     ui.vertical_centered(|ui| {
                         ui.label(
                             RichText::new(
-                                "No clips yet. Click “Add clips…” or drop WAV / MP3 / OGG / FLAC files here.",
+                                "A soundboard plays short sounds into your mix. Drop audio files here or try three starter sounds.",
                             )
                             .color(theme::DIM),
                         );
+                        if ui.button("Add applause, chime and pop").clicked() { self.add_starters(board); }
                     });
                 });
             return;
