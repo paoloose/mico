@@ -93,6 +93,7 @@ fn status(consumers: u32, warnings: Vec<String>) -> Status {
             })
             .collect(),
         consumers,
+        mic_listeners: vec![],
         latency_ms: 6.8,
         playing: vec![],
         warnings,

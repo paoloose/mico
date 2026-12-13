@@ -804,6 +804,7 @@ impl MicoApp {
                 meter(ui, m.peak, m.rms, "Mico Mic output", 6.0);
                 let limiting = self.meters.limiter_gr_db < -0.5;
                 let apps = self.consumers();
+                let popup_id = ui.scope_id().with(("mic-listeners", &node.id));
                 ui.horizontal(|ui| {
                     let (dot, text) = match apps {
                         _ if self.virtual_mic_unavailable() => {
@@ -816,7 +817,49 @@ impl MicoApp {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
                     ui.painter().circle_filled(r.center(), 3.5, dot);
                     ui.label(RichText::new(text).size(11.0).color(theme::DIM));
+                    if ui
+                        .small_button("ⓘ")
+                        .on_hover_text("Show apps listening to this Mico Mic instance")
+                        .clicked()
+                    {
+                        ui.ctx().data_mut(|data| data.insert_temp(popup_id, true));
+                    }
                 });
+                let mut popup_open = ui
+                    .ctx()
+                    .data(|data| data.get_temp::<bool>(popup_id))
+                    .unwrap_or(false);
+                if popup_open {
+                    let names = self
+                        .status
+                        .as_ref()
+                        .map(|s| s.mic_listeners.clone())
+                        .unwrap_or_default();
+                    let instance = self
+                        .status
+                        .as_ref()
+                        .map(|s| s.virtual_mic_node.clone())
+                        .unwrap_or_else(|| "Mico Mic".into());
+                    egui::Window::new(format!("Listening apps · {instance}"))
+                        .id(popup_id)
+                        .open(&mut popup_open)
+                        .resizable(true)
+                        .show(ui.ctx(), |ui| {
+                            ui.label(format!("Apps recording {}", instance));
+                            ui.add_space(6.0);
+                            if names.is_empty() {
+                                if apps > 0 {
+                                    ui.label("The audio backend reports a listener, but app names are unavailable.");
+                                } else {
+                                    ui.label("No apps are listening right now.");
+                                }
+                            } else {
+                                for name in &names { ui.label(name); }
+                            }
+                        });
+                }
+                ui.ctx()
+                    .data_mut(|data| data.insert_temp(popup_id, popup_open));
                 if limiting {
                     ui.label(
                         RichText::new(format!("Limiting {:.0} dB", self.meters.limiter_gr_db))

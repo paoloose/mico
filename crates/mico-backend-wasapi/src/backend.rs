@@ -104,6 +104,7 @@ struct Reported {
     virtual_mic: Option<bool>,
     devices: Option<Vec<DeviceInfo>>,
     consumers: Option<u32>,
+    mic_listeners: Option<Vec<String>>,
     mic: Option<Option<String>>,
     monitor: Option<Option<String>>,
 }
@@ -151,7 +152,7 @@ impl State {
         (self.events)(e);
     }
 
-    fn report(&mut self, plan: &Plan, consumers: u32) {
+    fn report(&mut self, plan: &Plan, consumers: u32, listeners: Vec<String>) {
         if self.reported.devices.as_ref() != Some(&plan.devices) {
             self.reported.devices = Some(plan.devices.clone());
             self.emit(BackendEvent::Devices(plan.devices.clone()));
@@ -159,6 +160,10 @@ impl State {
         if self.reported.consumers != Some(consumers) {
             self.reported.consumers = Some(consumers);
             self.emit(BackendEvent::Consumers(consumers));
+        }
+        if self.reported.mic_listeners.as_ref() != Some(&listeners) {
+            self.reported.mic_listeners = Some(listeners.clone());
+            self.emit(BackendEvent::MicListeners(listeners));
         }
         // An enumerated endpoint can still refuse capture (permissions,
         // exclusive access). Report it lost until a retry actually succeeds.
@@ -288,6 +293,15 @@ impl State {
         } else {
             0
         };
+        let listeners = if attached {
+            self.snapshot
+                .own(Flow::Capture)
+                .map_or_else(Vec::new, |mic| {
+                    crate::devices::recording_names(&self.enumerator, &mic.id)
+                })
+        } else {
+            Vec::new()
+        };
         // the device knows at once when an app opens Mico Mic; Windows' sessions say how many
         let packets = self.device.status().mic_packets.load(Ordering::Relaxed);
         let transferring = packets != self.last_mic_packets;
@@ -308,7 +322,11 @@ impl State {
             self.emit(BackendEvent::VirtualMicAvailable(available));
         }
         self.apply_mic(&plan);
-        self.report(&plan, if available { consumers } else { 0 });
+        self.report(
+            &plan,
+            if available { consumers } else { 0 },
+            if available { listeners } else { Vec::new() },
+        );
         self.apply_monitor(&plan);
         self.app_sink = plan.app_sink.filter(|_| available);
         self.reconcile_applications();

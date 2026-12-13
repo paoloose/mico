@@ -172,6 +172,47 @@ pub fn recording(e: &IMMDeviceEnumerator, id: &str) -> u32 {
     }
 }
 
+/// Display names of active recording sessions on one input endpoint.
+pub fn recording_names(e: &IMMDeviceEnumerator, id: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    // SAFETY: the COM objects belong to the backend thread.
+    unsafe {
+        let Ok(device) = e.GetDevice(&HSTRING::from(id)) else {
+            return names;
+        };
+        let Ok(manager) = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else {
+            return names;
+        };
+        let Ok(sessions) = manager.GetSessionEnumerator() else {
+            return names;
+        };
+        for i in 0..sessions.GetCount().unwrap_or(0) {
+            let Some(s) = sessions
+                .GetSession(i)
+                .ok()
+                .and_then(|s| s.cast::<IAudioSessionControl2>().ok())
+            else {
+                continue;
+            };
+            if s.GetState().is_ok_and(|st| st == AudioSessionStateActive)
+                && s.GetProcessId().is_ok_and(|pid| pid != std::process::id())
+            {
+                if let Ok(name) = s.GetDisplayName() {
+                    let value = name.to_string().unwrap_or_default();
+                    // SAFETY: IAudioSessionControl allocates the returned string with CoTaskMem.
+                    CoTaskMemFree(Some(name.as_ptr().cast()));
+                    if !value.trim().is_empty() {
+                        names.push(value);
+                    }
+                }
+            }
+        }
+    }
+    names.sort();
+    names.dedup();
+    names
+}
+
 /// Reads the endpoints now.
 pub fn snapshot(e: &IMMDeviceEnumerator) -> Snapshot {
     let mut endpoints = Vec::new();

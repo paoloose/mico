@@ -271,6 +271,34 @@ fn recording_processes(device: AudioObjectID) -> Option<u32> {
     Some(n as u32)
 }
 
+/// Names of processes currently recording from the virtual microphone, when Core Audio exposes them.
+pub(crate) fn recording_process_names(device: AudioObjectID) -> Vec<String> {
+    let Ok(processes) = get_ids(SYSTEM, kAudioHardwarePropertyProcessObjectList, GLOBAL) else {
+        return Vec::new();
+    };
+    let me = std::process::id() as i32;
+    let mut names: Vec<_> = processes
+        .into_iter()
+        .filter(|&p| get::<i32>(p, kAudioProcessPropertyPID, GLOBAL).is_ok_and(|pid| pid != me))
+        .filter(|&p| {
+            get::<u32>(p, kAudioProcessPropertyIsRunningInput, GLOBAL).is_ok_and(|r| r != 0)
+        })
+        .filter(|&p| {
+            get_ids(
+                p,
+                kAudioProcessPropertyDevices,
+                kAudioObjectPropertyScopeInput,
+            )
+            .is_ok_and(|ds| ds.contains(&device))
+        })
+        .filter_map(|p| get_string(p, kAudioObjectPropertyName, GLOBAL))
+        .filter(|name| !name.trim().is_empty())
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
 fn uid(device: AudioObjectID) -> Option<String> {
     get_string(device, kAudioDevicePropertyDeviceUID, GLOBAL)
 }

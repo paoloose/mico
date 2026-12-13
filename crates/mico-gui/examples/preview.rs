@@ -215,6 +215,11 @@ impl Fake {
                 })
                 .collect(),
             consumers: if self.has("live") { 2 } else { 0 },
+            mic_listeners: if self.has("live") {
+                vec!["Discord".into(), "Firefox".into()]
+            } else {
+                vec![]
+            },
             latency_ms: 6.8,
             playing: vec![],
             warnings: vec![],
