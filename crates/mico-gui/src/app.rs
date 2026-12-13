@@ -67,7 +67,7 @@ pub(crate) fn mico_cli() -> PathBuf {
 
 /// Everything the window shows; public so tests can inspect it.
 pub struct MicoApp {
-    meter_refresh_ms: u64,
+    software_rendering: bool,
     pub show_guide: bool,
     pub link: Box<dyn DaemonLink>,
     pub status: Option<Status>,
@@ -206,21 +206,15 @@ impl MicoApp {
             .as_ref()
             .is_some_and(|state| state.adapter.get_info().device_type == wgpu::DeviceType::Cpu)
         {
-            use windows::Win32::System::Threading::{
-                BELOW_NORMAL_PRIORITY_CLASS, GetCurrentProcess, SetPriorityClass,
-            };
-            // Software rasterization can occupy most guest CPUs. Let audio
-            // and browser work preempt it without pinning any CPU cores.
-            // SAFETY: the pseudo-handle refers to this GUI process.
-            let _ = unsafe { SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS) };
-            self.meter_refresh_ms = 66;
+            crate::software_renderer::limit();
+            self.software_rendering = true;
         }
         self
     }
 
     pub fn new(link: Box<dyn DaemonLink>) -> Self {
         Self {
-            meter_refresh_ms: 33,
+            software_rendering: false,
             link,
             status: None,
             clips: Vec::new(),
@@ -950,12 +944,15 @@ impl MicoApp {
             self.guide(&ctx);
         }
         self.quit_dialog(&ctx);
-        // meters arrive ~30×/s; keep the window fresh while connected
-        ctx.request_repaint_after(Duration::from_millis(if running {
-            self.meter_refresh_ms
-        } else {
+        // Meter updates arrive at 30 Hz. Budget fewer redraws on WARP.
+        let refresh_ms = if !running {
             250
-        }));
+        } else if self.software_rendering {
+            if ctx.input(|i| i.focused) { 66 } else { 200 }
+        } else {
+            33
+        };
+        ctx.request_repaint_after(Duration::from_millis(refresh_ms));
     }
 }
 

@@ -332,12 +332,14 @@ fn start_daemon() -> std::io::Result<()> {
         // Do not inherit the software renderer's reduced priority.
         cmd.creation_flags((CREATE_NO_WINDOW | NORMAL_PRIORITY_CLASS).0);
     }
-    let mut child = cmd
-        .env("MICO_GUI_MANAGED", "1")
+    cmd.env("MICO_GUI_MANAGED", "1")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()?;
+        .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    let mut child = crate::software_renderer::spawn_daemon(&mut cmd)?;
+    #[cfg(not(windows))]
+    let mut child = cmd.spawn()?;
     std::thread::spawn(move || {
         let _ = child.wait();
     });

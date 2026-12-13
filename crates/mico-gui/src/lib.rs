@@ -21,6 +21,8 @@ mod now_playing;
 mod patch;
 mod player;
 mod settings;
+#[cfg(windows)]
+mod software_renderer;
 mod soundboard;
 mod welcome;
 mod widgets;
