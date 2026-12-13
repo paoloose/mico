@@ -593,3 +593,10 @@ impl MicoApp {
         });
     }
 }
+
+#[cfg(feature = "showcase")]
+impl MicoApp {
+    pub fn showcase_pad(&self, ui: &mut Ui, index: usize, progress: Option<f32>) {
+        pad(ui, &self.clips[index], 128., progress);
+    }
+}

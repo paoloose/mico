@@ -405,9 +405,31 @@ impl MicoApp {
             .map(|(_, id)| id)
     }
 
+    #[cfg(feature = "showcase")]
+    pub fn showcase_patch(
+        &mut self,
+        ui: &mut Ui,
+        graph: &Graph,
+        positions: &HashMap<String, Pos2>,
+        progress: &[f32],
+    ) {
+        let ports = self.cables_and_ports_layout(graph, positions);
+        self.draw_links(ui, graph, &ports, progress);
+        for node in &graph.nodes {
+            if let Some(at) = positions.get(&node.id) {
+                self.module(ui, graph, node, *at);
+            }
+        }
+        self.port_widgets(ui, graph, &ports);
+    }
+
     fn paint_cables(&self, ui: &Ui, graph: &Graph, ports: &[Port]) {
+        self.draw_links(ui, graph, ports, &[]);
+    }
+
+    fn draw_links(&self, ui: &Ui, graph: &Graph, ports: &[Port], progress: &[f32]) {
         let painter = ui.painter();
-        for l in &graph.links {
+        for (index, l) in graph.links.iter().enumerate() {
             let (Some(a), Some(b)) = (
                 ports.iter().find(|p| p.output && p.end == l.from),
                 ports.iter().find(|p| !p.output && p.end == l.to),
@@ -444,7 +466,20 @@ impl MicoApp {
             } else {
                 color
             };
-            let pts = bezier(a.center, b.center);
+            let mut pts = bezier(a.center, b.center);
+            if let Some(&t) = progress.get(index) {
+                if t <= 0.0 {
+                    continue;
+                }
+                // Left segment of the cubic at t, by de Casteljau subdivision.
+                let [a, b, c, _] = pts;
+                pts = [
+                    a,
+                    a.lerp(b, t),
+                    a.lerp(b, t).lerp(b.lerp(c, t), t),
+                    bezier_point(&pts, t),
+                ];
+            }
             if a.notes {
                 // notes: a dashed cable in the keyboard's color
                 let curve = egui::epaint::CubicBezierShape::from_points_stroke(
