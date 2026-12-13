@@ -4,6 +4,7 @@ A static [Astro](https://astro.build) site. It reads the plugin registry (`../pl
 the install scripts (`../scripts/install/`) at build time, so it needs no server.
 
 ```sh
+cargo xtask showcase  # Linux, see MEDIA.md for prerequisites
 npm ci
 npm run dev       # http://localhost:4321, reloads on edits to plugins/ too
 npm run check     # types and templates
@@ -20,7 +21,6 @@ project `mico` with wrangler on pushes to main, which needs the repository secre
   shows every token and component.
 - `src/components/sections/`: the home page, one file per section, in page order in
   `src/pages/index.astro`.
-- `src/components/stage/`, `src/lib/audio.ts`, `src/lib/visualizer.ts`: the live window, the
-  pads and the visualizer.
-- `src/lib/registry-loader.ts`: the `plugins` content collection.
-- `MEDIA.md`: the screenshots and recordings the page expects.
+- `src/components/stage/Film.astro` handles responsive native films and playback controls.
+- `src/lib/registry-loader.ts` builds the plugins collection.
+- [MEDIA.md](MEDIA.md) covers authoring, rendering and checking videos.

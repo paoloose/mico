@@ -211,6 +211,7 @@ website's latest-release links intact.
 from `plugins/` and serves the install scripts from `scripts/install/`.
 
 ```sh
+cargo xtask showcase      # render the native films (Linux, see site/MEDIA.md)
 npm --prefix site ci
 npm --prefix site run dev      # reloads on edits to plugins/ too
 npm --prefix site run check
@@ -219,8 +220,7 @@ npm --prefix site run build
 
 `.github/workflows/site.yml` builds every change and deploys to the Cloudflare Pages
 project `mico` (https://mico.paoloose.site) with wrangler on pushes to main; it needs the
-repository secret `CLOUDFLARE_API_TOKEN`. Screenshots and recordings the pages expect are
-listed in [`site/MEDIA.md`](../site/MEDIA.md).
+repository secret `CLOUDFLARE_API_TOKEN`. The movie renderer and required tools are documented in [`site/MEDIA.md`](../site/MEDIA.md).
 
 ## Debugging
 

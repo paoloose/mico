@@ -1,31 +1,48 @@
-# Screenshots and recordings for the site
+# Native website films
 
-Drop each file in `src/assets/media/` with the name below; the page picks it up on the next
-build (or instantly under `npm run dev`). Until then a placeholder shows the description.
-Images: `.webp`, `.png`, `.jpg` or `.avif` (Astro resizes them). Videos: `.mp4`, muted,
-seamless loops. Use the dark theme in Mico for every shot.
+From the repository root on Linux, run
 
-| File name | What it shows | Size |
-|---|---|---|
-| `patch-closeup` | A close, slightly angled crop of the Patch: Microphone → RNNoise → Input Sensitivity → Mico Mic, cables lit, meters moving. Shown tilted under the intro paragraph. | 2400×1200 webp, or a 6–8 s mp4 loop |
-| `show-soundboard` | The Soundboard tab: a bank of colourful emoji pads, one playing with its Now playing card and waveform. Portrait crop beside the Soundboard chapter. | 1200×1500 webp (4:5) |
-| `show-modulation` | An LFO moving a plugin control, its From/To range visible; or Vital wired to the Vocoder. Portrait crop beside the Apps chapter. | 1200×1500 webp, or a 4–6 s mp4 loop (4:5) |
-| `platform-linux` | Mico on a GNOME or KDE desktop, Google Meet open beside it with Mico Mic selected. | 1920×1200 webp |
-| `platform-macos` | Mico on macOS, Discord open beside it with Mico Mic selected. | 1920×1200 webp |
-| `platform-windows` | Mico on Windows 11, Zoom's audio settings beside it with Mico Mic selected. | 1920×1200 webp |
-| `og-image` | Social card: the Mico mark and "The microphone you can patch." over the visualizer. Put it in `public/og.png` instead. | 1200×630 png |
+```sh
+cargo xtask showcase
+```
 
-Plugin pages can show their own media later from `plugins/<id>/media/`.
+This requires the workspace Rust toolchain, Python 3.11+, FFmpeg with libx264 and
+libwebp, ffprobe, EGL development files and a surfaceless OpenGL driver.
+On Debian the graphics and encoding packages are libegl-dev, libegl-mesa0,
+libgl1-mesa-dri and ffmpeg. Mesa can use llvmpipe with
+`LIBGL_ALWAYS_SOFTWARE=1`. There is no display, microphone or daemon dependency.
 
-## What is not a screenshot
+The command builds a debug renderer with the opt-in render feature. It writes silent
+60 fps MP4s and WebP posters in `site/public/showcase/`, ignored by Git.
+The desktop films are 1920×1080. Phones get a separate 864×1080 composition.
+The website workflow caches the complete set by source revision inputs.
+Local runs reuse outputs with a matching renderer binary and export script.
+Run the full command after a partial render before building the site.
 
-These are live on the page and need no files:
+## Work on a shot
 
-- **The hero window** is markup (`src/components/stage/HeroWindow.astro`): real module
-  colours and cables, meters that follow the page's audio, six playable pads (keys 1–6), and
-  four views (Patch, Soundboard, Effects, Terminal) picked from its own tabs.
-- **The visualizer** (`src/lib/visualizer.ts`) is a WebGL2 shader fed by the page's audio:
-  the pads, or the visitor's own microphone when they press *Use my microphone*.
-- **The pad sounds** are synthesised with Web Audio (`src/lib/audio.ts`); there are no
-  sample files to license.
-- **Plugin icons** are LED dot-matrix glyphs (`src/lib/glyphs.ts`), one per category.
+```sh
+cargo xtask showcase --scene voice --preview
+cargo xtask showcase --scene hero --frame 400
+cargo xtask showcase --scene board
+```
+
+Previews and zero-based frame captures go to `target/showcase/`. The last
+command updates both production sizes for one scene. The website uses hero,
+voice, board, apps and creative. Use meter for a standalone scope, window for
+the full preview or record for the unreleased review player. These three
+development scenes always write to the preview directory.
+
+Edit `crates/mico-showcase/src/film.rs`. The clock runs at a fixed 60 Hz.
+Use Shot::reveal with a graph node ID, coordinates relative to the camera
+and a start time in seconds. Shot::connect draws the existing canvas cable
+between the named ports. Overlap times to run actions together. Film::width
+controls the field of view. Set positions for both aspect ratios.
+The renderer accepts --transparent for raw premultiplied RGBA output
+(bottom row first). The published films use an opaque canvas.
+
+The preview daemon supplies synthetic data. Plugin controls, waveforms and
+call settings are illustrative. Never use these meters as measured results.
+Review the opening, connections, poster and loop in both layouts. The frame
+numbers in scripts/showcase.py select the posters. When adding a published
+scene, include it in site/check-films.mjs and the homepage.
