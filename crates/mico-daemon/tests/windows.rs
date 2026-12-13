@@ -582,6 +582,26 @@ fn an_application_reaches_mico_mic_and_only_to_mico_moves_it() {
             exclusive: true,
         },
     ));
+    let mut graph = apply(&mut c, graph);
+    c.request(Request::Subscribe {
+        topics: vec![mico_ipc::Topic::Meters],
+    })
+    .unwrap();
+    let output = mico_graph::Endpoint::new("player", "out");
+    assert!(
+        wait_until(Duration::from_secs(8), || matches!(
+            c.next_event(Some(Duration::from_millis(200))),
+            Ok(Some(mico_ipc::Event::Meters(m))) if m.ports.get(&output).is_some_and(|v| v.rms > -65.0)
+                && m.output.rms < -75.0
+        )),
+        "unpatched application did not meter independently"
+    );
+    c.request(Request::Subscribe { topics: vec![] }).unwrap();
+    assert_eq!(
+        policy.get(player_pid).unwrap(),
+        before,
+        "preview redirected playback"
+    );
     graph
         .links
         .push(Link::new("player-call", ("player", "out"), (CALL, "in")));

@@ -35,7 +35,7 @@ use mico_ipc::{
     ErrorCode, GraphInfo, MuteTarget, NodePatch, Request, Response, ServerEnvelope, Switch, Target,
 };
 
-/// Only capture an application if it can actually reach a listener. In particular
+/// Only redirect an application if it can actually reach a listener. In particular
 /// an unplugged or disabled exclusive module must release the app's normal output.
 fn listening(graph: &Graph, node: &Node) -> bool {
     if !matches!(node.kind, NodeKind::Application { .. }) || !node.enabled {
@@ -324,15 +324,9 @@ impl Routing {
         self.graph
             .nodes
             .iter()
-            // PipeWire also meters enabled, unpatched sources for preview.
-            // It must not redirect those sources (see exclusive_applications).
-            .filter(|node| {
-                if cfg!(target_os = "linux") {
-                    node.enabled
-                } else {
-                    listening(&self.graph, node)
-                }
-            })
+            // Enabled sources feed their port meters even before a cable is added.
+            // Redirection is separately gated by exclusive_applications.
+            .filter(|node| node.enabled)
             .filter_map(|node| {
                 let NodeKind::Application { application, .. } = &node.kind else {
                     return None;

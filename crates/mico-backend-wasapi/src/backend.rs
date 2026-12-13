@@ -144,6 +144,9 @@ struct State {
     names: HashMap<PathBuf, String>,
     /// Mico App Sink's endpoint id, once Windows made it.
     app_sink: Option<String>,
+    // Windows may save an override before the browser has switched streams.
+    // Retry once per continuously misplaced session, after normal migration.
+    misplaced: HashMap<u32, (Instant, bool)>,
     routing_policy: Option<(Policy, Ledger)>,
 }
 
@@ -286,22 +289,12 @@ impl State {
         }
         self.playback.restore(&self.enumerator, &self.snapshot);
         let attached = self.device.status().connected.load(Ordering::Acquire);
-        let mut consumers = if attached {
-            self.snapshot.own(Flow::Capture).map_or(0, |mic| {
-                crate::devices::recording(&self.enumerator, &mic.id)
-            })
-        } else {
-            0
-        };
-        let listeners = if attached {
-            self.snapshot
-                .own(Flow::Capture)
-                .map_or_else(Vec::new, |mic| {
-                    crate::devices::recording_names(&self.enumerator, &mic.id)
-                })
-        } else {
-            Vec::new()
-        };
+        let (mut consumers, listeners) = self
+            .snapshot
+            .own(Flow::Capture)
+            .filter(|_| attached)
+            .map(|mic| crate::devices::recording(&self.enumerator, &mic.id))
+            .unwrap_or_default();
         // the device knows at once when an app opens Mico Mic; Windows' sessions say how many
         let packets = self.device.status().mic_packets.load(Ordering::Relaxed);
         let transferring = packets != self.last_mic_packets;
@@ -438,21 +431,40 @@ impl State {
             }
             return;
         };
+        self.misplaced.retain(|pid, _| {
+            procs
+                .iter()
+                .any(|p| p.pid == *pid && p.playing_outside_sink && only.contains(&p.root))
+        });
         if only.is_empty() && ledger.is_empty() {
             return;
         }
         let mut by_exe = BTreeMap::new();
         for p in procs {
-            let captured = only.contains(&p.root);
+            // A dormant browser helper must neither veto the active tree nor
+            // be used to set policy in preference to its playing process.
+            let safe = !p.playing || only.contains(&p.root);
             by_exe
                 .entry(&p.exe)
-                .and_modify(|(_, all_captured): &mut (&SessionProcess, bool)| {
-                    *all_captured &= captured
+                .and_modify(|(best, all_safe): &mut (&SessionProcess, bool)| {
+                    *all_safe &= safe;
+                    if (p.playing_outside_sink, p.playing, only.contains(&p.root))
+                        > (
+                            best.playing_outside_sink,
+                            best.playing,
+                            only.contains(&best.root),
+                        )
+                    {
+                        *best = p;
+                    }
                 })
-                .or_insert((p, captured));
+                .or_insert((p, safe));
         }
         for (exe, (p, all_captured)) in by_exe {
-            let sink = self.app_sink.as_deref().filter(|_| all_captured);
+            let sink = self
+                .app_sink
+                .as_deref()
+                .filter(|_| all_captured && only.contains(&p.root));
             if let Some(sink) = sink {
                 let target = OutputOverrides::both(sink);
                 let before = match policy.get(p.pid) {
@@ -463,6 +475,30 @@ impl State {
                     }
                 };
                 if before == target {
+                    if p.playing_outside_sink {
+                        let (since, retried) = self
+                            .misplaced
+                            .entry(p.pid)
+                            .or_insert_with(|| (Instant::now(), false));
+                        if !*retried && since.elapsed() >= Duration::from_secs(1) {
+                            *retried = true;
+                            // Recreate the policy change on the next poll. Only
+                            // undo overrides we have recovery data for.
+                            match ledger.restore(exe, |saved| policy.set(p.pid, saved)) {
+                                Ok(true) => {
+                                    tracing::info!(app = %p.app, "retrying application output switch")
+                                }
+                                Ok(false) => {
+                                    tracing::warn!(app = %p.app, "no saved output for this session")
+                                }
+                                Err(error) => {
+                                    tracing::warn!(%error, "cannot reset application output")
+                                }
+                            }
+                        }
+                    } else {
+                        self.misplaced.remove(&p.pid);
+                    }
                     continue;
                 }
                 if let Err(e) = ledger.remember(exe, before) {
@@ -592,6 +628,7 @@ fn run(
         reported_apps: None,
         names: HashMap::new(),
         app_sink: None,
+        misplaced: HashMap::new(),
         routing_policy,
     };
     let _ = ready.send(Ok(()));

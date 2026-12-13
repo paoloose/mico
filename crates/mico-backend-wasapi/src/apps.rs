@@ -45,6 +45,7 @@ pub struct SessionProcess {
     pub exe: PathBuf,
     pub app: String,
     pub playing: bool,
+    pub playing_outside_sink: bool,
 }
 
 impl SessionProcess {
@@ -182,7 +183,7 @@ pub fn processes(
     names: &mut HashMap<PathBuf, String>,
 ) -> Vec<SessionProcess> {
     let own = std::process::id();
-    let mut found: HashMap<u32, bool> = HashMap::new();
+    let mut found: HashMap<u32, (bool, bool)> = HashMap::new();
     // SAFETY: COM calls on live objects; every result is checked.
     unsafe {
         for endpoint in endpoints.iter().filter(|d| d.flow == Flow::Render) {
@@ -211,14 +212,16 @@ pub fn processes(
                     continue;
                 }
                 let playing = s.GetState().is_ok_and(|st| st == AudioSessionStateActive);
-                *found.entry(pid).or_default() |= playing;
+                let entry = found.entry(pid).or_default();
+                entry.0 |= playing;
+                entry.1 |= playing && !endpoint.is_own();
             }
         }
     }
     let table = process_table();
     let mut v: Vec<SessionProcess> = found
         .into_iter()
-        .filter_map(|(pid, playing)| {
+        .filter_map(|(pid, (playing, playing_outside_sink))| {
             let exe = exe_path(pid)?;
             let app = names
                 .entry(exe.clone())
@@ -230,6 +233,7 @@ pub fn processes(
                 exe,
                 app,
                 playing,
+                playing_outside_sink,
             })
         })
         .filter(|p| !p.app.eq_ignore_ascii_case("mico") && !p.exe.ends_with("micod-wasapi.exe"))
