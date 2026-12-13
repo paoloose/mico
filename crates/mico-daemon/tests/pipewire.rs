@@ -2157,3 +2157,21 @@ fn a_registry_install_reaches_the_running_daemon() {
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "[]");
     let _ = d.log();
 }
+
+#[test]
+fn managed_mic_follows_the_last_window_even_after_an_abrupt_disconnect() {
+    let Some(stack) = stack() else { return };
+    let mut d = stack
+        .spawn_micod_with(&micod_bin(), &config(""), &[("MICO_GUI_MANAGED", "1")])
+        .unwrap();
+    let _observer = connect(&d.socket);
+    let first = Client::connect(&d.socket, "mico-gui/first").unwrap();
+    let last = Client::connect(&d.socket, "mico-gui/second").unwrap();
+    assert!(stack.wait_node("mico_mic", Duration::from_secs(5)));
+    drop(first);
+    std::thread::sleep(Duration::from_millis(2300));
+    assert!(!d.exited());
+    drop(last);
+    assert_eq!(d.wait_exit(Duration::from_secs(6)), Some(0));
+    assert!(stack.wait_no_node("mico_mic", Duration::from_secs(3)));
+}

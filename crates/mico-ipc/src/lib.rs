@@ -14,6 +14,19 @@
 //! Compatibility: adding fields or variants bumps `minor`; clients ignore unknown fields and
 //! unknown event types. A different `major` is refused during `hello`.
 
+/// Background helpers should never create a console on a Windows desktop.
+pub fn helper_command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    let cmd = std::process::Command::new(program);
+    #[cfg(windows)]
+    let cmd = {
+        use std::os::windows::process::CommandExt;
+        let mut cmd = cmd;
+        cmd.creation_flags(0x0800_0000);
+        cmd
+    };
+    cmd
+}
+
 pub mod client;
 pub mod fx;
 pub mod local;
@@ -35,7 +48,7 @@ pub use settings::{Settings, SettingsPatch};
 /// Envelope version (`"v"`).
 pub const ENVELOPE_VERSION: u32 = 1;
 /// Protocol version spoken by this crate.
-pub const PROTO: Proto = Proto { major: 2, minor: 2 };
+pub const PROTO: Proto = Proto { major: 2, minor: 3 };
 /// Longest line the daemon accepts from a client (a request).
 pub const MAX_LINE: usize = 1 << 20;
 /// Longest line a client accepts from the daemon. Replies can be large: one effect from a
@@ -323,6 +336,8 @@ pub enum Request {
     },
     Doctor,
     Shutdown,
+    /// Explicitly leave a window-managed daemon running after the last window closes.
+    KeepRunning,
     /// Installed effect plugins (from the last scan).
     ListPlugins,
     /// Looks for newly installed plugins (in the background; `plugins_scanned` follows).
@@ -693,6 +708,8 @@ pub struct PluginProblem {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Event {
+    /// Explicit shutdown. Windows must not immediately restart the service.
+    TurningOff,
     Banks {
         names: Vec<String>,
     },

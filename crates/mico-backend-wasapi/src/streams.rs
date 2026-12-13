@@ -28,12 +28,10 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::{HSTRING, Interface, w};
 
-/// The stream buffer asked of Windows: 20 ms.
-pub const BUFFER_100NS: i64 = 200_000;
 /// How full the feeds between a device and the engine are kept: 15 ms (the engine takes
 /// 5 ms at a time, devices give or take about 10 ms).
 const TARGET_FILL: usize = (ENGINE_RATE / 1000 * 15) as usize;
-/// The most frames one device packet may hold (Windows gives at most the buffer: 20 ms).
+/// The most frames one device packet may hold.
 const MAX_PACKET: usize = ENGINE_RATE as usize / 10;
 
 /// This thread in the "Pro Audio" scheduling class while the value lives.
@@ -168,7 +166,7 @@ fn open(
             AUDCLNT_STREAMFLAGS_EVENTCALLBACK
                 | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
                 | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
-            BUFFER_100NS,
+            0, // shared mode: request the endpoint’s minimum buffer
             0,
             &fmt,
             None,

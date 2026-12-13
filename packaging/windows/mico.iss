@@ -35,7 +35,7 @@ WizardStyle=modern
 CloseApplications=yes
 
 [Tasks]
-Name: "autostart"; Description: "Start Mico when I sign in"; GroupDescription: "Startup:"
+Name: "autostart"; Description: "Start Mico when I sign in"; GroupDescription: "Startup:"; Flags: unchecked
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"; Flags: unchecked
 
 [Files]
@@ -52,8 +52,9 @@ Name: "{group}\Mico the Micophone"; Filename: "{app}\mico-gui.exe"
 Name: "{autodesktop}\Mico the Micophone"; Filename: "{app}\mico-gui.exe"; Tasks: desktopicon
 
 [Registry]
-; the daemon starts at sign-in (it has no window; the Mico window connects to it)
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Mico"; ValueData: """{app}\micod.exe"""; Tasks: autostart; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Mico"; Tasks: not autostart; Flags: deletevalue
+; Optional sign-in opens the window so the user can see and stop the microphone.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Mico"; ValueData: """{app}\mico-gui.exe"""; Tasks: autostart; Flags: uninsdeletevalue
 
 [Run]
 ; usbip-win2's own installer: Microsoft-signed drivers; it briefly restarts the USB 3 hubs

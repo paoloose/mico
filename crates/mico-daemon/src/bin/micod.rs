@@ -152,7 +152,7 @@ fn main() {
         );
         std::process::exit(exit::NO_BACKEND);
     };
-    let mut cmd = std::process::Command::new(&path);
+    let mut cmd = mico_ipc::helper_command(&path);
     if cleanup {
         cmd.arg("--cleanup-stale");
     }

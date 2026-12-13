@@ -26,7 +26,7 @@ use crate::streams::{Com, Stream};
 use crate::usb::MicoDevice;
 
 /// How often audio sessions and the USB attachment are checked.
-const POLL: Duration = Duration::from_millis(500);
+const POLL: Duration = Duration::from_millis(200);
 /// How often returned ring halves are freed.
 const TICK: Duration = Duration::from_millis(50);
 /// Let the driver reattach after a USB interruption before retrying ourselves.
@@ -280,7 +280,11 @@ impl State {
             0
         };
         // the device knows at once when an app opens Mico Mic; Windows' sessions say how many
-        if attached && consumers == 0 && self.device.status().mic_open.load(Ordering::Relaxed) {
+        if attached
+            && consumers == 0
+            && (self.device.status().mic_open.load(Ordering::Relaxed)
+                || self.device.status().mic_urbs_queued.load(Ordering::Acquire) > 0)
+        {
             consumers = 1;
         }
         self.snapshot.consumers = consumers;
@@ -325,7 +329,12 @@ impl State {
             .iter()
             .filter_map(|source| {
                 let objects = mico_backend::apps::objects_of(&audio, source);
-                let first = procs.iter().find(|p| objects.first() == Some(&p.pid))?;
+                // A dormant session (often an earlier process of the same
+                // browser) must not win over the one actually playing.
+                let first = procs
+                    .iter()
+                    .filter(|p| objects.contains(&p.pid))
+                    .min_by_key(|p| (!p.playing, p.pid))?;
                 let key = source.source_key();
                 let only = self.cfg.exclusive_applications.contains(&key);
                 Some((key, (first.root, first.app.clone(), only)))
@@ -556,6 +565,7 @@ fn run(
     });
 
     let mut next_poll = Instant::now();
+    let mut usb_recording = false;
     loop {
         match rx.recv_timeout(TICK) {
             Ok(BackendRequest::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -570,8 +580,16 @@ fn run(
             .device_changes
             .as_ref()
             .is_some_and(DeviceChanges::take);
-        if endpoints_changed || Instant::now() >= next_poll {
-            state.reconcile(endpoints_changed || state.device_changes.is_none());
+        // Respond to a call opening the USB input on the next 50 ms tick,
+        // even when Windows has not published a recording session yet.
+        let recording = state.device.status().mic_open.load(Ordering::Relaxed);
+        if endpoints_changed || recording != usb_recording || Instant::now() >= next_poll {
+            usb_recording = recording;
+            state.reconcile(
+                endpoints_changed
+                    || state.device_changes.is_none()
+                    || state.snapshot.own(Flow::Capture).is_none(),
+            );
             next_poll = Instant::now() + POLL;
         }
     }

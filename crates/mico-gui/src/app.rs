@@ -327,7 +327,7 @@ impl MicoApp {
         let (tx, rx) = mpsc::channel();
         let (id, ctx) = (id.to_string(), ctx.clone());
         std::thread::spawn(move || {
-            let result = match std::process::Command::new(mico)
+            let result = match mico_ipc::helper_command(mico)
                 .args(["plugin", "install", &id])
                 .stdin(std::process::Stdio::null())
                 .output()
@@ -569,14 +569,12 @@ impl MicoApp {
             let (title, body) = match self.link.state() {
                 LinkState::Off => (
                     "Mico is off",
-                    "Mico Mic is not available to other apps right now. Apps that were using it \
-                     have switched to another microphone.",
+                    "Turn on Mico to create Mico Mic, then select it as your microphone in your call app.",
                 ),
-                LinkState::Connecting => ("Starting Mico…", ""),
+                LinkState::Connecting => ("Starting Mico…", "Creating Mico Mic for your calls. This can take a few seconds."),
                 _ => (
                     "Can't reach Mico",
-                    "The Mico service is not running or stopped unexpectedly. Run `mico doctor` \
-                     in a terminal for details.",
+                    "Mico Mic could not start. Check your audio devices and try again.",
                 ),
             };
             ui.label(RichText::new(title).size(20.0).strong());
@@ -657,7 +655,8 @@ impl MicoApp {
             return;
         }
         if self.consumers() == 0 {
-            self.power_off();
+            // The last GUI socket closing releases a managed daemon. A headless
+            // daemon or another open window keeps its session.
             return;
         }
         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -699,8 +698,13 @@ impl MicoApp {
                     )
                     .clicked()
                 {
-                    self.allow_close = true;
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    if let Err(e) = self.link.keep_running() {
+                        self.toast(e);
+                        self.quit_prompt = false;
+                    } else {
+                        self.allow_close = true;
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
                 }
                 if ui.button("Cancel").clicked() {
                     self.quit_prompt = false;

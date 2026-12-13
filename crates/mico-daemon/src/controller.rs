@@ -78,6 +78,9 @@ pub struct Controller {
     server: String,
     virtual_mic_available: Option<bool>,
     clients: HashMap<ClientId, Client>,
+    gui_managed: bool,
+    gui_clients: HashSet<ClientId>,
+    gui_deadline: Option<Instant>,
     devices: Vec<DeviceInfo>,
     applications: Vec<mico_backend::Application>,
     mic: Option<DeviceInfo>,
@@ -309,6 +312,10 @@ impl Controller {
             server: String::new(),
             virtual_mic_available,
             clients: HashMap::new(),
+            gui_managed: std::env::var_os("MICO_GUI_MANAGED").is_some(),
+            gui_clients: HashSet::new(),
+            // Also cover a window closed or killed during a slow first launch.
+            gui_deadline: Some(Instant::now() + Duration::from_secs(20)),
             devices: Vec::new(),
             applications: Vec::new(),
             mic: None,
@@ -418,6 +425,9 @@ impl Controller {
             }
             Msg::Disconnected(client) => {
                 self.clients.remove(&client);
+                if self.gui_clients.remove(&client) && self.gui_clients.is_empty() {
+                    self.gui_deadline = Some(Instant::now() + Duration::from_secs(2));
+                }
                 if self.mic_holders.remove(&client) {
                     self.mic_hold_changed();
                 }
@@ -451,6 +461,10 @@ impl Controller {
     // ------------------------------------------------------------ periodic work
 
     fn tick(&mut self) {
+        if self.gui_managed && self.gui_deadline.is_some_and(|d| Instant::now() >= d) {
+            self.running = false;
+            return;
+        }
         self.engine.collect_garbage();
         if self.fx.is_some() && !self.scanning && Instant::now() >= self.next_plugin_check {
             self.next_plugin_check = Instant::now() + Duration::from_millis(500);
@@ -674,6 +688,10 @@ impl Controller {
                 }
                 if let Some(connection) = self.clients.get_mut(&client) {
                     connection.protocol_minor = proto.minor;
+                    if name.starts_with("mico-gui/") {
+                        self.gui_clients.insert(client);
+                        self.gui_deadline = None;
+                    }
                 }
                 ok(Response::Welcome {
                     proto: PROTO,
@@ -843,7 +861,12 @@ impl Controller {
             Request::Doctor => ok(Response::Doctor {
                 report: self.doctor(),
             }),
+            Request::KeepRunning => {
+                self.gui_managed = false;
+                ok(Response::Ok)
+            }
             Request::Shutdown => {
+                self.broadcast(Topic::State, Event::TurningOff);
                 self.running = false;
                 ok(Response::Ok)
             }
@@ -1064,12 +1087,12 @@ impl Controller {
 
     /// Routing and effect requests (`routing.rs`), then the broadcasts they call for.
     fn routing_request(&mut self, rid: u64, req: &Request) -> ServerEnvelope {
-        let previous_applications = matches!(req, Request::ApplyGraph { .. }).then(|| {
+        let previous_applications = {
             (
                 self.routing.application_sources(),
                 self.routing.exclusive_applications(),
             )
-        });
+        };
         let Some((reply, changed)) = crate::routing::request(
             &mut self.routing,
             rid,
@@ -1085,12 +1108,12 @@ impl Controller {
         self.soundboard.set_boards(self.routing.boards());
         if changed {
             self.mic_hold_changed();
-            if let Some(previous) = previous_applications {
+            {
                 let applications = (
                     self.routing.application_sources(),
                     self.routing.exclusive_applications(),
                 );
-                if applications != previous {
+                if applications != previous_applications {
                     let (apps, exclusive) = applications;
                     self.backend_request(BackendRequest::SetApplications(apps, exclusive));
                 }

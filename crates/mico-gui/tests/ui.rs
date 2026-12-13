@@ -739,11 +739,11 @@ fn stop_all_button_stops_everything() {
 fn shows_whether_apps_are_using_the_virtual_mic() {
     let mock = Mock::default();
     let h = loaded(&mock, 0);
-    h.get_by_label("Ready");
+    h.get_by_label("Mico Mic ready");
     drop(h);
     let mock = Mock::default();
     let h = loaded(&mock, 2);
-    h.get_by_label("On air");
+    h.get_by_label("Mico Mic on air");
     h.get_by_label_contains("On air · 2 apps");
 }
 
@@ -751,7 +751,7 @@ fn shows_whether_apps_are_using_the_virtual_mic() {
 fn the_status_opens_session_details() {
     let mock = Mock::default();
     let mut h = loaded(&mock, 1);
-    h.get_by_label("On air").click();
+    h.get_by_label("Mico Mic on air").click();
     h.run_steps(3);
     h.get_by_label("Session details");
     h.get_by_label("1 app is using Mico Mic");

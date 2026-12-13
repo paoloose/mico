@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use mico_bridge::{Catalog, ScanProblem};
@@ -196,7 +196,7 @@ fn stamp(p: &Path) -> (u128, u64) {
 }
 
 fn scan_in_child(exe: &Path, format: PluginFormat, path: &Path) -> Result<Vec<PluginInfo>, String> {
-    let mut child = Command::new(exe)
+    let mut child = mico_ipc::helper_command(exe)
         .arg("--scan-file")
         .arg(format.prefix())
         .arg(path)

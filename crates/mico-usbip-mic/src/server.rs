@@ -266,6 +266,7 @@ fn urbs(mut conn: TcpStream, source: SharedSource, status: Arc<Status>) -> io::R
                 let status_code = match found {
                     Some(i) => {
                         q.urbs.remove(i);
+                        publish_queue(&q, &status);
                         -ECONNRESET
                     }
                     None => 0,
@@ -320,7 +321,7 @@ fn publish_queue(q: &Queue, status: &Status) {
         .iter()
         .filter(|p| p.submit.ep == MIC_ENDPOINT)
         .count();
-    status.mic_urbs_queued.store(mic as u32, Ordering::Relaxed);
+    status.mic_urbs_queued.store(mic as u32, Ordering::Release);
 }
 
 /// Completes URBs as their frames pass.

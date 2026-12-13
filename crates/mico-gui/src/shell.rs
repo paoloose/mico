@@ -147,8 +147,8 @@ impl MicoApp {
                 ("Mico Mic unavailable".to_string(), theme::WARN)
             }
             LinkState::Connected { .. } => match self.consumers() {
-                0 => ("Ready".to_string(), theme::OK),
-                _ => ("On air".to_string(), theme::LIVE),
+                0 => ("Mico Mic ready".to_string(), theme::OK),
+                _ => ("Mico Mic on air".to_string(), theme::LIVE),
             },
             LinkState::Connecting => ("Connecting…".to_string(), theme::DIM),
             LinkState::Off => ("Off".to_string(), theme::DIM),
@@ -174,7 +174,7 @@ impl MicoApp {
             if r.on_hover_text(tip).clicked() {
                 self.session_open = !self.session_open;
             }
-            let power_width = if self.running() { 34.0 } else { 0.0 };
+            let power_width = if self.running() { 104.0 } else { 0.0 };
             let warning = self
                 .status
                 .as_ref()
@@ -198,7 +198,15 @@ impl MicoApp {
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if self.running() && Icon::Power.button(ui, "Turn off").clicked() {
+                if self.running()
+                    && ui
+                        .add(egui::Button::image_and_text(
+                            Icon::Power.image(ui, theme::TEXT, 15.0),
+                            "Turn off",
+                        ))
+                        .on_hover_text("Stop Mico and remove Mico Mic from all apps")
+                        .clicked()
+                {
                     self.power_off();
                 }
             });

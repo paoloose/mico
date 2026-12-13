@@ -41,6 +41,9 @@ pub trait DaemonLink {
     fn state(&self) -> LinkState;
     /// Turns Mico on (starts the daemon) or off (stops it, which removes Mico Mic).
     fn set_power(&mut self, on: bool);
+    fn keep_running(&mut self) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 struct Pending {
@@ -57,7 +60,7 @@ pub struct SocketLink {
     apply_send_error: Option<String>,
     state: LinkState,
     next_attempt: Instant,
-    tried_start: bool,
+    startup_until: Option<Instant>,
     /// A daemon of another version was asked to stop (once per window).
     replaced: bool,
     /// False after the user turned Mico off: no automatic daemon start until turned on.
@@ -88,7 +91,7 @@ impl SocketLink {
             apply_send_error: None,
             state: LinkState::Connecting,
             next_attempt: Instant::now(),
-            tried_start: false,
+            startup_until: None,
             replaced: false,
             wanted: true,
         }
@@ -113,6 +116,7 @@ impl SocketLink {
                         apply_graph: false,
                     });
                 }
+                self.startup_until = None;
                 self.client = Some(client);
                 self.events = Some(events);
                 // started by someone else (e.g. `mico play`) while we were off
@@ -134,11 +138,20 @@ impl SocketLink {
                 self.next_attempt = Instant::now() + Duration::from_millis(300);
                 Vec::new()
             }
-            Err(ClientError::NotRunning(_)) if !self.tried_start => {
-                self.tried_start = true;
-                start_daemon();
+            Err(ClientError::NotRunning(_)) if self.wanted && self.startup_until.is_none() => {
+                self.startup_until = Some(Instant::now() + Duration::from_secs(15));
+                if let Err(err) = start_daemon() {
+                    self.state = LinkState::Disconnected(format!("Cannot start micod: {err}"));
+                    self.next_attempt = Instant::now() + Duration::from_secs(15);
+                    return Vec::new();
+                }
                 self.state = LinkState::Connecting;
                 self.next_attempt = Instant::now() + Duration::from_millis(300);
+                Vec::new()
+            }
+            Err(_) if self.startup_until.is_some_and(|d| Instant::now() < d) => {
+                self.state = LinkState::Connecting;
+                self.next_attempt = Instant::now() + Duration::from_millis(200);
                 Vec::new()
             }
             Err(e) => {
@@ -173,24 +186,34 @@ impl DaemonLink for SocketLink {
         if let Some(error) = self.apply_send_error.take() {
             out.push(Incoming::GraphApplied(Err(error)));
         }
+        // Drain the terminal event before discarding a disconnected socket.
+        if let Some(ev) = &self.events {
+            while let Ok(e) = ev.try_recv() {
+                if matches!(e, Event::TurningOff) {
+                    self.wanted = false;
+                }
+                out.push(Incoming::Event(e));
+            }
+        }
+        if !self.wanted && self.client.is_some() {
+            self.client = None;
+            self.events = None;
+            self.state = LinkState::Off;
+            self.next_attempt = Instant::now() + Duration::from_secs(2);
+        }
         if self.client.as_ref().is_some_and(|c| !c.is_alive()) {
             self.client = None;
             self.events = None;
             self.state = if self.wanted {
-                LinkState::Disconnected("connection to the Mico daemon lost".into())
+                LinkState::Connecting
             } else {
                 LinkState::Off
             };
             self.next_attempt = Instant::now() + Duration::from_millis(500);
-            self.tried_start = false;
+            self.startup_until = None;
         }
         if self.client.is_none() && Instant::now() >= self.next_attempt {
             out.extend(self.try_connect());
-        }
-        if let Some(ev) = &self.events {
-            while let Ok(e) = ev.try_recv() {
-                out.push(Incoming::Event(e));
-            }
         }
         self.pending
             .retain(|pending| match pending.reply.try_recv() {
@@ -237,10 +260,19 @@ impl DaemonLink for SocketLink {
         self.state.clone()
     }
 
+    fn keep_running(&mut self) -> Result<(), String> {
+        self.client
+            .as_ref()
+            .ok_or("Mico is disconnected")?
+            .request(Request::KeepRunning, Duration::from_secs(2))
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
     fn set_power(&mut self, on: bool) {
         if on {
             self.wanted = true;
-            self.tried_start = false;
+            self.startup_until = None;
             self.state = LinkState::Connecting;
             self.next_attempt = Instant::now();
             return;
@@ -258,50 +290,31 @@ impl DaemonLink for SocketLink {
     }
 }
 
-/// Starts the daemon next to the window's executable, detached and without a console window.
-#[cfg(windows)]
-pub fn start_daemon() {
-    use std::os::windows::process::CommandExt;
-    const DETACHED_PROCESS: u32 = 0x0000_0008;
-    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let micod = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|d| d.join("micod.exe")))
-        .filter(|p| p.exists())
-        .unwrap_or_else(|| PathBuf::from("micod.exe"));
-    let _ = std::process::Command::new(micod)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW)
-        .spawn();
-}
-
-/// Starts the daemon: via its systemd user unit when installed, otherwise directly.
-#[cfg(unix)]
-pub fn start_daemon() {
-    let unit = std::process::Command::new("systemctl")
-        .args(["--user", "start", "mico.service"])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success());
-    if unit {
-        return;
+/// A GUI launch must not start a persistent user service. The daemon tracks
+/// GUI connections so that a crashed window also releases the virtual device.
+fn start_daemon() -> std::io::Result<()> {
+    let name = format!("micod{}", std::env::consts::EXE_SUFFIX);
+    let path = std::env::current_exe()?.with_file_name(&name);
+    let mut cmd = mico_ipc::helper_command(if path.exists() {
+        path
+    } else {
+        PathBuf::from(name)
+    });
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
     }
-    use std::os::unix::process::CommandExt;
-    let micod = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|d| d.join("micod")))
-        .filter(|p| p.exists())
-        .unwrap_or_else(|| PathBuf::from("micod"));
-    let _ = std::process::Command::new(micod)
+    let mut child = cmd
+        .env("MICO_GUI_MANAGED", "1")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        .process_group(0)
-        .spawn();
+        .spawn()?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
 }
 
 /// The AppleScript that asks for audio files on macOS and prints one POSIX path per line.

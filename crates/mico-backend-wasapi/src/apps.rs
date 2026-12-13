@@ -34,7 +34,7 @@ use windows::Win32::System::Threading::{
 use windows::core::{HSTRING, Interface, PWSTR, implement};
 
 use crate::plan::{Endpoint, Flow};
-use crate::streams::{BUFFER_100NS, Event, Stream, capture_with, format};
+use crate::streams::{Event, Stream, capture_with, format};
 
 /// A process with an audio session.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -313,7 +313,7 @@ fn loopback_client(root: u32) -> windows::core::Result<(IAudioClient, Event)> {
             AUDCLNT_STREAMFLAGS_LOOPBACK
                 | AUDCLNT_STREAMFLAGS_EVENTCALLBACK
                 | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
-            BUFFER_100NS,
+            0, // use the shared engine period for process loopback
             0,
             &fmt,
             None,

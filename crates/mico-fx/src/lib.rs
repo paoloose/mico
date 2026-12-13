@@ -228,7 +228,7 @@ impl Fx {
         plugin_path: Option<&std::ffi::OsStr>,
         cache: &Path,
     ) -> Result<Catalog, String> {
-        let mut cmd = Command::new(exe);
+        let mut cmd = mico_ipc::helper_command(exe);
         cmd.arg("--scan")
             .arg("--cache")
             .arg(cache)

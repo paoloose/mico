@@ -69,7 +69,7 @@ fn run_cli(args: Vec<String>, ctx: &egui::Context) -> mpsc::Receiver<Result<Stri
     let (tx, rx) = mpsc::channel();
     let ctx = ctx.clone();
     std::thread::spawn(move || {
-        let result = match std::process::Command::new(crate::app::mico_cli())
+        let result = match mico_ipc::helper_command(crate::app::mico_cli())
             .args(&args)
             .stdin(std::process::Stdio::null())
             .output()

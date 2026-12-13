@@ -134,7 +134,8 @@ fn the_window_imports_and_plays_a_clip_and_patches_real_effects() {
     assert!(stack.wait_node("mico_mic", Duration::from_secs(10)));
     let mut h = window(&d.socket);
     run_until(&mut h, 10, "connected", |h| {
-        h.query_by_label("Ready").is_some() && h.query_by_label("Microphone module").is_some()
+        h.query_by_label("Mico Mic ready").is_some()
+            && h.query_by_label("Microphone module").is_some()
     });
 
     // --- import a clip by dropping a file on the window, then play it from its pad
@@ -323,7 +324,7 @@ fn moving_modules_keeps_the_sound_and_live_edits_change_it() {
     let mut c = Client::connect(&d.socket, "patch-e2e").unwrap();
     let mut h = window(&d.socket);
     run_until(&mut h, 10, "connected", |h| {
-        h.query_by_label("Ready").is_some()
+        h.query_by_label("Mico Mic ready").is_some()
     });
     let end = Instant::now() + Duration::from_secs(10);
     let id = loop {
@@ -435,7 +436,7 @@ fn adds_vital_and_sets_up_the_voice_vocoder() {
         .unwrap();
     let mut h = window(&d.socket);
     run_until(&mut h, 10, "connected", |h| {
-        h.query_by_label("Ready").is_some()
+        h.query_by_label("Mico Mic ready").is_some()
     });
     search_add_menu(&mut h, "Vital");
     run_until(&mut h, 20, "Vital in the add menu", |h| {
