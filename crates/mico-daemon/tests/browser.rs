@@ -154,8 +154,22 @@ fn chromium_playback_reaches_mico_mic_through_a_mix() {
             break;
         }
     }
-    writeln!(input, "done").unwrap();
+    writeln!(input, "capture").unwrap();
     drop(input);
+    for phase in ["raw", "echo"] {
+        let mut line = String::new();
+        output.read_line(&mut line).unwrap();
+        let result: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(result["phase"], phase, "{line}");
+        eprintln!("Same-browser playback through Mico Mic: {line}");
+        assert!(result["samples"].as_u64().unwrap() > 0, "{line}");
+        // Suppression by the browser depends on its echo canceller. Only the
+        // unprocessed stream must preserve the tone.
+        if phase == "raw" {
+            assert_eq!(result["echoCancellation"], false, "{line}");
+            assert!(result["tones"]["1700"].as_f64().unwrap() > -30.0, "{line}");
+        }
+    }
     let mut done = String::new();
     output.read_line(&mut done).unwrap();
     assert!(browser.wait().unwrap().success(), "{done}");

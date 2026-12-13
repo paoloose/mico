@@ -63,11 +63,11 @@ async function devices() {
   return (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput')
     .map(d => ({ label: d.label, id: d.deviceId }));
 }
-async function open(label, processing) {
+async function open(label, processing, echoCancellation = processing) {
   const d = (await devices()).find(d => d.label === label || d.label.startsWith(label));
   if (!d) throw new Error('device not found: ' + label);
   return navigator.mediaDevices.getUserMedia({ audio: {
-    deviceId: { exact: d.id }, echoCancellation: processing, noiseSuppression: processing, autoGainControl: processing } });
+    deviceId: { exact: d.id }, echoCancellation, noiseSuppression: processing, autoGainControl: processing } });
 }
 // Meet-like path: send the mic over WebRTC (Opus) and analyse what the remote side receives.
 async function viaWebRtc(stream, seconds, freqs) {
@@ -124,6 +124,21 @@ try {
     });
     out({ event: 'playing' });
     await waitLine();
+    // Keep playback running in the same browser that consumes Mico Mic.
+    // Vary echo cancellation alone so noise suppression cannot explain a difference.
+    for (const echo of [false, true]) {
+      const result = await page.evaluate(async ([name, enabled]) => {
+        const stream = await open(name, false, enabled);
+        try {
+          const settings = stream.getAudioTracks()[0].getSettings();
+          const reading = await analyse(stream, 2, [1700]);
+          return { ...reading, echoCancellation: settings.echoCancellation };
+        } finally {
+          stream.getTracks().forEach(track => track.stop());
+        }
+      }, [label, echo]);
+      out({ event: 'measure', phase: echo ? 'echo' : 'raw', ...result });
+    }
   } else {
     const devs = await page.evaluate(() => devices());
     out({ event: 'devices', browser: which, version: browser.version(), devices: devs.map(d => d.label) });
