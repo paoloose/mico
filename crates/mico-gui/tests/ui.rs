@@ -1133,3 +1133,58 @@ fn listening_apps_follow_the_current_reader_list() {
     h.run_steps(3);
     h.get_by_label("No apps are listening right now.");
 }
+
+#[test]
+fn recorder_picks_the_call_and_reviews_before_saving() {
+    use mico_ipc::{RecordAction as A, Recording};
+    let mock = Mock::default();
+    let mut h = loaded(&mock, 0);
+    h.get_by_label("Record").click();
+    h.run_steps(4);
+    h.get_by_label("Record an output");
+    h.get(
+        By::new()
+            .role(egui::accesskit::Role::Button)
+            .label("Mico Mic"),
+    )
+    .click();
+    h.run_steps(3);
+    assert!(mock.sent().contains(&Request::Record {
+        action: A::Start {
+            node: mico_graph::CALL.into()
+        }
+    }));
+    let mut t = Recording {
+        node: mico_graph::CALL.into(),
+        recording: true,
+        duration: 3.2,
+        playing: false,
+        position: 0.0,
+        peaks: vec![],
+        saving: false,
+        saved: None,
+        notice: None,
+    };
+    mock.push(Incoming::Event(Event::Recording {
+        take: Some(t.clone()),
+    }));
+    h.run_steps(3);
+    h.get_by_label("Stop · 0:03").click();
+    h.run_steps(3);
+    assert!(mock.sent().contains(&Request::Record { action: A::Stop }));
+    t.recording = false;
+    mock.push(Incoming::Event(Event::Recording { take: Some(t) }));
+    h.run_steps(4);
+    h.get_by_label("Seek recording");
+    h.get_by_label("Play recording").click();
+    h.run_steps(3);
+    assert!(mock.sent().contains(&Request::Record { action: A::Play }));
+    h.get_by_label("Save WAV").click();
+    h.run_steps(3);
+    assert!(mock.sent().iter().any(|r| matches!(
+        r,
+        Request::Record {
+            action: A::Save { .. }
+        }
+    )));
+}

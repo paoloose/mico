@@ -94,6 +94,9 @@ impl MicoApp {
                 ui.add_space(14.0);
                 self.tabs(ui);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if self.running() {
+                        self.record_button(ui);
+                    }
                     let library =
                         ui.add(egui::Button::new("Plugin library").min_size(Vec2::new(0.0, 26.0)));
                     if library
@@ -214,7 +217,11 @@ impl MicoApp {
                         .on_hover_text("Stop Mico and remove Mico Mic from all apps")
                         .clicked()
                 {
-                    self.power_off();
+                    if self.unsaved_take() {
+                        self.toast("Save or discard your recording before turning off Mico.");
+                    } else {
+                        self.power_off();
+                    }
                 }
             });
         });

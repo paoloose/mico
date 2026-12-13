@@ -128,7 +128,7 @@ impl MicoApp {
         let positions = layout(&graph, &self.desktop.routing);
         self.patch.positions = positions.clone();
         // hints last one frame: whatever hovers a picker this frame sets them again
-        self.patch.hint = None;
+        self.patch.hint = self.recorder.hover.take();
         self.patch.hint_param_shown = self.patch.hint_param.take();
 
         let mut view = self.patch.view;

@@ -62,6 +62,18 @@ shows the devices, connection, latency, active consumer count, warnings and diag
 
 The window has three tabs: **Patch**, one tab per open **Soundboard**, and **Settings**.
 
+**Record** opens a list of audio outputs. Hover to highlight a module on the patch,
+then click to start recording. Choose **Mico Mic** for the final call mix. Click **Stop**
+to listen through Headphones, pause or seek on the waveform. Each take stays in memory
+for review (up to five minutes of audio). Save before closing the window. **Save WAV**
+writes a 48 kHz stereo file to the recordings folder beside Mico’s clips, or enter
+a full path. You can then add it to the soundboard.
+
+Click **ⓘ** beside the listener count on Mico Mic to see the apps the system identifies.
+Resize patch cards using the right or bottom edge or the corner. Double-click a handle
+to reset it. The Stereo meter magnifies quiet signals automatically without changing
+the audio level. The Spectrum view shows both channels from 20 Hz to 20 kHz.
+
 **Patch** is where sound goes. Every box is a *module*, and cables carry audio from an
 output port (right) to an input port (left). A fresh profile has three cables:
 

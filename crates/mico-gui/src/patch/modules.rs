@@ -917,6 +917,7 @@ impl MicoApp {
                         .id(popup_id)
                         .open(&mut open)
                         .default_width(300.0)
+                        .default_height(120.0)
                         .vscroll(true)
                         .show(ui.ctx(), |ui| {
                             if apps == 0 {

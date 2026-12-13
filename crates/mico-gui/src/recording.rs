@@ -1,0 +1,181 @@
+//! Patch output picker and private review player.
+use crate::{
+    app::MicoApp,
+    icons::Icon,
+    now_playing::{stamp, waveform},
+    theme,
+};
+use egui::{RichText, Ui};
+use mico_ipc::{RecordAction as Action, Recording, Request};
+
+#[derive(Default)]
+pub(crate) struct Recorder {
+    pub take: Option<Recording>,
+    pub hover: Option<String>,
+    name: String,
+    imported: bool,
+}
+
+impl MicoApp {
+    pub(crate) fn record_button(&mut self, ui: &mut Ui) {
+        if let Some(t) = &self.recorder.take {
+            if t.recording {
+                let label = format!("Stop · {}", stamp(t.duration));
+                if ui
+                    .button(RichText::new(label).strong().color(theme::LIVE))
+                    .on_hover_text(format!("Recording {} · 5 min maximum", t.node))
+                    .clicked()
+                {
+                    self.link.send(Request::Record {
+                        action: Action::Stop,
+                    });
+                }
+            }
+            return;
+        }
+        let Some(graph) = self.patch.graph() else {
+            return;
+        };
+        let sources: Vec<_> = graph
+            .nodes
+            .iter()
+            .filter(|n| n.kind.recordable())
+            .map(|n| (n.id.clone(), self.title(n)))
+            .collect();
+        let button = ui.button(RichText::new("Record").strong().color(theme::LIVE));
+        egui::Popup::menu(&button).show(|ui| {
+            ui.set_min_width(215.0);
+            ui.strong("Record an output");
+            ui.weak("Select to start · up to 5 min");
+            ui.separator();
+            egui::ScrollArea::vertical()
+                .max_height(340.0)
+                .show(ui, |ui| {
+                    for (id, title) in &sources {
+                        let name = if sources.iter().filter(|(_, n)| n == title).count() > 1 {
+                            format!("{title} · {id}")
+                        } else {
+                            title.clone()
+                        };
+                        let row = ui.selectable_label(false, name);
+                        if row.hovered() || row.has_focus() {
+                            self.recorder.hover = Some(id.clone());
+                        }
+                        if row.clicked() {
+                            self.link.send(Request::Record {
+                                action: Action::Start { node: id.clone() },
+                            });
+                            let time = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .unwrap_or_default()
+                                .as_secs();
+                            self.recorder.name = format!("Take {time}");
+                            self.recorder.imported = false;
+                            ui.close();
+                        }
+                    }
+                });
+        });
+    }
+
+    pub(crate) fn review_recording(&mut self, ctx: &egui::Context) {
+        let Some(t) = self.recorder.take.as_ref().filter(|t| !t.recording) else {
+            return;
+        };
+        let title = self
+            .patch
+            .graph()
+            .and_then(|g| g.node(&t.node))
+            .map_or_else(|| t.node.clone(), |n| self.title(n));
+        let mut action = None;
+        egui::Window::new("Review recording")
+            .default_width(364.0)
+            .default_pos(ctx.content_rect().center() - egui::vec2(182.0, 135.0))
+            .collapsible(false)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.strong(title);
+                    ui.weak("Headphones only");
+                });
+                if let Some(msg) = &t.notice {
+                    ui.colored_label(theme::WARN, msg);
+                }
+                if t.duration > 0.0 {
+                    let mut pos = t.position;
+                    if waveform(
+                        ui,
+                        "recording",
+                        Some(&t.peaks),
+                        theme::ACCENT,
+                        &mut pos,
+                        t.duration,
+                        58.0,
+                    )
+                    .changed()
+                    {
+                        action = Some(Action::Seek { seconds: pos });
+                    }
+                    ui.horizontal(|ui| {
+                        let (icon, name, op) = if t.playing {
+                            (Icon::Pause, "Pause recording", Action::Pause)
+                        } else {
+                            (Icon::Play, "Play recording", Action::Play)
+                        };
+                        if icon.button(ui, name).clicked() {
+                            action = Some(op);
+                        }
+                        if Icon::Stop.button(ui, "Rewind recording").clicked() {
+                            action = Some(Action::Stop);
+                        }
+                        ui.monospace(format!("{} / {}", stamp(pos), stamp(t.duration)));
+                    });
+                    ui.separator();
+                    if let Some(path) = &t.saved {
+                        ui.label("Saved WAV");
+                        ui.label(path);
+                        if !self.recorder.imported && ui.button("Add to soundboard").clicked() {
+                            self.link.send(Request::ImportClip {
+                                path: path.clone(),
+                                name: None,
+                                board: None,
+                            });
+                            self.recorder.imported = true;
+                        }
+                    } else {
+                        ui.weak("File name in Mico’s recordings folder or full path");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.recorder.name)
+                                .desired_width(f32::INFINITY),
+                        );
+                    }
+                }
+                ui.horizontal(|ui| {
+                    if t.saved.is_none()
+                        && t.duration > 0.0
+                        && ui
+                            .add_enabled(
+                                !t.saving && !self.recorder.name.trim().is_empty(),
+                                egui::Button::new(if t.saving { "Saving…" } else { "Save WAV" }),
+                            )
+                            .clicked()
+                    {
+                        action = Some(Action::Save {
+                            name: self.recorder.name.clone(),
+                        });
+                    }
+                    if ui
+                        .add_enabled(
+                            !t.saving,
+                            egui::Button::new(if t.saved.is_some() { "Done" } else { "Discard" }),
+                        )
+                        .clicked()
+                    {
+                        action = Some(Action::Discard);
+                    }
+                });
+            });
+        if let Some(action) = action {
+            self.link.send(Request::Record { action });
+        }
+    }
+}

@@ -1,6 +1,7 @@
 //! The window with made-up data and no daemon, for working on the look:
 //! `cargo run -p mico-gui --example preview [-- MODE]`.
 //!
+//! Use `review` to show the recording player.
 //! Modes: `live` (two apps on air), `muted`, `off`, `nofx` (no effects), `apps` (an
 //! application source on the Patch), `meter` (a Meter module on the microphone; `scope`, `spectrum` or `stereo` for its other
 //! views), `keys` (a Keyboard module), `adder` (an Adder grouping two cables), `lfo` (an LFO on a plugin control), `player` (a Player with a
@@ -437,6 +438,26 @@ impl DaemonLink for Fake {
         let mut out = std::mem::take(&mut self.replies);
         if !self.sent_initial {
             self.sent_initial = true;
+            if self.has("review") {
+                out.push(Incoming::Event(Event::Recording {
+                    take: Some(mico_ipc::Recording {
+                        node: mico_graph::CALL.into(),
+                        recording: false,
+                        duration: 8.4,
+                        position: 3.2,
+                        playing: false,
+                        peaks: (0..300)
+                            .map(|i| {
+                                ((i as f32 * 0.076).sin().abs() * ((i * 43 % 140) + 70) as f32)
+                                    as u8
+                            })
+                            .collect(),
+                        saved: None,
+                        saving: false,
+                        notice: None,
+                    }),
+                }));
+            }
             out.push(Incoming::Event(Event::Status(self.status())));
             out.push(Incoming::Event(Event::Devices {
                 devices: vec![

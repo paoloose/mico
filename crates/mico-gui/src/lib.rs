@@ -20,6 +20,7 @@ mod meter_views;
 mod now_playing;
 mod patch;
 mod player;
+mod recording;
 mod settings;
 #[cfg(windows)]
 mod software_renderer;

@@ -424,7 +424,7 @@ fn card(
 }
 
 /// The waveform with the played part lit and a playhead; click or drag to seek.
-fn waveform(
+pub(crate) fn waveform(
     ui: &mut Ui,
     name: &str,
     peaks: Option<&[u8]>,
@@ -522,7 +522,7 @@ fn predict(info: &PlaybackInfo, elapsed: Duration) -> f64 {
     }
 }
 
-fn stamp(seconds: f64) -> String {
+pub(crate) fn stamp(seconds: f64) -> String {
     let s = seconds.max(0.0) as u64;
     if s >= 3600 {
         format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)

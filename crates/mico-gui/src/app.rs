@@ -67,6 +67,7 @@ pub(crate) fn mico_cli() -> PathBuf {
 
 /// Everything the window shows; public so tests can inspect it.
 pub struct MicoApp {
+    pub(crate) recorder: crate::recording::Recorder,
     software_rendering: bool,
     pub show_guide: bool,
     pub link: Box<dyn DaemonLink>,
@@ -215,6 +216,7 @@ impl MicoApp {
     pub fn new(link: Box<dyn DaemonLink>) -> Self {
         Self {
             software_rendering: false,
+            recorder: Default::default(),
             link,
             status: None,
             clips: Vec::new(),
@@ -400,12 +402,14 @@ impl MicoApp {
         let incoming = self.link.poll();
         if !self.running() {
             self.patch.clear();
+            self.recorder = Default::default();
             self.now_playing.clear();
             self.settings = None;
             self.settings_asked = false;
         }
         for inc in incoming {
             match inc {
+                Incoming::Event(Event::Recording { take }) => self.recorder.take = take,
                 Incoming::Event(Event::Status(s)) => self.status = Some(s),
                 Incoming::Event(Event::Clips { clips }) => {
                     self.board
@@ -666,6 +670,13 @@ impl MicoApp {
         choice
     }
 
+    pub(crate) fn unsaved_take(&self) -> bool {
+        self.recorder
+            .take
+            .as_ref()
+            .is_some_and(|t| t.saved.is_none())
+    }
+
     /// Closing the window turns Mico off, but asks first when a call is using Mico Mic.
     fn handle_close(&mut self, ctx: &egui::Context) {
         if self.allow_close || !ctx.input(|i| i.viewport().close_requested()) {
@@ -674,7 +685,7 @@ impl MicoApp {
         if !self.running() {
             return;
         }
-        if self.consumers() == 0 {
+        if self.consumers() == 0 && !self.unsaved_take() {
             // The last GUI socket closing releases a managed daemon. A headless
             // daemon or another open window keeps its session.
             return;
@@ -690,19 +701,25 @@ impl MicoApp {
         let n = self.consumers();
         let r = egui::Modal::new(egui::Id::unique("quit-mico")).show(ctx, |ui| {
             ui.set_max_width(360.0);
-            ui.label(RichText::new("Mico Mic is in use").size(17.0).strong());
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new(format!(
-                    "{} using Mico Mic. Turning Mico off cuts your microphone there.",
-                    if n == 1 {
-                        "An app is".to_string()
-                    } else {
-                        format!("{n} apps are")
-                    }
-                ))
-                .color(theme::DIM),
-            );
+            if self.unsaved_take() {
+                ui.label(RichText::new("Unsaved recording").size(17.0).strong());
+                ui.label("Closing this window discards your take. Cancel to finish saving it.");
+            }
+            if n > 0 {
+                ui.label(RichText::new("Mico Mic is in use").size(17.0).strong());
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(format!(
+                        "{} using Mico Mic. Turning Mico off cuts your microphone there.",
+                        if n == 1 {
+                            "An app is".to_string()
+                        } else {
+                            format!("{n} apps are")
+                        }
+                    ))
+                    .color(theme::DIM),
+                );
+            }
             ui.add_space(12.0);
             ui.horizontal(|ui| {
                 if ui.button("Turn off and quit").clicked() {
@@ -938,6 +955,7 @@ impl MicoApp {
                 crate::shell::View::Board(id) => self.board_view(ui, &id),
                 crate::shell::View::Settings => self.settings_view(ui),
             });
+        self.review_recording(&ctx);
         self.secondary_windows(&ctx);
         self.remove_dialog(&ctx);
         if running && self.show_guide && self.patch.graph().is_some() && !self.quit_prompt {
