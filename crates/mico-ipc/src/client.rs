@@ -144,7 +144,7 @@ impl Client {
                 daemon,
                 backend,
             } => {
-                if proto.major != PROTO.major {
+                if proto.major != PROTO.major || proto.minor < PROTO.minor {
                     return Err(ClientError::Incompatible(format!(
                         "daemon speaks protocol {}.{}, this client {}.{}",
                         proto.major, proto.minor, PROTO.major, PROTO.minor
@@ -380,7 +380,7 @@ mod tests {
     use crate::local::UnixListener;
 
     /// A tiny fake daemon answering hello and echoing play requests as errors.
-    fn fake_daemon(path: &Path) -> std::thread::JoinHandle<()> {
+    fn fake_daemon(path: &Path, version: crate::Proto) -> std::thread::JoinHandle<()> {
         let listener = UnixListener::bind(path).unwrap();
         std::thread::spawn(move || {
             let (stream, _) = listener.accept().unwrap();
@@ -393,7 +393,7 @@ mod tests {
                     Request::Hello { .. } => ServerEnvelope::ok(
                         env.id,
                         Response::Welcome {
-                            proto: PROTO,
+                            proto: version,
                             daemon: "test".into(),
                             backend: "fake".into(),
                         },
@@ -421,10 +421,27 @@ mod tests {
     }
 
     #[test]
+    fn a_stale_minor_is_detected_before_sending_any_feature_requests() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("old.sock");
+        let t = fake_daemon(
+            &path,
+            crate::Proto {
+                minor: PROTO.minor - 1,
+                ..PROTO
+            },
+        );
+        let error = Client::connect(&path, "test").unwrap_err();
+        assert!(matches!(error, ClientError::Incompatible(_)));
+        assert!(error.to_string().contains("mico daemon restart"));
+        t.join().unwrap();
+    }
+
+    #[test]
     fn blocking_client_handshakes_and_queues_events() {
         let dir = tempfile::tempdir().unwrap();
         let sock = dir.path().join("s.sock");
-        let t = fake_daemon(&sock);
+        let t = fake_daemon(&sock, PROTO);
         let mut c = Client::connect(&sock, "test").unwrap();
         assert_eq!(c.welcome().backend, "fake");
         let e = c
@@ -449,7 +466,7 @@ mod tests {
     fn shared_client_routes_replies_and_events() {
         let dir = tempfile::tempdir().unwrap();
         let sock = dir.path().join("s.sock");
-        let t = fake_daemon(&sock);
+        let t = fake_daemon(&sock, PROTO);
         let (c, events) = Client::connect(&sock, "test").unwrap().into_shared();
         let e = c.request(
             Request::Play {

@@ -161,6 +161,7 @@ impl MicoApp {
             },
             LinkState::Connecting => ("Connecting…".to_string(), theme::DIM),
             LinkState::Off => ("Off".to_string(), theme::DIM),
+            LinkState::Incompatible(_) => ("Restart needed".to_string(), theme::WARN),
             LinkState::Disconnected(_) => ("Not connected".to_string(), theme::LIVE),
         };
         ui.horizontal(|ui| {
@@ -330,7 +331,9 @@ impl MicoApp {
                     LinkState::Connected { backend } => format!("Connected ({backend})"),
                     LinkState::Connecting => "Connecting…".into(),
                     LinkState::Off => "Off".into(),
-                    LinkState::Disconnected(why) => format!("Not connected: {why}"),
+                    LinkState::Incompatible(why) | LinkState::Disconnected(why) => {
+                        format!("Not connected: {why}")
+                    }
                 };
                 egui::Grid::new("session-grid")
                     .num_columns(2)

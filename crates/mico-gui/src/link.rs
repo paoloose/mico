@@ -17,6 +17,7 @@ pub enum LinkState {
         backend: String,
     },
     Disconnected(String),
+    Incompatible(String),
     /// The user turned Mico off: the daemon is stopped and Mico Mic does not exist.
     Off,
 }
@@ -62,8 +63,6 @@ pub struct SocketLink {
     state: LinkState,
     next_attempt: Instant,
     startup_until: Option<Instant>,
-    /// A daemon of another version was asked to stop (once per window).
-    replaced: bool,
     /// False after the user turned Mico off: no automatic daemon start until turned on.
     wanted: bool,
 }
@@ -94,7 +93,6 @@ impl SocketLink {
             state: LinkState::Connecting,
             next_attempt: Instant::now(),
             startup_until: None,
-            replaced: false,
             wanted: true,
         }
     }
@@ -148,13 +146,10 @@ impl SocketLink {
                 self.next_attempt = Instant::now() + Duration::from_secs(1);
                 Vec::new()
             }
-            Err(ClientError::Incompatible(_)) if self.wanted && !self.replaced => {
-                // an older or newer daemon cannot serve this window: stop it once and let
-                // the next attempt start this version's
-                self.replaced = true;
-                let _ = mico_ipc::client::shutdown(&self.socket);
-                self.state = LinkState::Connecting;
-                self.next_attempt = Instant::now() + Duration::from_millis(300);
+            Err(ClientError::Incompatible(why)) => {
+                self.startup_until = None;
+                self.state = LinkState::Incompatible(why);
+                self.next_attempt = Instant::now() + Duration::from_secs(3);
                 Vec::new()
             }
             Err(ClientError::NotRunning(_)) if self.wanted && self.startup_until.is_none() => {
@@ -290,6 +285,38 @@ impl DaemonLink for SocketLink {
 
     fn set_power(&mut self, on: bool) {
         self.connecting = None;
+        if on && matches!(self.state, LinkState::Incompatible(_)) {
+            // Only replace a daemon after the user explicitly requests it. Recheck
+            // first in case another window already performed the upgrade.
+            self.wanted = true;
+            self.state = LinkState::Connecting;
+            let socket = self.socket.clone();
+            let (tx, rx) = mpsc::channel();
+            self.connecting = Some(rx);
+            self.next_attempt = Instant::now();
+            std::thread::spawn(move || {
+                let result = (|| {
+                    match Client::connect(&socket, CLIENT) {
+                        Err(ClientError::Incompatible(_)) => mico_ipc::client::shutdown(&socket)?,
+                        other => return other,
+                    }
+                    let until = Instant::now() + Duration::from_secs(5);
+                    loop {
+                        std::thread::sleep(Duration::from_millis(150));
+                        match Client::connect(&socket, CLIENT) {
+                            Err(
+                                ClientError::Incompatible(_)
+                                | ClientError::Closed
+                                | ClientError::Io(_),
+                            ) if Instant::now() < until => continue,
+                            other => return other,
+                        }
+                    }
+                })();
+                let _ = tx.send(result);
+            });
+            return;
+        }
         if on {
             self.wanted = true;
             self.startup_until = None;

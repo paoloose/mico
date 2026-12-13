@@ -670,7 +670,13 @@ impl DaemonLink for Fake {
         out
     }
     fn state(&self) -> LinkState {
-        if self.on {
+        if self.has("stale") {
+            LinkState::Incompatible(format!(
+                "daemon speaks protocol 2.3, this client {}.{}",
+                mico_ipc::PROTO.major,
+                mico_ipc::PROTO.minor
+            ))
+        } else if self.on {
             LinkState::Connected {
                 backend: "pipewire".into(),
             }

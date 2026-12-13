@@ -119,19 +119,8 @@ fn connect(paths: &Paths, autostart: bool) -> Res<Client> {
             start_daemon(&paths.socket())?;
             Ok(Client::connect(&paths.socket(), CLIENT)?)
         }
-        Err(ClientError::Incompatible(why)) if autostart => {
-            replace_daemon(&paths.socket(), &why)?;
-            Ok(Client::connect(&paths.socket(), CLIENT)?)
-        }
         Err(e) => Err(e.into()),
     }
-}
-
-/// Stops a daemon of another version (it cannot serve this client) and starts this one.
-fn replace_daemon(socket: &Path, why: &str) -> Res<()> {
-    eprintln!("mico: replacing the running Mico daemon of another version ({why})");
-    stop_any_daemon(socket)?;
-    start_daemon(socket)
 }
 
 /// Asks any daemon on `socket` to stop, whatever its version, and waits until it is gone.
@@ -1088,7 +1077,7 @@ fn daemon(paths: &Paths, action: DaemonAction) -> Res<()> {
                     println!("micod is already running");
                     return Ok(());
                 }
-                Err(ClientError::Incompatible(why)) => replace_daemon(&paths.socket(), &why)?,
+                Err(e @ ClientError::Incompatible(_)) => return Err(e.into()),
                 Err(_) => start_daemon(&paths.socket())?,
             }
             println!("micod started");

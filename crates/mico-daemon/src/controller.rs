@@ -61,7 +61,6 @@ pub enum Msg {
 }
 
 struct Client {
-    protocol_minor: u32,
     tx: mpsc::Sender<ServerEnvelope>,
     topics: HashSet<Topic>,
 }
@@ -425,7 +424,6 @@ impl Controller {
                 self.clients.insert(
                     client,
                     Client {
-                        protocol_minor: 0,
                         tx,
                         topics: HashSet::new(),
                     },
@@ -691,22 +689,19 @@ impl Controller {
                 client: name,
             } => {
                 tracing::debug!(client = %name, "client connected");
-                if proto.major != PROTO.major {
+                if proto.major != PROTO.major || proto.minor > PROTO.minor {
                     return Some(ServerEnvelope::err(
                         rid,
                         ErrorCode::ProtocolMismatch,
                         format!(
-                            "daemon speaks protocol {}.x, client {}.x",
-                            PROTO.major, proto.major
+                            "daemon speaks protocol {}.{}, client {}.{}",
+                            PROTO.major, PROTO.minor, proto.major, proto.minor
                         ),
                     ));
                 }
-                if let Some(connection) = self.clients.get_mut(&client) {
-                    connection.protocol_minor = proto.minor;
-                    if name.starts_with("mico-gui/") {
-                        self.gui_clients.insert(client);
-                        self.gui_deadline = None;
-                    }
+                if self.clients.contains_key(&client) && name.starts_with("mico-gui/") {
+                    self.gui_clients.insert(client);
+                    self.gui_deadline = None;
                 }
                 ok(Response::Welcome {
                     proto: PROTO,

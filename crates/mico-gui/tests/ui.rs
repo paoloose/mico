@@ -1188,3 +1188,17 @@ fn recorder_picks_the_call_and_reviews_before_saving() {
         }
     )));
 }
+
+#[test]
+fn stale_daemon_requires_explicit_restart() {
+    let mock = Mock::default();
+    *mock.state.borrow_mut() = Some(LinkState::Incompatible("older daemon".into()));
+    let mut h = harness(&mock);
+    h.run_steps(3);
+    h.get_by_label("older daemon");
+    assert!(h.query_by_label("Record").is_none());
+    assert!(mock.sent().is_empty());
+    h.get_by_label("Restart audio server").click();
+    h.run_steps(3);
+    assert_eq!(mock.state(), LinkState::Connecting);
+}

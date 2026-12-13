@@ -12,7 +12,7 @@
 //! ```
 //!
 //! Compatibility: adding fields or variants bumps `minor`; clients ignore unknown fields and
-//! unknown event types. A different `major` is refused during `hello`.
+//! unknown event types. A different major or a daemon older than the client is refused during `hello`.
 
 /// Background helpers should never create a console on a Windows desktop.
 pub fn helper_command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {

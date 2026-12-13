@@ -596,7 +596,11 @@ impl MicoApp {
                     "Turn on Mico to create Mico Mic, then select it as your microphone in your call app.",
                 ),
                 LinkState::Connecting => ("Starting Mico…", "Creating Mico Mic for your calls. This can take a few seconds."),
-                _ => (
+                LinkState::Incompatible(_) => (
+                    "Mico needs a matching audio server",
+                    "The running daemon is a different version. Restart it to use this build. This interrupts calls and stops playback in other Mico windows.",
+                ),
+                LinkState::Disconnected(_) | LinkState::Connected { .. } => (
                     "Can't reach Mico",
                     "Mico Mic could not start. Check your audio devices and try again.",
                 ),
@@ -606,13 +610,18 @@ impl MicoApp {
                 ui.add_space(4.0);
                 ui.label(RichText::new(body).color(theme::DIM));
             }
-            if let LinkState::Disconnected(why) = self.link.state() {
+            if let LinkState::Disconnected(why) | LinkState::Incompatible(why) = self.link.state() {
                 ui.label(RichText::new(why).monospace().size(11.0).color(theme::DIM));
             }
             ui.add_space(14.0);
             if !matches!(self.link.state(), LinkState::Connecting) {
+                let action = if matches!(self.link.state(), LinkState::Incompatible(_)) {
+                    "Restart audio server"
+                } else {
+                    "Turn on"
+                };
                 let b =
-                    egui::Button::new(RichText::new("Turn on").strong().color(theme::ON_ACCENT))
+                    egui::Button::new(RichText::new(action).strong().color(theme::ON_ACCENT))
                         .fill(theme::ACCENT)
                         .min_size(Vec2::new(140.0, 36.0));
                 if ui.add(b).clicked() {
