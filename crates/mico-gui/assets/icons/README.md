@@ -1,7 +1,9 @@
-# Phosphor Fill icons
+# Phosphor icons
 
-These are 64 × 64 alpha masks from the local icons-for-agents Phosphor collection
-(`phosphor/assets/fill/<name>-fill.svg`). The desktop app tints them at draw time.
+These are 64 × 64 alpha masks from the local icons-for-agents Phosphor collection. Controls use
+the filled set (`phosphor/assets/fill/<name>-fill.svg`); Power and Fit use the regular outline set
+(`phosphor/assets/regular/<name>.svg`) to keep those utility actions visually quiet. The desktop
+app tints them at draw time.
 See LICENSE for attribution and terms.
 
 To regenerate a mask from an upstream SVG:
