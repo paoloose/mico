@@ -179,7 +179,7 @@ macOS asks to allow Mico to record **System Audio** (Privacy & Security). An app
 its helpers (a browser's tabs play from helper processes), and is listed while it plays.
 
 On Windows Mico records entire apps, including browser tabs and helper processes with process loopback (Windows build
-20348 or later). Turn off the Application module or disconnect its routes to stop capture. **Only to Mico** sends an app to **Speakers (Mico)** while capture is running.
+20348 or later). An enabled Application module meters audio even without cables. **Only to Mico** sends the app to **Speakers (Mico)** even when disconnected. Connect it to Headphones to listen, or uncheck the box to restore normal playback. Turn off the module to stop capture.
 Mico restores the app's Windows Volume Mixer settings when capture stops or you uncheck the
 option. After a crash, Mico retries restoration when it next sees the app.
 

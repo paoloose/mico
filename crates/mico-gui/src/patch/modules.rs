@@ -623,7 +623,7 @@ impl MicoApp {
                 if cfg!(any(target_os = "linux", target_os = "macos", windows)) {
                     let mut only = *exclusive;
                     let r = ui.checkbox(&mut only, "Only to Mico").on_hover_text(
-                        "Mute this app on its usual speakers while Mico captures it. Uncheck to hear it there too. Turn off the module to stop capture.",
+                        "Mute normal playback even without cables. Connect to Headphones to listen through Mico. Uncheck to restore normal playback or turn off the module to stop capture.",
                     );
                     if r.changed() {
                         let id = node.id.clone();

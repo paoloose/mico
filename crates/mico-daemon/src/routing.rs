@@ -35,21 +35,6 @@ use mico_ipc::{
     ErrorCode, GraphInfo, MuteTarget, NodePatch, Request, Response, ServerEnvelope, Switch, Target,
 };
 
-/// Only redirect an application if it can actually reach a listener. In particular
-/// an unplugged or disabled exclusive module must release the app's normal output.
-fn listening(graph: &Graph, node: &Node) -> bool {
-    if !matches!(node.kind, NodeKind::Application { .. }) || !node.enabled {
-        return false;
-    }
-    let out = Endpoint::new(&node.id, "out");
-    graph.nodes.iter().any(|n| {
-        (n.id == CALL
-            || n.id == HEADPHONES
-            || matches!(n.kind, NodeKind::Meter { .. } | NodeKind::Follower { .. }))
-            && graph.audible(&out, &n.id)
-    })
-}
-
 const SAVE_AFTER: Duration = Duration::from_millis(500);
 
 /// A refused request: protocol error code, message and (for `invalid_graph`) the problems.
@@ -309,7 +294,8 @@ impl Routing {
         self.graph
             .nodes
             .iter()
-            .filter(|node| listening(&self.graph, node))
+            // The checkbox owns playback even when no cable is connected.
+            .filter(|node| node.enabled)
             .filter_map(|node| match &node.kind {
                 NodeKind::Application {
                     application,
@@ -1335,29 +1321,6 @@ mod tests {
 
     fn plugin(id: &str) -> Node {
         Node::new(id, NodeKind::plugin(format!("clap:{id}")))
-    }
-
-    #[test]
-    fn capture_follows_the_live_path() {
-        let mut g = mico_graph::default_graph();
-        g.node_mut(MIC).unwrap().kind = NodeKind::Application {
-            application: Application {
-                id: "app:music".into(),
-                name: "Music".into(),
-                title: None,
-            },
-            exclusive: true,
-        };
-        let active = |g: &Graph| listening(g, g.node(MIC).unwrap());
-        assert!(active(&g));
-        g.node_mut(MIC).unwrap().enabled = false;
-        assert!(!active(&g));
-        g.node_mut(MIC).unwrap().enabled = true;
-        g.node_mut(CALL).unwrap().enabled = false;
-        assert!(!active(&g));
-        g.node_mut(CALL).unwrap().enabled = true;
-        g.links.clear();
-        assert!(!active(&g));
     }
 
     #[test]

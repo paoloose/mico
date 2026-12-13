@@ -323,11 +323,7 @@ fn an_application_only_to_mico_leaves_the_speakers_and_comes_back() {
             exclusive: true,
         },
     ));
-    snapshot
-        .graph
-        .links
-        .push(Link::new("player-call", ("player", "out"), (CALL, "in")));
-    let graph = apply(&mut client, snapshot.graph);
+    let mut graph = apply(&mut client, snapshot.graph);
     let heard = |target: &str, sink: bool| {
         let r = stack.record(target, 1.2, sink).unwrap();
         tone_db(&r[0][24_000..], 750.0)
@@ -337,6 +333,14 @@ fn an_application_only_to_mico_leaves_the_speakers_and_comes_back() {
         "the app still plays on the speakers\n{}",
         daemon.log()
     );
+    assert!(
+        heard("mico_mic", false) < -60.0,
+        "unwired app reached Mico Mic"
+    );
+    graph
+        .links
+        .push(Link::new("player-call", ("player", "out"), (CALL, "in")));
+    let graph = apply(&mut client, graph);
     let call = heard("mico_mic", false);
     assert!(
         (-21.0..=-15.0).contains(&call),

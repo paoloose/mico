@@ -579,7 +579,7 @@ fn an_application_reaches_mico_mic_and_only_to_mico_moves_it() {
         "player",
         NodeKind::Application {
             application: application.unwrap(),
-            exclusive: true,
+            exclusive: false,
         },
     ));
     let mut graph = apply(&mut c, graph);
@@ -601,6 +601,18 @@ fn an_application_reaches_mico_mic_and_only_to_mico_moves_it() {
         policy.get(player_pid).unwrap(),
         before,
         "preview redirected playback"
+    );
+    if let NodeKind::Application { exclusive, .. } = &mut graph.node_mut("player").unwrap().kind {
+        *exclusive = true;
+    }
+    let mut graph = apply(&mut c, graph);
+    assert!(
+        wait_until(Duration::from_secs(5), || policy
+            .get(player_pid)
+            .ok()
+            .as_ref()
+            == Some(&sink)),
+        "checking Only to Mico without cables did not move playback"
     );
     graph
         .links
