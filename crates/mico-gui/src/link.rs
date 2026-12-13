@@ -325,6 +325,13 @@ fn start_daemon() -> std::io::Result<()> {
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
     }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        use windows::Win32::System::Threading::{CREATE_NO_WINDOW, NORMAL_PRIORITY_CLASS};
+        // Do not inherit the software renderer's reduced priority.
+        cmd.creation_flags((CREATE_NO_WINDOW | NORMAL_PRIORITY_CLASS).0);
+    }
     let mut child = cmd
         .env("MICO_GUI_MANAGED", "1")
         .stdin(std::process::Stdio::null())

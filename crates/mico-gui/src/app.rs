@@ -206,6 +206,13 @@ impl MicoApp {
             .as_ref()
             .is_some_and(|state| state.adapter.get_info().device_type == wgpu::DeviceType::Cpu)
         {
+            use windows::Win32::System::Threading::{
+                BELOW_NORMAL_PRIORITY_CLASS, GetCurrentProcess, SetPriorityClass,
+            };
+            // Software rasterization can occupy most guest CPUs. Let audio
+            // and browser work preempt it without pinning any CPU cores.
+            // SAFETY: the pseudo-handle refers to this GUI process.
+            let _ = unsafe { SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS) };
             self.meter_refresh_ms = 66;
         }
         self

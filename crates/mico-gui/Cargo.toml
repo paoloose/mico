@@ -27,6 +27,7 @@ hound.workspace = true
 eframe = { version = "0.38.0", default-features = false, features = ["glow", "wayland", "x11"] }
 
 [target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_System_Threading"] }
 # Direct3D also works with Windows' software renderer when a guest has no GPU driver.
 eframe = { version = "0.38.0", default-features = false, features = ["wgpu_no_default_features"] }
 wgpu = { version = "30.0", default-features = false, features = ["dx12"] }
