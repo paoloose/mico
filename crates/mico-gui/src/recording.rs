@@ -43,7 +43,17 @@ impl MicoApp {
             .map(|n| (n.id.clone(), self.title(n)))
             .collect();
         let button = ui.button(RichText::new("Record").strong().color(theme::LIVE));
-        egui::Popup::menu(&button).show(|ui| {
+        let popup = egui::Popup::menu(&button);
+        #[cfg(feature = "showcase")]
+        let popup = if ui
+            .data(|d| d.get_temp::<bool>(egui::Id::new("showcase-picker")))
+            .unwrap_or_default()
+        {
+            popup.open(true)
+        } else {
+            popup
+        };
+        popup.show(|ui| {
             ui.set_min_width(215.0);
             ui.strong("Record an output");
             ui.weak("Select to start · up to 5 min");
@@ -176,6 +186,54 @@ impl MicoApp {
             });
         if let Some(action) = action {
             self.link.send(Request::Record { action });
+        }
+    }
+}
+
+#[cfg(feature = "showcase")]
+impl MicoApp {
+    /// Drive the production recording picker and review player without writing a file.
+    pub fn showcase_record(&mut self, ui: &mut Ui, t: f32, peaks: &[u8]) {
+        let center = ui.ctx().content_rect().center();
+        let picker = t < 1.4;
+        let recording = t < 3.8;
+        let duration = if recording { (t - 1.4).max(0.) } else { 2.4 };
+        self.recorder.name = "Studio take".into();
+        self.recorder.take = (!picker).then(|| Recording {
+            node: mico_graph::CALL.into(),
+            recording,
+            duration: duration.into(),
+            playing: (3.8..6.2).contains(&t),
+            position: (t - 3.8).clamp(0., 2.4).into(),
+            peaks: peaks.to_vec(),
+            notice: None,
+            saving: false,
+            saved: (t > 6.2).then(|| "Studio take.wav".into()),
+        });
+        if recording {
+            let at = center - egui::vec2(110., if picker { 135. } else { 40. });
+            ui.scope_builder(
+                egui::UiBuilder::new()
+                    .max_rect(egui::Rect::from_min_size(at, egui::vec2(230., 300.))),
+                |ui| {
+                    ui.data_mut(|d| d.insert_temp(egui::Id::new("showcase-picker"), picker));
+                    self.record_button(ui);
+                    if !picker {
+                        let mut pos = f64::from(duration);
+                        waveform(
+                            ui,
+                            "Studio take",
+                            Some(peaks),
+                            theme::LIVE,
+                            &mut pos,
+                            2.4,
+                            58.,
+                        );
+                    }
+                },
+            );
+        } else {
+            self.review_recording(ui.ctx());
         }
     }
 }

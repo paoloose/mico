@@ -46,10 +46,12 @@ impl Shot {
 impl Film {
     pub fn new(scene: &str) -> Self {
         let clock = Rc::new(Cell::new(0.));
-        let fake = support::fixture(
-            &["scope", "apps", "live", "review"].map(String::from),
-            Some(clock.clone()),
-        );
+        let modes = if scene == "window" || scene == "record" {
+            vec!["live".to_owned(), "nofx".to_owned()]
+        } else {
+            vec!["scope".to_owned(), "apps".to_owned(), "live".to_owned()]
+        };
+        let fake = support::fixture(&modes, Some(clock.clone()));
         let mut graph = fake.graph().graph;
         let mut app = MicoApp::new(Box::new(fake));
         app.pump();
@@ -111,9 +113,9 @@ impl Film {
             "board" => 530. + 235. * ease(t, 1., 2.),
             "apps" => 560. + 270. * ease(t, 0.3, 2.),
             "creative" => 630. + 330. * ease(t, 0.5, 2.),
-            "meter" => 320.,
+            "meter" => 520.,
             "window" => 1280.,
-            "record" => 660.,
+            "record" => 790.,
             _ => panic!("unknown scene"),
         }
     }
@@ -127,10 +129,7 @@ impl Film {
         let t = if end < 0.5 { 0. } else { t };
         self.clock.set(t);
         let portrait = r.height() > r.width();
-        if self.scene == "window" {
-            self.app.draw(ui);
-            return;
-        }
+
         self.app.pump();
         let p = ui.painter().clone();
         if !transparent {
@@ -179,7 +178,7 @@ impl Film {
         }
         let play = (t - if self.scene == "hero" { 4.15 } else { 1.4 }).max(0.);
         let m = &mut self.app.meters;
-        m.mixes.insert("headphones".into(), m.output);
+        m.monitor = m.clips;
         for (id, meter) in [("mic", m.mic), ("board", m.clips), ("voc", m.output)] {
             m.ports.insert(mico_graph::Endpoint::new(id, "out"), meter);
         }
@@ -205,6 +204,10 @@ impl Film {
             }
         }
         self.app.showcase_playbacks(playing, &peaks);
+        if self.scene == "window" {
+            self.app.draw(ui);
+            return;
+        }
         match self.scene.as_str() {
             "hero" => {
                 let x = -100. - 385. * move_out;
@@ -253,10 +256,9 @@ impl Film {
                 pads = Some(c + vec2(-198. - 157. * slide, -102.));
                 s.reveal("board", 90., -125., 1.85);
             }
-            "meter" => s.reveal("meter", -130., -92., -1.),
+            "meter" => s.reveal("meter", -130., -125., -1.),
             "record" => {
-                self.app
-                    .showcase_review(ui.ctx(), (8. * ease(t, 0., 4.)).into());
+                self.app.showcase_record(ui, t, &peaks);
             }
             _ => unreachable!(),
         }
@@ -379,4 +381,26 @@ fn cursor(ui: &Ui, at: Pos2, alpha: f32) {
         Color32::WHITE.gamma_multiply(alpha),
         egui::Stroke::new(1., Color32::BLACK.gamma_multiply(alpha)),
     ));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn shots_are_driven_by_absolute_time() {
+        assert_eq!(ease(0., 1., 1.), 0.);
+        assert_eq!(ease(1.5, 1., 1.), 0.5);
+        assert_eq!(ease(3., 1., 1.), 1.);
+        for scene in [
+            "hero", "voice", "apps", "creative", "board", "meter", "record", "window",
+        ] {
+            let film = Film::new(scene);
+            for portrait in [true, false] {
+                assert_eq!(
+                    film.width(0., portrait),
+                    film.width(film.seconds as f32 - 1. / 60., portrait)
+                );
+            }
+        }
+    }
 }

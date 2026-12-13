@@ -53,15 +53,9 @@ pub(crate) fn open_external(target: &str) -> std::io::Result<()> {
 #[cfg(feature = "showcase")]
 impl MicoApp {
     pub fn showcase_playbacks(&mut self, playing: Vec<mico_ipc::PlaybackInfo>, peaks: &[u8]) {
-        self.now_playing.snapshot(playing);
+        self.now_playing.frame(playing);
         for clip in &self.clips {
             self.now_playing.waveform(clip.id.clone(), peaks.to_vec());
         }
-    }
-    pub fn showcase_review(&mut self, ctx: &egui::Context, position: f64) {
-        if let Some(take) = self.recorder.take.as_mut() {
-            take.position = position;
-        }
-        self.review_recording(ctx);
     }
 }

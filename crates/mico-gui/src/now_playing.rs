@@ -11,8 +11,20 @@ use crate::{icons::Icon, theme, widgets::ValueBar};
 struct Row {
     info: PlaybackInfo,
     sampled: Instant,
+    #[cfg(feature = "showcase")]
+    frozen: bool,
     seek: Option<f64>,
     gain: Option<f32>,
+}
+
+impl Row {
+    fn position(&self) -> f64 {
+        #[cfg(feature = "showcase")]
+        if self.frozen {
+            return self.info.position_secs;
+        }
+        predict(&self.info, self.sampled.elapsed())
+    }
 }
 
 #[derive(Default)]
@@ -24,6 +36,14 @@ pub(crate) struct NowPlaying {
 }
 
 impl NowPlaying {
+    #[cfg(feature = "showcase")]
+    pub fn frame(&mut self, playing: Vec<PlaybackInfo>) {
+        self.snapshot(playing);
+        for row in self.rows.values_mut() {
+            row.frozen = true;
+        }
+    }
+
     pub fn clear(&mut self) {
         self.rows.clear();
         self.asked.clear();
@@ -42,6 +62,8 @@ impl NowPlaying {
                     Row {
                         info,
                         sampled,
+                        #[cfg(feature = "showcase")]
+                        frozen: false,
                         seek,
                         gain,
                     },
@@ -84,7 +106,7 @@ impl NowPlaying {
         self.rows
             .values()
             .filter(|r| r.info.clip == clip && r.info.duration_secs > 0.0)
-            .map(|r| (predict(&r.info, r.sampled.elapsed()) / r.info.duration_secs) as f32)
+            .map(|r| (r.position() / r.info.duration_secs) as f32)
             .reduce(f32::max)
     }
 
@@ -164,7 +186,7 @@ fn compact_row(
     let name = clip.map_or("Clip", |c| c.name.as_str());
     let color = clip_color(clip);
     let duration = row.info.duration_secs.max(0.0);
-    let position = predict(&row.info, row.sampled.elapsed());
+    let position = row.position();
     let shown = row.seek.unwrap_or(position);
     let state = row.info.state;
     ui.spacing_mut().item_spacing = Vec2::new(3.0, 1.0);
@@ -284,7 +306,7 @@ fn card(
     let name = clip.map_or("Clip", |c| c.name.as_str());
     let color = clip_color(clip);
     let duration = row.info.duration_secs.max(0.0);
-    let position = predict(&row.info, row.sampled.elapsed());
+    let position = row.position();
     let paused = row.info.state == PlaybackState::Paused;
     let stopping = row.info.state == PlaybackState::Stopping;
     let frame = egui::Frame::new()
