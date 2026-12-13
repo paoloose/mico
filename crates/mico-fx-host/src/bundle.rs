@@ -99,7 +99,11 @@ pub fn default_dirs(os: Os, format: PluginFormat, home: Option<&Path>) -> Vec<Pa
 /// Whether `path` is something to scan as one `format` plugin: a CLAP file (Linux) or bundle
 /// (macOS), a VST3 bundle (or single-file module), a LADSPA library.
 pub fn is_candidate(os: Os, format: PluginFormat, path: &Path) -> bool {
-    let ext = |e: &str| path.extension().is_some_and(|x| x == e);
+    let ext = |e: &str| {
+        path.extension().is_some_and(|x| {
+            x == e || (os == Os::Windows && x.eq_ignore_ascii_case(std::ffi::OsStr::new(e)))
+        })
+    };
     match format {
         PluginFormat::Clap => ext("clap") && (path.is_file() || os == Os::MacOs && path.is_dir()),
         PluginFormat::Vst3 => ext("vst3"),

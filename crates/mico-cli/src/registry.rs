@@ -214,8 +214,7 @@ pub fn install(root: &Path, state_dir: &Path, index: &Index, pick: &PluginPick) 
     }
     let d = pick.download().with_context(|| {
         let how = pick
-            .sources
-            .iter()
+            .install_sources()
             .map(|s| match &s.command {
                 Some(c) => format!("\n  {c}"),
                 None => format!("\n  {}: {}", s.label, s.url),

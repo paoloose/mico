@@ -255,7 +255,7 @@ pub fn run(paths: &Paths, action: PluginCmd, json: bool) -> Res<()> {
             for d in &pick.downloads {
                 println!("  build     {} · sha256 {}", d.platform, d.sha256);
             }
-            for s in &pick.sources {
+            for s in pick.install_sources() {
                 match &s.command {
                     Some(c) => println!("  get       {c}   ({})", s.label),
                     None => println!("  get       {}: {}", s.label, s.url),

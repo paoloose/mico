@@ -588,8 +588,22 @@ fn an_application_reaches_mico_mic_and_only_to_mico_moves_it() {
         daemon.log()
     );
 
-    // unchecked: the app goes back to its own output, and Mico Mic still hears it
+    // Disabling a module must release the exclusive output even if the
+    // user leaves the checkbox checked and all cables in place.
     let mut graph = graph;
+    graph.node_mut("player").unwrap().enabled = false;
+    let mut graph = apply(&mut c, graph);
+    assert!(
+        wait_until(Duration::from_secs(5), || policy
+            .get(player_pid)
+            .ok()
+            .as_ref()
+            == Some(&before)),
+        "disabled player kept its output override"
+    );
+    assert!(heard() < -80.0, "disabled player leaked into Mico Mic");
+    graph.node_mut("player").unwrap().enabled = true;
+    // unchecked: the app goes back to its own output, and Mico Mic still hears it
     if let NodeKind::Application { exclusive, .. } = &mut graph.node_mut("player").unwrap().kind {
         *exclusive = false;
     }

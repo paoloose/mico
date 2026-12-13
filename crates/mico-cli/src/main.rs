@@ -270,7 +270,7 @@ fn print_picks(list: &PluginList, query: Option<&str>) {
             if pick.download().is_some() {
                 println!("  mico plugin install {}", pick.id);
             }
-            for source in &pick.sources {
+            for source in pick.install_sources() {
                 println!("  {}  {}", source.label, source.url);
             }
             if pick.bundled {

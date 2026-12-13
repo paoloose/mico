@@ -39,7 +39,26 @@ fn only_extra() -> bool {
 
 /// The standard folders for `format` on this platform.
 fn default_dirs(format: PluginFormat) -> Vec<PathBuf> {
-    bundle::default_dirs(Os::current(), format, home().as_deref())
+    let mut roots = bundle::default_dirs(Os::current(), format, home().as_deref());
+    if cfg!(windows) {
+        let name = format.label().to_ascii_uppercase();
+        let user = if format == PluginFormat::Lv2 {
+            std::env::var_os("APPDATA").map(PathBuf::from)
+        } else {
+            std::env::var_os("LOCALAPPDATA")
+                .map(|p| PathBuf::from(p).join("Programs").join("Common"))
+        };
+        if let Some(dir) = user.filter(|p| p.is_absolute()) {
+            roots.insert(0, dir.join(&name));
+        }
+        if let Some(dir) = std::env::var_os("CommonProgramFiles")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+        {
+            roots.push(dir.join(name));
+        }
+    }
+    dedup(roots)
 }
 
 pub fn clap_dirs() -> Vec<PathBuf> {
@@ -265,13 +284,12 @@ pub fn scan_all(exe: &Path, cache_path: Option<&Path>) -> Catalog {
     };
     for (format, path) in candidates() {
         let key = path.display().to_string();
-        let binary = (format == PluginFormat::Vst3)
-            .then(|| vst3::binary_path(&path).ok())
-            .flatten();
+        let binary = bundle::binary_path(Os::current(), format, &path).ok();
         let (mtime, size) = stamp(binary.as_deref().unwrap_or(&path));
         let result = match old.files.get(&key) {
             Some(c)
-                if c.mtime == mtime
+                if c.result.is_ok()
+                    && c.mtime == mtime
                     && c.size == size
                     && (format != PluginFormat::Vst3 || old.vst3_version == new.vst3_version) =>
             {

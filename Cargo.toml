@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
 # plugins/* also holds registry entries without code; list the plugin crates.
-members = ["crates/*", "plugins/input-sensitivity", "plugins/mico-delay", "xtask"]
-default-members = ["crates/*", "plugins/input-sensitivity", "plugins/mico-delay"]
+members = ["crates/*", "plugins/input-sensitivity", "plugins/mico-delay", "plugins/mico-compressor", "xtask"]
+default-members = ["crates/*", "plugins/input-sensitivity", "plugins/mico-delay", "plugins/mico-compressor"]
 
 [workspace.package]
 version = "0.3.1"

@@ -1,0 +1,18 @@
+schema = 2
+id = "mico-compressor"
+name = "Mico Compressor"
+reference = "clap:site.paoloose.apps.mico.compressor"
+publisher = "Mico the Micophone"
+summary = "Even out loud words and laughter in your voice."
+category = "dynamics"
+version = "0.1.0"
+license = "GPL-3.0-or-later"
+homepage = "https://github.com/paoloose/mico-the-micophone/tree/main/plugins/mico-compressor"
+tags = ["compressor", "voice"]
+featured = true
+bundled = true
+
+[source]
+kind = "crate"
+crate = "mico-compressor"
+platforms = ["linux-x86_64", "macos", "windows-x86_64", "windows-arm64"]

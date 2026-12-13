@@ -304,8 +304,7 @@ impl MicoApp {
             let installed =
                 pick.bundled || list.plugins.iter().any(|p| p.reference == pick.reference);
             let url = pick
-                .sources
-                .iter()
+                .install_sources()
                 .find_map(|s| s.https_url())
                 .map(|u| u.to_string());
             ui.separator();
@@ -328,6 +327,8 @@ impl MicoApp {
                             let ctx = ui.ctx().clone();
                             self.install_pick(&pick.id, &pick.name, &ctx);
                         }
+                    } else if !pick.downloads.is_empty() {
+                        ui.label(RichText::new("Unavailable on this platform").color(theme::DIM));
                     } else if let Some(url) = &url {
                         if ui.button("How to install").on_hover_text(url).clicked()
                             && let Err(e) = crate::open_external(url)

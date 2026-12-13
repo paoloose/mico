@@ -14,13 +14,13 @@ impl MicoApp {
             .graph()
             .and_then(|g| g.boards().find(|n| !self.is_player(&n.id)))
             .map(|n| n.id.clone());
-        let modal = egui::Modal::new(egui::Id::unique("getting-started")).show(ctx, |ui| {
+        let modal = egui::Modal::new(egui::Id::unique("getting-started")).frame(egui::Frame::window(&ctx.global_style()).inner_margin(22)).show(ctx, |ui| {
             ui.set_width(420.0_f32.min(ctx.content_rect().width() - 48.0));
             ui.label(RichText::new("Welcome to Mico").size(24.0).strong());
             ui.label("Mix your voice and sound effects into one microphone.");
             ui.add_space(12.0);
             for (title, body) in [
-                ("1   Choose Mico Mic", "In your call app, select Mico Mic as the microphone. Pick your physical mic on the Patch tab."),
+                ("1   Choose Mico Mic", "In your call app, select Mico Mic as the microphone. On Patch, pick your physical mic and use Test mic to hear yourself."),
                 ("2   Play a sound", "A soundboard is a set of buttons called pads. Click a pad to play a clip. By default, you and everyone in the call hear it."),
                 ("3   Control who hears you", "Follow the cables on Patch. Mico Mic goes to the call. Headphones is what you hear."),
             ] {

@@ -226,7 +226,11 @@ impl MicoApp {
                     }
                     Some(_) => {}
                     None => {
-                        if let Some(url) = pick.sources.iter().find_map(|s| s.https_url()) {
+                        if (!pick.downloads.is_empty() && pick.download().is_none()) || pick.bundled
+                        {
+                            continue;
+                        }
+                        if let Some(url) = pick.install_sources().find_map(|s| s.https_url()) {
                             out.push(Entry::Install {
                                 name: pick.name.clone(),
                                 url: url.to_string(),

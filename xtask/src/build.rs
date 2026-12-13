@@ -10,6 +10,11 @@ const PLUGINS: &[(&str, &str, &str)] = &[
         "mico-input-sensitivity.clap",
     ),
     ("mico-delay", "libmico_delay", "mico-delay.clap"),
+    (
+        "mico-compressor",
+        "libmico_compressor",
+        "mico-compressor.clap",
+    ),
 ];
 
 /// The Cargo packages of Mico's own plugins.

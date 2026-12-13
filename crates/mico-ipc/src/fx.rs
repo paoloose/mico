@@ -163,6 +163,14 @@ pub struct PluginPick {
 }
 
 impl PluginPick {
+    /// Keep distro-only commands and their package links off other platforms,
+    /// including when reading a previously cached registry.
+    pub fn install_sources(&self) -> impl Iterator<Item = &PluginSource> {
+        self.sources
+            .iter()
+            .filter(|s| s.command.is_none() || cfg!(target_os = "linux"))
+    }
+
     /// The reviewed download for the platform this runs on.
     pub fn download(&self) -> Option<&PluginDownload> {
         self.downloads

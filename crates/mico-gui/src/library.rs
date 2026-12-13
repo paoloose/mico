@@ -471,7 +471,7 @@ impl MicoApp {
                             }
                             ui.label(RichText::new(meta).size(12.0).color(theme::DIM));
                             if entry.state == "external" {
-                                for s in &p.sources {
+                                for s in p.install_sources() {
                                     if let Some(cmd) = &s.command {
                                         ui.horizontal(|ui| {
                                             ui.label(RichText::new(cmd).monospace().size(12.0));
@@ -555,8 +555,7 @@ impl MicoApp {
             }
             "external" => {
                 if let Some(url) = p
-                    .sources
-                    .iter()
+                    .install_sources()
                     .find_map(|s| s.https_url())
                     .map(|u| u.to_string())
                     && secondary(ui, "How to install", &p.name)
