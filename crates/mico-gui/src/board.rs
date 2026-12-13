@@ -89,10 +89,12 @@ pub(crate) fn bank_label(bank: &str) -> &str {
 impl Board {
     /// The search field for the shown bank.
     pub fn search(&mut self, ui: &mut Ui) {
+        // Leave enough room for the hint and caret even in a narrow soundboard window.
+        let width = ui.available_width().clamp(110.0, 220.0);
         ui.add(
             egui::TextEdit::singleline(&mut self.query)
                 .hint_text("Search bank")
-                .desired_width(180.0),
+                .desired_width(width),
         );
     }
 

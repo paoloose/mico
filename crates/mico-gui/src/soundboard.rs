@@ -23,9 +23,9 @@ impl MicoApp {
         ui.add_space(8.0);
         if ui.available_width() < NARROW {
             egui::ScrollArea::vertical().show(ui, |ui| {
-                self.deck(ui, board);
-                ui.add_space(8.0);
                 self.pads(ui, board);
+                ui.add_space(16.0);
+                self.deck(ui, board);
             });
             return;
         }
@@ -61,31 +61,42 @@ impl MicoApp {
             .inner_margin(egui::Margin::symmetric(12, 8))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(&title).size(18.0).strong());
                     ui.add_space(12.0);
                     if let (Some(graph), Some(node)) = (graph, node.as_ref()) {
-                        ui.allocate_ui(Vec2::new(200.0, 30.0), |ui| {
-                            ui.vertical(|ui| {
-                                self.gain_bar(ui, node, "Level", 12.0);
-                                self.port_meter(ui, graph, node, "out", true, "level");
-                            });
-                        });
+                        ui.allocate_ui(
+                            Vec2::new(ui.available_width().min(200.0).max(120.0), 30.0),
+                            |ui| {
+                                ui.vertical(|ui| {
+                                    self.gain_bar(ui, node, "Level", 12.0);
+                                    self.port_meter(ui, graph, node, "out", true, "level");
+                                });
+                            },
+                        );
                     }
-                    ui.allocate_ui(Vec2::new(170.0, 18.0), |ui| {
-                        ValueBar::db("Next play", &mut self.board.next_gain_db, -30.0, 12.0)
-                            .color(color)
-                            .show(ui)
-                            .on_hover_text("Added to each clip's level for the pads you play next");
-                    });
-                    ui.allocate_ui(Vec2::new(150.0, 18.0), |ui| {
-                        ValueBar::new("Fade time", &mut self.board.fade_secs, 0.2, 10.0)
-                            .unit("s")
-                            .default_value(2.0)
-                            .color(color)
-                            .show(ui)
-                            .on_hover_text("How long Fade and Fade all take");
-                    });
+                    ui.allocate_ui(
+                        Vec2::new(ui.available_width().min(170.0).max(120.0), 18.0),
+                        |ui| {
+                            ValueBar::db("Next play", &mut self.board.next_gain_db, -30.0, 12.0)
+                                .color(color)
+                                .show(ui)
+                                .on_hover_text(
+                                    "Added to each clip's level for the pads you play next",
+                                );
+                        },
+                    );
+                    ui.allocate_ui(
+                        Vec2::new(ui.available_width().min(150.0).max(120.0), 18.0),
+                        |ui| {
+                            ValueBar::new("Fade time", &mut self.board.fade_secs, 0.2, 10.0)
+                                .unit("s")
+                                .default_value(2.0)
+                                .color(color)
+                                .show(ui)
+                                .on_hover_text("How long Fade and Fade all take");
+                        },
+                    );
                     let ids = self.now_playing.ids(board);
                     let fade = self.board.fade_secs as f64;
                     if ui
@@ -103,7 +114,7 @@ impl MicoApp {
                     if ui.button("Stop all").clicked() {
                         self.link.send(Request::StopAll);
                     }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.horizontal_wrapped(|ui| {
                         if Icon::Import.button(ui, "Add clips…").clicked() && self.picker.is_none()
                         {
                             let (tx, rx) = mpsc::channel();

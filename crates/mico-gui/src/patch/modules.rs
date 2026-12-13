@@ -211,14 +211,14 @@ impl MicoApp {
                             let min_h = Self::ports_height(&node.kind) - TITLE_H;
                             egui::Frame::new()
                                 .inner_margin(egui::Margin {
-                                    left: 12,
-                                    right: 12,
-                                    top: 6,
-                                    bottom: 8,
+                                    left: 14,
+                                    right: 14,
+                                    top: 8,
+                                    bottom: 10,
                                 })
                                 .show(ui, |ui| {
-                                    ui.set_width(w - 24.0);
-                                    ui.set_min_height(min_h - 14.0);
+                                    ui.set_width(w - 28.0);
+                                    ui.set_min_height(min_h - 18.0);
                                     if !node.enabled {
                                         ui.disable();
                                     }
