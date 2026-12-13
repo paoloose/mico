@@ -5,7 +5,7 @@ import Base from '~/layouts/Base.astro';
 import CopyCommand from '~/components/ui/CopyCommand.astro';
 import LedGlyph from '~/components/ui/LedGlyph.astro';
 import { repo } from '~/data/site';
-import { categories, formats, platformNames } from '~/lib/categories';
+import { categories, formats } from '~/lib/categories';
 import { colorFor, glyphFor, osFamilies, osIcon, osLabel, type Plugin } from '~/lib/plugins';
 import { href } from '~/lib/url';
 import '~/styles/prose.css';
@@ -20,11 +20,6 @@ const p = plugin.data;
 const { Content } = await render(plugin);
 const os = osFamilies(p);
 const folder = `${repo}/tree/main/plugins/${p.id}`;
-const kindText = {
-  crate: 'Written for Mico. Built from the source in its folder by Mico’s CI.',
-  mirror: 'The publisher’s own build, copied byte for byte to Mico’s GitHub release and checked against its SHA-256.',
-  external: 'Not redistributable: install it from your package manager or the publisher’s site.',
-}[p.kind];
 ---
 
 <Base title={p.name} description={`${p.name} by ${p.publisher}: ${p.summary}`}>
@@ -58,7 +53,7 @@ const kindText = {
               </div>
             ) : p.kind === 'external' ? (
               <div class="box">
-                <p class="strong">Install it yourself, then run <code>mico plugins --rescan</code></p>
+                <p class="strong">Install it separately, then choose Rescan in Mico’s Settings.</p>
                 <ul class="links">
                   {p.links.map((l) => (
                     <li>
@@ -73,9 +68,9 @@ const kindText = {
               </div>
             ) : (
               <div class="box">
-                <p class="strong">Install from a terminal</p>
+                <p class="strong">On the Patch, choose Add, find {p.name} and click Install.</p>
                 <CopyCommand command={`mico plugin install ${p.id}`} />
-                <p class="alt">Or in the window: Add on the Patch, find {p.name} and click Install.</p>
+
               </div>
             )
           }
@@ -108,14 +103,6 @@ const kindText = {
             <dt>License</dt>
             <dd>{p.license}</dd>
           </div>
-          <div>
-            <dt>Source</dt>
-            <dd>{kindText}</dd>
-          </div>
-          <div>
-            <dt>Reference</dt>
-            <dd><code class="ref">{p.reference}</code></dd>
-          </div>
           {
             p.presets.length > 0 && (
               <div>
@@ -133,38 +120,6 @@ const kindText = {
       </aside>
     </div>
 
-    {
-      p.artifacts.length > 0 && (
-        <section class="builds" aria-labelledby="builds-title">
-          <h2 id="builds-title">Builds</h2>
-          <p>Mico downloads these, checks the SHA-256 and installs only the plugin files inside.</p>
-          <div class="table">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Platform</th>
-                  <th scope="col">File</th>
-                  <th scope="col">SHA-256</th>
-                </tr>
-              </thead>
-              <tbody>
-                {p.artifacts.map((a) => (
-                  <tr>
-                    <td>{platformNames[a.platform]}</td>
-                    <td>
-                      <a href={a.url}>{a.asset}</a>
-                    </td>
-                    <td>
-                      <code title={a.sha256}>{a.sha256}</code>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )
-    }
   </article>
 </Base>
 

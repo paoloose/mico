@@ -1,6 +1,6 @@
 # Mico the Micophone
 
-A virtual microphone for Linux that mixes **your real mic** with **soundboard clips**.
+A virtual microphone for Linux, Windows and macOS that mixes **your real mic** with **soundboard clips**.
 Pick **"Mico Mic"** as your microphone in Google Meet, Discord, Zoom, OBS or any other app.
 The people on the call hear your voice plus any clip you trigger, and you can hear the clips in
 your own headphones too.
@@ -32,8 +32,7 @@ the CLI, helpers, bundled effects and file checksums. Keep its contents together
 packages put both `mico` and `mico-gui` on your PATH. To build from source, see [Building](#building).
 
 **Windows (preview, Windows 11)**: open the Windows section of the
-[latest release](https://github.com/paoloose/mico-the-micophone/releases/latest). Sign in to
-GitHub, download the x64 or ARM64 ZIP for your PC, then extract it and run Setup.
+[latest release](https://github.com/paoloose/mico-the-micophone/releases/latest). Run the x64 or ARM64 installer for your PC.
 It installs Mico and, if needed, the free
 [usbip-win2](https://github.com/vadimgrn/usbip-win2) driver package, which Microsoft signed:
 Mico Mic appears as a USB microphone, with no driver of Mico's own and nothing to turn off in
@@ -209,7 +208,7 @@ on the cable, or **•••** → **Put on a cable**) to process your voice bef
 level bar so your voice is green and the background noise stays yellow (silenced). Press
 **Test mic** to tune it before a call.
 
-Any installed **CLAP, LV2 or LADSPA** effect works too: noise suppression (RNNoise,
+You can also use **CLAP, VST3, LV2 and LADSPA** effects: noise suppression (RNNoise,
 DeepFilterNet), gates, compressors, equalisers. Reviewed plugins install in one click from
 **Add** or the **Plugin library** window (toolbar), or with `mico plugin install rnnoise-lv2`; they come from Mico's
 [plugin registry](plugins/README.md), a folder per plugin in this repository. Plugins run in a separate process, so a
@@ -310,7 +309,7 @@ copy report). Set `MICO_LOG=debug` before starting `micod` to log more from the 
 | Verified in Chrome via automated test (raw, Meet-style processing, WebRTC) | ✅ |
 | PulseAudio-only systems (e.g. stock Ubuntu 22.04) | ⏳ planned |
 | Global shortcuts inside the app | ⏳ planned |
-| macOS: Core Audio backend, Mico Mic driver, `.dmg` (runs on Apple silicon; no app capture or plugin windows yet) | 🧪 preview |
+| macOS: Core Audio backend, Mico Mic driver, `.dmg` (Apple silicon and Intel, app capture on macOS 14.2+) | 🧪 preview |
 | Windows: WASAPI backend, Mico Mic over usbip-win2, app capture, Only to Mico, installer, CLAP / VST3 / LV2 / LADSPA (tested on Windows CI; not yet on a PC) | 🧪 preview |
 | Linux x86-64 release packages (.deb, .rpm, portable tar.gz) | ✅ |
 | Effects: Input Sensitivity gate, any CLAP / LV2 / LADSPA plugin, crash-isolated | ✅ |

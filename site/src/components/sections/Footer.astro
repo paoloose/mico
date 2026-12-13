@@ -1,10 +1,6 @@
 ---
-/**
- * Links, the status light and a giant wordmark drawn in LEDs, each letter a soundboard pad.
- * Typing the Konami code puts the page on air.
- */
 import { Icon } from 'astro-icon/components';
-import { cliDocs, docs, pluginDocs, registryIndex, releases, repo } from '~/data/site';
+import { cliDocs, docs, pluginDocs, releases, repo } from '~/data/site';
 import { href } from '~/lib/url';
 
 const columns = [
@@ -22,7 +18,6 @@ const columns = [
     links: [
       { label: 'All plugins', href: href('plugins/') },
       { label: 'Add a plugin', href: href('plugins/contribute/') },
-      { label: 'Registry index', href: registryIndex },
       { label: 'Effects guide', href: pluginDocs },
     ],
   },
@@ -45,19 +40,6 @@ const columns = [
   },
 ];
 
-// 5 × 7 LED letters
-const font: Record<string, string[]> = {
-  m: ['.....', '.....', '####.', '#.#.#', '#.#.#', '#.#.#', '#.#.#'],
-  i: ['..#..', '.....', '.##..', '..#..', '..#..', '..#..', '.###.'],
-  c: ['.....', '.....', '.####', '#....', '#....', '#....', '.####'],
-  o: ['.....', '.....', '.###.', '#...#', '#...#', '#...#', '.###.'],
-};
-const letters = [
-  { ch: 'm', pad: '1' },
-  { ch: 'i', pad: '3' },
-  { ch: 'c', pad: '5' },
-  { ch: 'o', pad: '6' },
-];
 ---
 
 <footer class="footer" data-footer>
@@ -80,26 +62,8 @@ const letters = [
     </div>
   </div>
 
-  <div class="word" aria-hidden="true">
-    {
-      letters.map((l) => (
-        <button type="button" tabindex="-1" class="letter" data-letter-pad={l.pad}>
-          <svg viewBox="0 0 50 70">
-            {font[l.ch]!.flatMap((row, y) =>
-              [...row].map((c, x) => <circle cx={x * 10 + 5} cy={y * 10 + 5} r={c === '#' ? 3.6 : 1.4} class={c === '#' ? 'on' : 'off'} />),
-            )}
-          </svg>
-        </button>
-      ))
-    }
-  </div>
-
   <div class="wrap bar">
-    <p class="copy">GPL-3.0-or-later. Built with Rust, egui and PipeWire.</p>
-    <p class="status" data-onair>
-      <span class="led"></span>
-      <span data-onair-label>Ready</span>
-    </p>
+    <p class="copy">Mico · Free and open source · GPL-3.0-or-later</p>
     <div class="theme" role="radiogroup" aria-label="Theme">
       <button type="button" role="radio" data-theme-set="dark" aria-label="Dark"><Icon name="ph:moon" /></button>
       <button type="button" role="radio" data-theme-set="light" aria-label="Light"><Icon name="ph:sun" /></button>
@@ -108,8 +72,6 @@ const letters = [
 </footer>
 
 <script>
-  import { engine, pads } from '~/lib/audio';
-
   // theme: dark by default
   const root = document.documentElement;
   const buttons = document.querySelectorAll<HTMLButtonElement>('[data-theme-set]');
@@ -131,29 +93,6 @@ const letters = [
   }
   mark();
 
-  // the wordmark plays
-  for (const el of document.querySelectorAll<HTMLButtonElement>('[data-letter-pad]')) {
-    const pad = pads.find((p) => p.key === el.dataset.letterPad)!;
-    el.style.setProperty('--pad', pad.color);
-    el.addEventListener('pointerdown', () => {
-      engine.play(pad);
-      el.classList.remove('lit');
-      void el.offsetWidth;
-      el.classList.add('lit');
-    });
-  }
-
-  // ↑ ↑ ↓ ↓ ← → ← → b a: on air
-  const code = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'b', 'a'];
-  let at = 0;
-  window.addEventListener('keydown', (e) => {
-    at = e.key === code[at] ? at + 1 : e.key === code[0] ? 1 : 0;
-    if (at < code.length) return;
-    at = 0;
-    const on = root.toggleAttribute('data-onair');
-    document.querySelector('[data-onair-label]')!.textContent = on ? 'On air' : 'Ready';
-    if (on) engine.play(pads[0]!);
-  });
 </script>
 
 <style>
@@ -195,47 +134,6 @@ const letters = [
   nav a:hover {
     color: var(--text);
   }
-  .word {
-    display: flex;
-    justify-content: center;
-    gap: clamp(0.5rem, 2vw, 1.5rem);
-    padding: var(--s-6) var(--gutter) var(--s-4);
-    mask: linear-gradient(180deg, #000 55%, transparent);
-  }
-  .letter {
-    width: clamp(4rem, 15vw, 12rem);
-    padding: 0;
-    border: 0;
-    background: none;
-    cursor: pointer;
-  }
-  .letter svg {
-    width: 100%;
-    height: auto;
-    overflow: visible;
-  }
-  .letter .on {
-    fill: var(--raised-2);
-    transition: fill var(--t-slow) var(--ease-out);
-  }
-  .letter .off {
-    fill: color-mix(in srgb, var(--raised-2) 55%, transparent);
-  }
-  .letter:hover .on {
-    fill: color-mix(in srgb, var(--raised-2), var(--pad) 35%);
-  }
-  .letter.lit .on {
-    animation: lit 1s var(--ease-out);
-  }
-  @keyframes lit {
-    0% {
-      fill: var(--pad);
-      filter: drop-shadow(0 0 3px var(--pad));
-    }
-  }
-  :global(:root[data-onair]) .letter .on {
-    fill: color-mix(in srgb, var(--raised-2), var(--live) 45%);
-  }
   .bar {
     display: flex;
     flex-wrap: wrap;
@@ -248,34 +146,6 @@ const letters = [
   .copy {
     color: var(--faint);
     font-size: var(--text-xs);
-  }
-  .status {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--s-2);
-    padding: 0.35rem 0.85rem;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-pill);
-    background: var(--raised);
-    font-size: var(--text-xs);
-    font-weight: 540;
-  }
-  .led {
-    width: 0.5rem;
-    height: 0.5rem;
-    border-radius: 50%;
-    background: var(--ok);
-    box-shadow: 0 0 8px var(--ok);
-  }
-  :global(:root[data-onair]) .led {
-    background: var(--live);
-    box-shadow: 0 0 12px var(--live);
-    animation: blink 1.2s steps(2) infinite;
-  }
-  @keyframes blink {
-    50% {
-      opacity: 0.55;
-    }
   }
   .theme {
     display: inline-flex;

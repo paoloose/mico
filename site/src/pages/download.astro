@@ -10,11 +10,12 @@ import { installPs1, installSh, releases, repo } from '~/data/site';
     <div class="head">
       <h1>Download Mico</h1>
       <p>
-        Pick your system, or paste one line into a terminal. The installers check every download against the
-        release’s checksums first.
+        Choose your system to get started.
       </p>
     </div>
 
+    <DownloadCards detailed />
+    <h2>Prefer the terminal?</h2>
     <div class="lines">
       <div>
         <h2>Linux and macOS</h2>
@@ -28,7 +29,7 @@ import { installPs1, installSh, releases, repo } from '~/data/site';
       </div>
     </div>
 
-    <DownloadCards detailed />
+
 
     <div class="after">
       <h2>Then</h2>
@@ -53,6 +54,7 @@ import { installPs1, installSh, releases, repo } from '~/data/site';
     font-size: var(--text-3xl);
     letter-spacing: var(--tracking-display);
   }
+  .page > h2 { margin-block: var(--s-7) var(--s-4); font-size: var(--text-xl); }
   .lines {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

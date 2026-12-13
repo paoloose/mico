@@ -1,127 +1,122 @@
 ---
-/**
- * The home page: the live window over the visualizer, then one chapter per part of Mico,
- * joined by a patch cable in the colour of the module kind each is about.
- */
 import Base from '~/layouts/Base.astro';
-import Hero from '~/components/sections/Hero.astro';
-import WorksWith from '~/components/sections/WorksWith.astro';
-import Chapter from '~/components/ui/Chapter.astro';
-import FeatureRow from '~/components/ui/FeatureRow.astro';
-import FeatureList from '~/components/ui/FeatureList.astro';
-import MediaSlot from '~/components/ui/MediaSlot.astro';
+import Button from '~/components/ui/Button.astro';
+import Film from '~/components/stage/Film.astro';
 import PluginRail from '~/components/sections/PluginRail.astro';
-import CliSteps from '~/components/sections/CliSteps.astro';
-import Platforms from '~/components/sections/Platforms.astro';
-import RegistrySteps from '~/components/sections/RegistrySteps.astro';
-import BuiltOn from '~/components/sections/BuiltOn.astro';
-import Downloads from '~/components/sections/Downloads.astro';
-import FinalCta from '~/components/sections/FinalCta.astro';
-import { cliDocs, docs, pluginDocs } from '~/data/site';
+import { Icon } from 'astro-icon/components';
 import { href } from '~/lib/url';
+import { platforms } from '~/data/platforms';
+
+const stories = [
+  {
+    scene: 'voice', icon: 'ph:waveform', color: '#65d9c2',
+    title: 'Sound better on every call.',
+    text: 'Cut the fan noise with RNNoise. Add a compressor to soften loud peaks and keep quiet words clear.',
+    description: 'RNNoise and Compressor Mono join the mic signal path. An illustrative waveform shows the changes.',
+  },
+  {
+    scene: 'board', icon: 'ph:squares-four', color: '#ffbe59',
+    title: 'Applause, right on cue.',
+    text: 'Turn your favorite clips into a soundboard. Play a drumroll, layer in the applause, then fade it out.',
+    description: 'Colorful soundboard pads trigger two clips with separate waveforms and volume controls.',
+  },
+  {
+    scene: 'apps', icon: 'ph:headphones', color: '#ff926a',
+    title: 'Share the music. Keep your screen to yourself.',
+    text: 'Send a song from your browser into the call. Choose what you hear in your headphones separately.',
+    description: 'A browser connects to Mico Mic and then to a separate headphones output.',
+  },
+  {
+    scene: 'creative', icon: 'ph:piano-keys', color: '#bca1ff',
+    title: 'Sing through a synth.',
+    text: 'Pair your voice with an instrument like Vital. A vocoder shapes its sound around the words you say.',
+    description: 'Voice and synthesizer cables meet at a vocoder whose controls move as it feeds Mico Mic.',
+  },
+];
 ---
-
 <Base>
-  <Hero />
-  <WorksWith />
-
-  <Chapter
-    id="patch"
-    first
-    label="Patch"
-    glyph="cable"
-    color="var(--cable-inputs)"
-    title={'Everything you send to a call,\nin one place'}
-    text="Your mic, your clips, an app, a noise filter: every box is a module, every cable carries sound. Wire them however you like, and every change is live while you talk."
-    link={{ href: docs, label: 'How the Patch works', external: true }}
-  >
-    <MediaSlot id="patch-closeup" alt="Mico's Patch: the microphone runs through noise suppression and a gate into Mico Mic." ratio="2 / 1" />
-    <FeatureRow
-      slot="features"
-      items={[
-        { icon: 'ph:flow-arrow', title: 'Cables with their own level', text: 'An output feeds any number of inputs; each cable has its own gain. Group them with an Adder or a Mixer.' },
-        { icon: 'ph:arrow-counter-clockwise', title: 'Live, with undo', text: 'Cables and settings apply while you talk. Undo and redo anything on the Patch.' },
-        { icon: 'ph:headphones', title: 'Hear only what you choose', text: 'Clips to the call and your headphones, your voice to the call only, or a board only you hear.' },
-      ]}
-    />
-  </Chapter>
-
-  <Chapter
-    id="soundboard"
-    label="Soundboard"
-    glyph="pads"
-    color="var(--cable-sources)"
-    layout="split"
-    title={'Clips on pads,\nat a keypress'}
-    text="Drop in WAV, MP3, OGG or FLAC files. Give each pad an emoji, a colour and a level, sort them into banks, and fire them from the window, the command line or a desktop shortcut."
-  >
-    <FeatureList
-      slot="list"
-      items={[
-        { icon: 'ph:play-circle', title: 'Now Playing cards', text: 'Seek on the waveform, pause, loop, fade or stop each sound.' },
-        { icon: 'ph:repeat', title: 'Your rules for a second press', text: 'Play it again on top, restart it, or stop it.' },
-        { icon: 'ph:speaker-high', title: 'Even levels', text: 'Loudness is matched on import, and a limiter keeps the call clean.' },
-      ]}
-    />
-    <MediaSlot id="show-soundboard" alt="The Soundboard tab with a bank of colourful pads, one of them playing." ratio="4 / 5" />
-  </Chapter>
-
-  <Chapter
-    id="effects"
-    label="Effects"
-    glyph="noise"
-    color="var(--cable-effects)"
-    title={'Real audio plugins,\none command away'}
-    text="Noise suppression, a gate, a compressor, a delay, a synth. Mico runs CLAP, LV2, LADSPA and VST3 plugins, each in its own process: if one crashes, it is turned off and your voice keeps going."
-    link={{ href: href('plugins/'), label: 'Browse the plugins' }}
-  >
-    <PluginRail />
-    <FeatureRow
-      slot="features"
-      items={[
-        { icon: 'ph:shield-check', title: 'Crash-proof', text: 'A plugin that crashes three times in a minute is turned off, with the reason. The call never notices.' },
-        { icon: 'ph:seal-check', title: 'Checked builds', text: 'Every download matches the SHA-256 in Mico’s registry before it touches your plugin folder.' },
-        { icon: 'ph:gauge', title: 'Measured', text: 'Effects are tested on a private sound server: their delay, their CPU, what they do to speech.' },
-      ]}
-    />
-  </Chapter>
-
-  <Chapter
-    id="apps"
-    label="Apps and modulation"
-    glyph="modulation"
-    color="var(--cable-utilities)"
-    layout="split"
-    title={'Share an app.\nMake controls move.'}
-    text="Add an app’s sound to the call next to your voice: music, a game, a browser tab. Then let an LFO or an Envelope Follower move any plugin control, or pair Vital with the Vocoder and talk like a robot."
-    link={{ href: pluginDocs, label: 'Set up a vocoder', external: true }}
-  >
-    <FeatureList
-      slot="list"
-      items={[
-        { icon: 'ph:app-window', title: 'One module per app', text: 'With Only to Mico, you stop hearing it twice. Linux, macOS 14.2 and Windows 11.' },
-        { icon: 'ph:wave-sine', title: 'LFO and Envelope Follower', text: 'Rate, shape, phase and skew, in time with the tempo set in Mico.' },
-        { icon: 'ph:robot', title: 'Vocoder', text: 'Your voice shapes a synth: 18 bands by default, live as you change them.' },
-      ]}
-    />
-    <MediaSlot id="show-modulation" alt="An LFO module moving a plugin control between two values." ratio="4 / 5" />
-  </Chapter>
-
-  <Chapter
-    id="scripts"
-    label="Command line"
-    glyph="terminal"
-    color="var(--cable-outputs)"
-    title={'A microphone\nyour scripts can drive'}
-    text="Everything in the window is also a command. Every command speaks ‑‑json, and starts Mico in milliseconds when it is not running. Bind them to desktop shortcuts."
-    link={{ href: cliDocs, label: 'Every command', external: true }}
-  >
-    <CliSteps />
-  </Chapter>
-
-  <RegistrySteps />
-  <Platforms />
-  <BuiltOn />
-  <Downloads />
-  <FinalCta />
+  <section class="hero">
+    <div class="wrap">
+      <h1>Give your microphone<br/><em>superpowers.</em></h1>
+      <p>Clean up your voice, play sounds, and share app audio. All through one virtual microphone.</p>
+      <div class="actions">
+        <Button href={href('download/')} icon="ph:download-simple" class="primary" data-os-download><span data-os-label>Download Mico</span></Button>
+        <Button href="#demos" variant="ghost" iconEnd="ph:arrow-down">See how it works</Button>
+      </div>
+    </div>
+    <div class="stage">
+      <svg class="wave" viewBox="0 0 1600 640" preserveAspectRatio="none" aria-hidden="true">
+        {Array.from({length: 45}, (_, i) => (
+          <path d={`M-10 ${135+i*6} C165 ${570-i*10} 193 ${-175+i*14} 454 310 S1000 440 1210 300 S1450 ${750-i*14} 1610 ${210+i*6}`} />
+        ))}
+      </svg>
+      <div class="screen">
+        <Film scene="hero" description="Mico routes a microphone through two effects, mixes in a soundboard, and selects Mico Mic in a call." />
+      </div>
+    </div>
+  </section>
+  <div class="wrap">
+    <section id="demos" aria-label="What you can do with Mico">
+      {stories.map(story => (
+        <article style={`--accent:${story.color}`}>
+          <div class="copy">
+            <Icon name={story.icon} aria-hidden="true" />
+            <h2>{story.title}</h2>
+            <p>{story.text}</p>
+          </div>
+          <div class="demo"><Film scene={story.scene} description={story.description}/></div>
+        </article>
+      ))}
+    </section>
+    <section class="plugins">
+      <h2>Make it sound like you.</h2>
+      <p>Bring your CLAP, VST3, LV2 and LADSPA plugins, or start with these picks.</p>
+      <PluginRail />
+    </section>
+    <section class="finish">
+      <h2>One mic for your calls and streams.</h2>
+      <p>Choose <strong>Mico Mic</strong> in Meet, Discord, Zoom or OBS. Your mix goes with you.</p>
+      <Button href={href('download/')} icon="ph:download-simple" class="primary">Download Mico</Button>
+      <div class="systems">
+        {platforms.map(p => <a href={href('download/#' + p.id)}><Icon name={p.icon} />{p.name}{p.status === 'preview' && ' preview'}</a>)}
+      </div>
+    </section>
+  </div>
 </Base>
+<style>
+  .hero { text-align:center; padding-top:clamp(3rem,6vw,6rem); overflow:hidden; }
+  h1 { font-size:clamp(2rem,7.1vw,6.6rem); line-height:1.01; letter-spacing:-.073em; }
+  em { font-style:normal; color:light-dark(#996008,#ffcc53); }
+  p { color:var(--muted); line-height:1.55; font-size:clamp(1rem,1.5vw,1.23rem); margin-top:1.25rem; }
+  .hero p { max-width:32em; margin-inline:auto; }
+  .actions,.systems { display:flex; justify-content:center; flex-wrap:wrap; align-items:center; gap:.5rem; margin-top:1.8rem; }
+  :global(.primary.button) { color:#221906; background:#ffca44; border-color:#ffce61; font-weight:620; min-height:3.1rem; }
+  .stage { position:relative; padding:clamp(2.6rem,4vw,4rem) 0 4rem; }
+  .wave { position:absolute; inset:0; height:100%; width:100%; stroke:light-dark(#bf8616,#ffbe39); opacity:.42; fill:none; stroke-width:1; }
+  .screen,.demo { position:relative; padding:5px; border-radius:1.35rem; background:var(--raised-2); border:1px solid var(--line-strong); }
+  .screen { width:min(78%,60rem); margin:auto; box-shadow:0 0 7rem #fdb6351a,0 24px 60px #0004; }
+  .screen :global(figure),.demo :global(figure){border-radius:1rem;}
+  #demos { scroll-margin-top:4rem; }
+  article { display:grid; grid-template-columns: 35fr 60fr; align-items:center; gap:7%; padding-block:clamp(4rem,7vw,7rem); border-bottom:1px solid var(--line); }
+  article:nth-child(even) { grid-template-columns:60fr 35fr; }
+  article:nth-child(even) .demo { grid-row:1; grid-column:1; }
+  .copy :global(svg) { width:2rem; height:2rem; color:light-dark(color-mix(in srgb,var(--accent), black 40%),var(--accent)); margin-bottom:1.25rem; }
+  .demo { box-shadow:0 15px 55px color-mix(in srgb,var(--accent) 8%,transparent); }
+  h2 { font-size:clamp(2rem,3.5vw,3.35rem); line-height:1.05; letter-spacing:-.055em; }
+  .plugins,.finish { padding-top:clamp(4rem,8vw,8rem); }
+  .plugins p,.finish p { margin-bottom:2rem; }
+  .finish { text-align:center; max-width:42rem; margin:auto; }
+  .systems { gap:1.3rem; font-size:var(--text-sm); color:var(--muted); }
+  .systems a { display:flex; align-items:center; gap:.45rem; text-decoration:none; }
+  .systems a:hover { color:var(--text); }
+  @media(max-width:800px) {
+    .screen { width:92%; }
+    article,article:nth-child(even) { display:flex; flex-direction:column; align-items:stretch; gap:1.7rem; padding-block:3rem; }
+    .stage { padding-bottom:1rem; }
+    .copy { max-width:30rem; }
+    h1 { font-size:8.6vw; }
+    .actions { gap:0; }
+    .hero p { text-wrap:balance; }
+    .actions :global(.button) { padding-inline:.8rem; }
+  }
+</style>

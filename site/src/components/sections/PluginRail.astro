@@ -6,7 +6,7 @@ import { sortPlugins } from '~/lib/plugins';
 import { href } from '~/lib/url';
 
 const all = await getCollection('plugins');
-const featured = sortPlugins(all.filter((p) => p.data.featured));
+const featured = sortPlugins(all.filter((p) => ['input-sensitivity', 'rnnoise-lv2', 'vital'].includes(p.id)));
 ---
 
 <div class="rail">
@@ -14,24 +14,18 @@ const featured = sortPlugins(all.filter((p) => p.data.featured));
     {featured.map((p) => <PluginCard plugin={p} compact />)}
   </div>
   <div class="more">
-    <Button href={href('plugins/')} variant="soft">All {all.length} plugins</Button>
-    <Button href={href('plugins/contribute/')} variant="ghost" icon="ph:git-pull-request">Add yours</Button>
+    <Button href={href('plugins/')} variant="soft">Explore plugins</Button>
   </div>
 </div>
 
 <style>
   .track {
     display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(17rem, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--s-4);
-    overflow-x: auto;
-    scroll-snap-type: x mandatory;
-    padding-bottom: var(--s-3);
-    scrollbar-width: thin;
   }
-  .track > :global(*) {
-    scroll-snap-align: start;
+  @media (max-width: 48rem) {
+    .track { grid-template-columns: 1fr; }
   }
   .more {
     display: flex;

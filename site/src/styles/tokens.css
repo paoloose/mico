@@ -1,13 +1,4 @@
-/*
- * Mico's design tokens. Components read only these semantic names, never raw values.
- *
- * Quiet ink pages, one tight grotesk, pill buttons and cream selection, so the app and its
- * sound are what you look at: a live window in the hero over the visualizer, LED capsules,
- * numbered command steps, chapters joined by a patch cable. Mico's own colours come from the
- * app (crates/mico-gui/src/theme.rs): its yellow accent and LEDs, and one colour per kind of
- * module, the colours of its patch cables. Stages (the app window, terminals, the
- * visualizer) stay dark in both themes.
- */
+/* Shared page and desktop signal colors. */
 :root {
   /* dark by default; the footer's switch picks light */
   color-scheme: dark;

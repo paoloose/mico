@@ -22,8 +22,8 @@ export function osFamilies(p: Plugin['data']): ('linux' | 'macos' | 'windows')[]
 
 export function howToGet(p: Plugin['data']): { kind: 'bundled' | 'install' | 'external'; text: string } {
   if (p.bundled) return { kind: 'bundled', text: 'Ships with Mico' };
-  if (p.kind === 'external') return { kind: 'external', text: 'Install it yourself' };
-  return { kind: 'install', text: `mico plugin install ${p.id}` };
+  if (p.kind === 'external') return { kind: 'external', text: 'Install separately' };
+  return { kind: 'install', text: 'Install in Mico' };
 }
 
 export const osIcon = { linux: 'simple-icons:linux', macos: 'simple-icons:apple', windows: 'ph:windows-logo-fill' } as const;

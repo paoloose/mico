@@ -10,9 +10,9 @@ interface Props {
   description?: string;
 }
 const { title, description = siteDescription } = Astro.props;
-const fullTitle = title ? `${title} · Mico` : 'Mico, the microphone you can patch';
+const fullTitle = title ? `${title} · Mico` : 'Mico · Give your microphone superpowers';
 const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site).href : undefined;
-const og = Astro.site ? new URL(href('og.png'), Astro.site).href : undefined;
+const og = Astro.site ? new URL(href('showcase/hero.webp'), Astro.site).href : undefined;
 ---
 
 <!doctype html>

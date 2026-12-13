@@ -7,7 +7,7 @@ import Base from '~/layouts/Base.astro';
 import Button from '~/components/ui/Button.astro';
 import CopyCommand from '~/components/ui/CopyCommand.astro';
 import LedGlyph from '~/components/ui/LedGlyph.astro';
-import MediaSlot from '~/components/ui/MediaSlot.astro';
+import Film from '~/components/stage/Film.astro';
 import StatusLed from '~/components/ui/StatusLed.astro';
 import { glyphs, type GlyphName } from '~/lib/glyphs';
 import { categories } from '~/lib/categories';
@@ -17,7 +17,7 @@ const app = ['--stage', '--app-bg', '--app-canvas', '--app-card', '--app-control
 const signals = ['--signal', '--live', '--ok', '--led-off'];
 const cables = ['--cable-inputs', '--cable-sources', '--cable-effects', '--cable-utilities', '--cable-outputs'];
 const type = [
-  ['--text-3xl', 'Meet Mico. The microphone you can patch.'],
+  ['--text-3xl', 'Give your microphone superpowers.'],
   ['--text-2xl', 'A plugin library, with no accounts.'],
   ['--text-xl', 'Clips on pads, in banks, at a keypress.'],
   ['--text-lg', 'Mix your voice, soundboard clips, apps and effects into one microphone.'],
@@ -43,12 +43,10 @@ const space = ['--s-1', '--s-2', '--s-3', '--s-4', '--s-5', '--s-6', '--s-7', '-
     <section>
       <h2>Principles</h2>
       <ol class="principles">
-        <li><strong>One loud thing.</strong> The visualizer and the live window carry the page. Everything else is quiet type on ink.</li>
-        <li><strong>Chapters on a cable.</strong> A thin patch cable joins the home page’s chapters, each in the cable colour of the module kind it is about, with an LED capsule as its mark.</li>
         <li><strong>Colours mean something.</strong> Yellow is a signal (LEDs, focus). The cable colours name a kind of module or plugin, as in the app.</li>
-        <li><strong>Stages stay dark.</strong> The app, terminals and the visualizer look the same in both themes, like the app.</li>
+        <li><strong>Stages stay dark.</strong> The app and its demos look the same in both themes, like the app.</li>
         <li><strong>Plain words.</strong> Sentence case, one typeface, numbers only for real sequences, nothing invented.</li>
-        <li><strong>Motion answers people.</strong> One entrance (the hero window), the visualizer, and feedback on what you press.</li>
+        <li><strong>Motion answers people.</strong> Silent demos pause offscreen and respect reduced motion.</li>
       </ol>
     </section>
 
@@ -152,8 +150,8 @@ const space = ['--s-1', '--s-2', '--s-3', '--s-4', '--s-5', '--s-6', '--s-7', '-
         </div>
       </div>
       <div class="comp">
-        <h3>Media slot</h3>
-        <MediaSlot id="show-soundboard" alt="Placeholder example" ratio="16 / 6" />
+        <h3>Native film</h3>
+        <Film scene="board" description="Triggering two soundboard pads" />
       </div>
     </section>
   </div>

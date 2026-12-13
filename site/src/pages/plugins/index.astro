@@ -4,7 +4,7 @@ import { Icon } from 'astro-icon/components';
 import Base from '~/layouts/Base.astro';
 import PluginCard from '~/components/plugins/PluginCard.astro';
 import Button from '~/components/ui/Button.astro';
-import CopyCommand from '~/components/ui/CopyCommand.astro';
+
 import { categories, formats } from '~/lib/categories';
 import { osFamilies, osIcon, osLabel, sortPlugins } from '~/lib/plugins';
 import { href } from '~/lib/url';
@@ -14,16 +14,15 @@ const usedCategories = [...new Set(plugins.map((p) => p.data.category))];
 const usedFormats = [...new Set(plugins.map((p) => p.data.format))];
 ---
 
-<Base title="Plugins" description="Every plugin in Mico's registry: noise suppression, gates, compressors, delays and instruments you can install with one command.">
+<Base title="Plugins" description="Explore Mico effects and instruments for voice, music and sound design.">
   <section class="wrap top">
     <div class="head">
       <h1>Plugins</h1>
       <p>
-        Effects and instruments reviewed for Mico. Install them from the Patch’s Add menu, or from a terminal.
-        Builds come from Mico’s GitHub release and are checked before they are installed.
+        Find a noise filter, a new instrument or an effect for your voice. Some come with Mico. Open a plugin to see how to get it.
       </p>
     </div>
-    <CopyCommand command="mico plugin catalog" class="cmd" />
+
   </section>
 
   <section class="wrap list" aria-label="Plugin list">

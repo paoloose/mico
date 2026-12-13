@@ -1,0 +1,94 @@
+---
+import { Icon } from 'astro-icon/components';
+import { href } from '~/lib/url';
+interface Props {
+  scene: string;
+  description: string;
+}
+const { scene, description } = Astro.props;
+const first = scene === 'hero';
+const path = href('showcase/' + scene);
+---
+<figure data-film>
+  <picture>
+    <source media="(max-width: 640px)" srcset={path + '-mobile.webp'} />
+    <img src={path + '.webp'} alt={description} width="1920" height="1080"
+      loading={first ? 'eager' : 'lazy'} fetchpriority={first ? 'high' : 'auto'} />
+  </picture>
+  <video muted loop playsinline preload="none" aria-hidden="true">
+    <source media="(max-width: 640px)" data-src={path + '-mobile.mp4'} type="video/mp4" />
+    <source data-src={path + '.mp4'} type="video/mp4" />
+  </video>
+  <button type="button" hidden aria-label={'Play ' + scene + ' animation'}>
+    <Icon name="ph:play-fill" class="play" /><Icon name="ph:pause-fill" class="pause" />
+  </button>
+</figure>
+<script>
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+  for (const film of document.querySelectorAll<HTMLElement>('[data-film]')) {
+    const video = film.querySelector('video')!;
+    const control = film.querySelector('button')!;
+    const label = control.ariaLabel!;
+    let visible = false;
+    let manual: boolean | undefined;
+    const update = () => {
+      if (!visible || document.hidden || !(manual ?? (!reduced.matches && !connection?.saveData))) {
+        video.pause();
+        return;
+      }
+      if (!video.querySelector('source[src]')) {
+        video.querySelectorAll('source').forEach(source => source.src = source.dataset.src!);
+        video.load();
+      }
+      video.play().catch(() => { /* The play button remains available if autoplay is blocked. */ });
+    };
+    control.hidden = false;
+    control.onclick = () => { manual = video.paused; update(); };
+    video.onplaying = () => {
+      film.classList.add('started', 'playing');
+      control.ariaLabel = label.replace('Play', 'Pause');
+    };
+    video.onpause = () => {
+      film.classList.remove('playing');
+      control.ariaLabel = label;
+    };
+    video.onerror = () => { film.classList.remove('started'); control.hidden = true; };
+    new IntersectionObserver(([entry]) => {
+      visible = entry!.intersectionRatio >= 0.18;
+      update();
+    }, { threshold: [0, 0.18] }).observe(film);
+    document.addEventListener('visibilitychange', update);
+    reduced.addEventListener('change', () => { manual = undefined; update(); });
+  }
+</script>
+<style>
+  figure {
+    position: relative;
+    aspect-ratio: 16/9;
+    overflow: hidden;
+    background: var(--app-canvas);
+    border-radius: inherit;
+  }
+  img,video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+  video { opacity:0; transition:opacity 240ms ease; }
+  .started video { opacity:1; }
+  button {
+    position:absolute;
+    right:12px;
+    bottom:12px;
+    background:#101013d9;
+    cursor:pointer;
+    border:1px solid #fff3;
+    color:white;
+    border-radius:50%;
+    padding:12px;
+  }
+  button:hover { background:#323236; }
+  button :global(svg) { width:14px; height:14px; }
+  .playing :global(.play),figure:not(.playing) :global(.pause) { display:none; }
+  @media(max-width:640px) {
+    figure { aspect-ratio: 4/5; }
+    button { right:6px; bottom:6px; }
+  }
+</style>

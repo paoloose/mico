@@ -58,7 +58,7 @@ export const platforms: Platform[] = [
     name: 'macOS',
     icon: 'simple-icons:apple',
     status: 'preview',
-    requires: 'Apple silicon or Intel. App capture needs macOS 14.2.',
+    requires: 'Apple silicon or Intel. Sharing app audio requires macOS 14.2 or later.',
     checksums: `${latest}/mico-macos.dmg.sha256`,
     downloads: [
       {
@@ -69,7 +69,7 @@ export const platforms: Platform[] = [
         how: 'Open it and run Install Mico.pkg',
       },
     ],
-    note: 'Unnotarized preview: the installer needs Open Anyway in System Settings once.',
+    note: 'For this preview, you may need to choose Open Anyway in System Settings → Privacy & Security.',
   },
   {
     id: 'windows',
@@ -93,6 +93,6 @@ export const platforms: Platform[] = [
         how: 'Run the setup program',
       },
     ],
-    note: 'Mico Mic appears as a USB microphone through the Microsoft-signed usbip-win2 driver. Windows may warn about the unsigned preview installer.',
+    note: 'Setup needs administrator access to install the usbip-win2 driver. USB devices may pause briefly. Windows may warn about the unsigned preview installer.',
   },
 ];
