@@ -67,6 +67,7 @@ pub(crate) fn mico_cli() -> PathBuf {
 
 /// Everything the window shows; public so tests can inspect it.
 pub struct MicoApp {
+    meter_refresh_ms: u64,
     pub show_guide: bool,
     pub link: Box<dyn DaemonLink>,
     pub status: Option<Status>,
@@ -196,8 +197,23 @@ pub(crate) fn field_label(ui: &mut Ui, text: RichText) {
 }
 
 impl MicoApp {
+    /// Leave CPU time for the audio threads on software-rendered Windows
+    /// desktops. Input-driven redraws remain immediate.
+    #[cfg(windows)]
+    pub fn with_renderer(mut self, cc: &eframe::CreationContext<'_>) -> Self {
+        if cc
+            .wgpu_render_state
+            .as_ref()
+            .is_some_and(|state| state.adapter.get_info().device_type == wgpu::DeviceType::Cpu)
+        {
+            self.meter_refresh_ms = 66;
+        }
+        self
+    }
+
     pub fn new(link: Box<dyn DaemonLink>) -> Self {
         Self {
+            meter_refresh_ms: 33,
             link,
             status: None,
             clips: Vec::new(),
@@ -928,7 +944,11 @@ impl MicoApp {
         }
         self.quit_dialog(&ctx);
         // meters arrive ~30×/s; keep the window fresh while connected
-        ctx.request_repaint_after(Duration::from_millis(if running { 33 } else { 250 }));
+        ctx.request_repaint_after(Duration::from_millis(if running {
+            self.meter_refresh_ms
+        } else {
+            250
+        }));
     }
 }
 

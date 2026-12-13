@@ -28,9 +28,12 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::{HSTRING, Interface, w};
 
-/// How full the feeds between a device and the engine are kept: 15 ms (the engine takes
-/// 5 ms at a time, devices give or take about 10 ms).
-const TARGET_FILL: usize = (ENGINE_RATE / 1000 * 15) as usize;
+/// Capture fill is sampled *before* adding a ~10 ms packet. With a 5 ms
+/// engine tick the feed discards stale audio above 20 ms, so targeting
+/// 15 ms before the push repeatedly crossed the discard threshold.
+const CAPTURE_FILL: usize = ENGINE_RATE as usize / 200;
+/// Render measures before taking a ~10 ms packet, leaving one tick in reserve.
+const RENDER_FILL: usize = ENGINE_RATE as usize * 15 / 1000;
 /// The most frames one device packet may hold.
 const MAX_PACKET: usize = ENGINE_RATE as usize / 10;
 
@@ -364,7 +367,7 @@ pub fn capture_with<S: Sink>(
         let _ = started.send(Ok(()));
         let _priority = ProAudio::enter();
         let mut sink = sink;
-        let mut drift = Drift::new(TARGET_FILL);
+        let mut drift = Drift::new(CAPTURE_FILL);
         let mut resampler = Resampler::new(channels);
         let zeros = vec![0.0f32; MAX_PACKET * channels];
         let mut out = Vec::with_capacity((MAX_PACKET + 16) * channels);
@@ -440,7 +443,7 @@ pub fn render(id: &str, side: MonitorSide) -> Result<Stream, String> {
         let _ = started.send(Ok(()));
         let _priority = ProAudio::enter();
         let mut side = side;
-        let mut drift = Drift::new(TARGET_FILL);
+        let mut drift = Drift::new(RENDER_FILL);
         let mut resampler = Resampler::new(2);
         let size = size as usize;
         // output waiting to be played, and the engine audio read for it
