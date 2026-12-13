@@ -1509,7 +1509,7 @@ impl Controller {
                 Some(NodeKind::Meter { view }) if *view != MeterView::Levels => *view,
                 _ => continue,
             };
-            let size = if view == MeterView::Spectrum {
+            let size = if matches!(view, MeterView::Spectrum | MeterView::Spectrogram) {
                 scope::SCOPE_FRAMES
             } else {
                 2048
@@ -1523,7 +1523,7 @@ impl Controller {
                         .map(|x| (x.clamp(-1.0, 1.0) * 1000.0).round() / 1000.0)
                         .collect(),
                 },
-                MeterView::Spectrum => MeterViewData::Spectrum {
+                MeterView::Spectrum | MeterView::Spectrogram => MeterViewData::Spectrum {
                     bands: scope::spectrum(left, right, ENGINE_RATE as f32, SPECTRUM_BANDS)
                         .into_iter()
                         .map(|db| (floor(db) * 10.0).round() / 10.0)

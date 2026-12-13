@@ -773,7 +773,7 @@ impl MicoApp {
                 let view = *view;
                 let title = self.title(node);
                 // what it shows: a live setting
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     for v in mico_graph::MeterView::ALL {
                         let r = ui.selectable_label(view == v, v.label());
                         if r.clicked() && v != view {
@@ -829,6 +829,12 @@ impl MicoApp {
                         };
                         let peaks = self.spectrum_peaks.get(&node.id).map(Vec::as_slice);
                         crate::meter_views::spectrum(ui, bands, peaks, color, &title, height);
+                    }
+                    mico_graph::MeterView::Spectrogram => {
+                        self.spectrograms
+                            .entry(node.id.clone())
+                            .or_default()
+                            .draw(ui, &title, height);
                     }
                     mico_graph::MeterView::Stereo => {
                         let stereo = match data {

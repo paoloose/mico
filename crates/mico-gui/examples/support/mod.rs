@@ -698,6 +698,7 @@ impl Fake {
         [
             ("scope", V::Scope),
             ("spectrum", V::Spectrum),
+            ("spectrogram", V::Spectrogram),
             ("stereo", V::Stereo),
         ]
         .into_iter()
@@ -724,6 +725,21 @@ impl Fake {
                     .map(|b| {
                         let f = b as f32 / 48.0;
                         -20.0 - 50.0 * (f - 0.3).abs() - 6.0 * (f * 40.0 + t * 3.0).sin().abs()
+                    })
+                    .collect(),
+            },
+            mico_graph::MeterView::Spectrogram => D::Spectrum {
+                bands: (0..64)
+                    .map(|k| {
+                        let f = k as f32;
+                        let pitch = 19.0 + 5.0 * (t * 2.3).sin();
+                        let peak = (1..8)
+                            .map(|h| {
+                                (f - pitch - 21.33 * (h as f32).log10()).abs() * 15.0
+                                    + 4.0 * h as f32
+                            })
+                            .fold(68.0, f32::min);
+                        -10.0 - peak - 22.0 * (t * 3.2).sin().powi(6)
                     })
                     .collect(),
             },

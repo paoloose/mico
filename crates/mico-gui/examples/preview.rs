@@ -1,9 +1,9 @@
 //! The window with made-up data and no daemon, for working on the look:
 //! `cargo run -p mico-gui --example preview [-- MODE]`.
 //!
-//! Use `review` to show the recording player.
+//! Use `stale` for a version mismatch and `review` to show the recording player.
 //! Modes: `live` (two apps on air), `muted`, `off`, `nofx` (no effects), `apps` (an
-//! application source on the Patch), `meter` (a Meter module on the microphone; `scope`, `spectrum` or `stereo` for its other
+//! application source on the Patch), `meter` (a Meter module on the microphone; `scope`, `spectrum`, `spectrogram` or `stereo` for its other
 //! views), `keys` (a Keyboard module), `adder` (an Adder grouping two cables), `lfo` (an LFO on a plugin control), `player` (a Player with a
 //! playlist), `spawn` (the add menu open), `board` (the Soundboard
 //! tab), `settings` (the Settings tab), `session` (Session details), `inspector` (the first

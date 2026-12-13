@@ -61,6 +61,10 @@ shows the devices, connection, latency, active consumer count, warnings and diag
 
 The window has three tabs: **Patch**, one tab per open **Soundboard**, and **Settings**.
 
+If you upgrade while Mico is running, the window checks the daemon’s protocol before
+showing controls. Choose **Restart audio server** when you are ready to interrupt audio.
+For a headless daemon, run `mico daemon restart` instead.
+
 **Record** opens a list of audio outputs. Hover to highlight a module on the patch,
 then click to start recording. Choose **Mico Mic** for the final call mix. Click **Stop**
 to listen through Headphones, pause or seek on the waveform. Each take stays in memory
@@ -105,9 +109,11 @@ utilities (**Adder**, **Mixer** with a level per cable, **Gain**, **Pan**, **Met
 modules arrive unconnected where you clicked. Drop a cable on empty space to add a module
 already connected to it, or drop a module onto a cable to insert it there.
 
-A **Meter** shows what is cabled into it four ways: **Levels** (a bar, its recent history and
+A **Meter** offers five views. Choose **Levels** (a bar, its recent history and
 the numbers), **Scope** (the waveform, held still on a steady tone), **Spectrum** (the level
-from 20 Hz to 20 kHz with peak marks) and **Stereo** (a vectorscope, where mono is a vertical
+from 20 Hz to 20 kHz with peak marks), **Spectrogram** (about six seconds of frequency
+history, newest on the right, with brighter colors for louder sounds) or **Stereo**
+(a vectorscope, where mono is a vertical
 line, with the left/right correlation and levels). Switching views never touches the sound.
 
 **Instruments** (VST3, CLAP and LV2 plugins that play notes) are Sources. Add a **Keyboard** and

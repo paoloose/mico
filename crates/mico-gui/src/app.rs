@@ -95,6 +95,8 @@ pub struct MicoApp {
     pub session_open: bool,
     /// Recent levels at each Meter module's input (RMS, peak), oldest first.
     pub(crate) meter_history: HashMap<String, VecDeque<(f32, f32)>>,
+    /// Rolling spectrum history, one texture per spectrogram.
+    pub(crate) spectrograms: HashMap<String, crate::meter_views::Spectrogram>,
     /// Each spectrum Meter's peak per band, falling slowly.
     pub(crate) spectrum_peaks: HashMap<String, Vec<f32>>,
     /// What each Player plays, as the daemon says.
@@ -239,6 +241,7 @@ impl MicoApp {
             settings: None,
             settings_asked: false,
             meter_history: HashMap::new(),
+            spectrograms: HashMap::new(),
             spectrum_peaks: HashMap::new(),
             players: Default::default(),
             track_drag: None,
@@ -316,9 +319,24 @@ impl MicoApp {
             .map(|n| n.id.clone())
             .collect();
         self.meter_history.retain(|id, _| meters.contains(id));
+        let waterfall = |id: &str| {
+            graph.node(id).is_some_and(|n| {
+                matches!(
+                    n.kind,
+                    mico_graph::NodeKind::Meter {
+                        view: mico_graph::MeterView::Spectrogram
+                    }
+                )
+            })
+        };
+        self.spectrograms.retain(|id, _| waterfall(id));
         self.spectrum_peaks.retain(|id, _| meters.contains(id));
         for (id, data) in &self.meters.views {
             if let mico_ipc::MeterViewData::Spectrum { bands } = data {
+                if waterfall(id) {
+                    self.spectrograms.entry(id.clone()).or_default().push(bands);
+                    continue;
+                }
                 let peaks = self.spectrum_peaks.entry(id.clone()).or_default();
                 peaks.resize(bands.len(), -120.0);
                 // about 15 dB a second at the meter rate
@@ -402,6 +420,7 @@ impl MicoApp {
         let incoming = self.link.poll();
         if !self.running() {
             self.patch.clear();
+            self.spectrograms.clear();
             self.recorder = Default::default();
             self.now_playing.clear();
             self.settings = None;

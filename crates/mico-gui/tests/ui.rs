@@ -1202,3 +1202,20 @@ fn stale_daemon_requires_explicit_restart() {
     h.run_steps(3);
     assert_eq!(mock.state(), LinkState::Connecting);
 }
+
+#[test]
+fn spectrogram_is_a_live_meter_choice() {
+    let mock = Mock::default();
+    let mut g = mico_graph::default_graph();
+    let id = g.add_node(NodeKind::meter());
+    let mut h = loaded_with(&mock, 0, g, vec![]);
+    h.get_by_label("Spectrogram").click_accesskit();
+    h.run_steps(4);
+    assert!(matches!(
+        applied(&mock).node(&id).unwrap().kind,
+        NodeKind::Meter {
+            view: mico_graph::MeterView::Spectrogram
+        }
+    ));
+    h.get_by_label("Meter spectrogram");
+}

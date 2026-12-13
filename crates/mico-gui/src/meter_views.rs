@@ -263,3 +263,149 @@ pub(crate) fn stereo(
          The bar is the correlation: right of the middle is in phase, left of it cancels in mono",
     )
 }
+
+/// One column per meter event, independent of the UI refresh rate.
+/// Keep the history bounded and upload at most one texture per visible meter per frame.
+const COLUMNS: usize = 180;
+#[derive(Default)]
+pub(crate) struct Spectrogram {
+    image: Option<egui::ColorImage>,
+    texture: Option<egui::TextureHandle>,
+    dirty: bool,
+}
+
+fn heat(db: f32) -> Color32 {
+    let stops = [
+        theme::CANVAS,
+        Color32::from_rgb(49, 35, 99),
+        Color32::from_rgb(119, 67, 185),
+        Color32::from_rgb(230, 82, 122),
+        Color32::from_rgb(255, 171, 59),
+        Color32::from_rgb(255, 249, 199),
+    ];
+    let v = ((db + 90.0) / 18.0).clamp(0.0, 5.0);
+    let i = (v as usize).min(stops.len() - 2);
+    theme::mix(stops[i], stops[i + 1], v - i as f32)
+}
+
+impl Spectrogram {
+    pub fn push(&mut self, bands: &[f32]) {
+        if bands.is_empty() {
+            return;
+        }
+        let size = [COLUMNS, bands.len()];
+        if self
+            .image
+            .as_ref()
+            .is_some_and(|im| im.resolution() != size)
+        {
+            self.image = None;
+        }
+        let image = self
+            .image
+            .get_or_insert_with(|| egui::ColorImage::filled(size, theme::CANVAS));
+        for (row, &db) in image
+            .pixels_mut()
+            .chunks_exact_mut(COLUMNS)
+            .zip(bands.iter().rev())
+        {
+            row.copy_within(1.., 0);
+            row[COLUMNS - 1] = heat(db);
+        }
+        self.dirty = true;
+    }
+
+    pub fn draw(&mut self, ui: &mut Ui, title: &str, height: f32) {
+        let (rect, r) = frame(ui, height);
+        r.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Canvas, true, format!("{title} spectrogram"))
+        });
+        let plot = Rect::from_min_max(
+            rect.min + Vec2::new(28.0, 8.0),
+            rect.max - Vec2::new(6.0, 21.0),
+        );
+        if self.dirty
+            && let Some(image) = &self.image
+        {
+            let opts = egui::TextureOptions::LINEAR;
+            match &mut self.texture {
+                Some(tex) => tex.set(image.clone(), opts),
+                None => {
+                    self.texture = Some(ui.ctx().load_texture("spectrogram", image.clone(), opts))
+                }
+            }
+            self.dirty = false;
+        }
+        if let Some(texture) = &self.texture {
+            ui.painter().image(
+                texture.id(),
+                plot,
+                Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)),
+                Color32::WHITE,
+            );
+        }
+        for (hz, name) in [
+            (20.0_f32, "20"),
+            (100.0, "100"),
+            (1000.0, "1k"),
+            (10000.0, "10k"),
+            (20000.0, "20k"),
+        ] {
+            if plot.height() < 100.0 && hz == 10000.0 {
+                continue;
+            }
+            let y = plot.bottom() - plot.height() * (hz / 20.0).log10() / 3.0;
+            caption(
+                ui,
+                pos2(plot.left() - 4.0, y),
+                egui::Align2::RIGHT_CENTER,
+                name,
+            );
+            ui.painter().hline(
+                plot.x_range(),
+                y,
+                Stroke::new(1.0, Color32::from_white_alpha(24)),
+            );
+        }
+        let y = rect.bottom() - 9.0;
+        caption(ui, pos2(plot.left(), y), egui::Align2::LEFT_CENTER, "−90");
+        for i in 0..40 {
+            let x = plot.left() + 21.0 + i as f32 * 1.6;
+            ui.painter().rect_filled(
+                Rect::from_min_size(pos2(x, y - 2.0), Vec2::new(1.7, 4.0)),
+                0.0,
+                heat(-90.0 + 90.0 * i as f32 / 39.0),
+            );
+        }
+        caption(
+            ui,
+            pos2(plot.left() + 89.0, y),
+            egui::Align2::LEFT_CENTER,
+            "0 dB",
+        );
+        caption(ui, pos2(plot.right(), y), egui::Align2::RIGHT_CENTER, "Now");
+        if let Some(p) = r.hover_pos().filter(|p| plot.contains(*p)) {
+            let hz = 20.0 * 1000.0f32.powf((plot.bottom() - p.y) / plot.height());
+            let ago = (plot.right() - p.x) / plot.width() * COLUMNS as f32 * 0.033;
+            r.on_hover_text(format!("{hz:.0} Hz · ~{ago:.1} s ago"));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn spectrogram_scrolls_with_low_frequencies_at_the_bottom() {
+        let mut s = Spectrogram::default();
+        s.push(&[-10.0, -90.0]);
+        s.push(&[-90.0, -20.0]);
+        let pixels = s.image.as_ref().unwrap().pixels();
+        assert_eq!(pixels[COLUMNS - 1], heat(-20.0));
+        assert_eq!(pixels[2 * COLUMNS - 2], heat(-10.0));
+        for _ in 0..COLUMNS {
+            s.push(&[-120.0; 2]);
+        }
+        assert_eq!(s.image.unwrap().pixels(), vec![theme::CANVAS; 2 * COLUMNS]);
+    }
+}

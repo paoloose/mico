@@ -134,7 +134,7 @@ pub enum NodeKind {
         #[serde(default)]
         pan: f32,
     },
-    /// Shows its input: levels, a scope, a spectrum or the stereo image ([`MeterView`]).
+    /// Shows its input: levels, a scope, a spectrum, spectrogram or stereo image ([`MeterView`]).
     /// Input `in`.
     Meter {
         #[serde(default, skip_serializing_if = "MeterView::is_default")]
@@ -281,12 +281,20 @@ pub enum MeterView {
     Scope,
     /// Level per frequency band (20 Hz–20 kHz), with a slow-falling peak hold.
     Spectrum,
+    /// Log-frequency spectrum over time, newest on the right.
+    Spectrogram,
     /// Left against right (a vectorscope), their correlation and their levels.
     Stereo,
 }
 
 impl MeterView {
-    pub const ALL: [MeterView; 4] = [Self::Levels, Self::Scope, Self::Spectrum, Self::Stereo];
+    pub const ALL: [MeterView; 5] = [
+        Self::Levels,
+        Self::Scope,
+        Self::Spectrum,
+        Self::Stereo,
+        Self::Spectrogram,
+    ];
 
     pub fn is_default(&self) -> bool {
         *self == Self::Levels
@@ -297,6 +305,7 @@ impl MeterView {
             Self::Levels => "Levels",
             Self::Scope => "Scope",
             Self::Spectrum => "Spectrum",
+            Self::Spectrogram => "Spectrogram",
             Self::Stereo => "Stereo",
         }
     }

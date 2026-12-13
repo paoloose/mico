@@ -228,7 +228,7 @@ repository secret `CLOUDFLARE_API_TOKEN`. The movie renderer and required tools 
 - `mico-fx-host --process …` runs a plugin without the daemon.
 - `cargo run -p mico-gui --example preview [MODE[,MODE…]]` shows the window with made-up data
   (no daemon): `live`, `muted`, `off`, `nofx`, `apps`, `meter`
-  (`scope`, `spectrum`, `stereo` for its other views), `keys`, `adder`, `lfo`, `player`, `spawn`, `board`, `settings`,
+  (`scope`, `spectrum`, `spectrogram`, `stereo` for its other views), `stale` (daemon mismatch), `keys`, `adder`, `lfo`, `player`, `spawn`, `board`, `settings`,
   `session`, `inspector`, `editor`, `library` (see the example's header). Patch edits go to a fake daemon
   in memory. Screenshots in a private session
   from `scripts/desktop-session.sh` (`MICO_SCREEN=1280x800` for the laptop size) with
