@@ -199,3 +199,55 @@ pub fn snapshot(e: &IMMDeviceEnumerator) -> Snapshot {
         consumers: 0,
     }
 }
+
+/// Windows can promote the newly attached USB speaker to the system default.
+/// Remember each playback role separately. Never change a capture default.
+pub struct PlaybackDefaults {
+    roles: Vec<(ERole, String)>,
+    until: std::time::Instant,
+}
+
+impl PlaybackDefaults {
+    pub fn remember(e: &IMMDeviceEnumerator) -> Self {
+        use windows::Win32::Media::Audio::{eCommunications, eMultimedia};
+        let roles = [eConsole, eMultimedia, eCommunications]
+            .into_iter()
+            .filter_map(|role| {
+                // SAFETY: the backend thread owns the live COM enumerator.
+                let device = unsafe { e.GetDefaultAudioEndpoint(eRender, role) }.ok()?;
+                let ep = endpoint(&device)?;
+                (!ep.is_own()).then_some((role, ep.id))
+            })
+            .collect();
+        Self {
+            roles,
+            until: std::time::Instant::now() + std::time::Duration::from_secs(20),
+        }
+    }
+
+    pub fn restore(&mut self, e: &IMMDeviceEnumerator, snapshot: &Snapshot) {
+        if std::time::Instant::now() > self.until {
+            return;
+        }
+        let Some(sink) = snapshot.own(Flow::Render) else {
+            return;
+        };
+        self.roles.retain(|(role, previous)| {
+            // SAFETY: COM is initialised on this thread.
+            let current = unsafe { e.GetDefaultAudioEndpoint(eRender, *role) }
+                .ok().as_ref().and_then(id_of);
+            if current.as_ref() != Some(&sink.id) {
+                // Respect a switch to a different physical output during setup.
+                return current.is_none() || current.as_ref() == Some(previous);
+            }
+            if !snapshot.endpoints.iter().any(|d| d.id == *previous && !d.is_own()) {
+                return true;
+            }
+            match crate::policy::restore_playback(previous, *role) {
+                Ok(()) => tracing::info!(role = role.0, device = %previous, "restored playback after USB attachment"),
+                Err(error) => tracing::warn!(%error, "cannot restore default playback device"),
+            }
+            false
+        });
+    }
+}

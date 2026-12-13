@@ -143,13 +143,32 @@ fn endpoint(flow: EDataFlow, name_fragment: &str) -> Option<IMMDevice> {
 }
 
 fn mico_sink_id() -> Option<String> {
-    let device = endpoint(eRender, "(Mico)")?;
+    device_id(endpoint(eRender, "(Mico)")?)
+}
+
+fn device_id(device: IMMDevice) -> Option<String> {
     // SAFETY: Windows allocates the endpoint identifier and transfers ownership to us.
     unsafe {
         let id = device.GetId().ok()?;
         let value = id.to_string().ok();
         CoTaskMemFree(Some(id.0.cast()));
         value
+    }
+}
+
+fn playback_defaults() -> Vec<Option<String>> {
+    use windows::Win32::Media::Audio::{eCommunications, eConsole, eMultimedia};
+    // SAFETY: called in the test's COM apartment.
+    unsafe {
+        let e: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).unwrap();
+        [eConsole, eMultimedia, eCommunications]
+            .map(|role| {
+                e.GetDefaultAudioEndpoint(eRender, role)
+                    .ok()
+                    .and_then(device_id)
+            })
+            .to_vec()
     }
 }
 
@@ -269,6 +288,7 @@ fn status(c: &mut Client) -> mico_ipc::Status {
 /// Starts the real daemon in a fresh home and connects to it.
 fn start() -> (Daemon, Client) {
     let com = Com::init();
+    let playback = playback_defaults();
     let bin = mico_testkit::bins::mico_bin_dir();
     let home = tempfile::tempdir().unwrap();
     // as in the Linux tests: no microphone or headphones, clips at their own level
@@ -303,6 +323,16 @@ fn start() -> (Daemon, Client) {
         }),
         "Mico Mic did not become available\n{}",
         daemon.log()
+    );
+    assert!(
+        wait_until(Duration::from_secs(5), || {
+            playback
+                .iter()
+                .zip(playback_defaults())
+                .all(|(before, after)| before.is_none() || *before == after)
+        }),
+        "USB attachment changed playback from {playback:?} to {:?}",
+        playback_defaults()
     );
     (daemon, c)
 }

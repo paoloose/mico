@@ -133,6 +133,7 @@ struct State {
     enumerator: windows::Win32::Media::Audio::IMMDeviceEnumerator,
     device_changes: Option<DeviceChanges>,
     snapshot: Snapshot,
+    playback: crate::devices::PlaybackDefaults,
     next_attach: Instant,
     last_mic_packets: u64,
     /// Applications being captured, by source key.
@@ -278,6 +279,7 @@ impl State {
         if endpoints_changed {
             self.snapshot = crate::devices::snapshot(&self.enumerator);
         }
+        self.playback.restore(&self.enumerator, &self.snapshot);
         let attached = self.device.status().connected.load(Ordering::Acquire);
         let mut consumers = if attached {
             self.snapshot.own(Flow::Capture).map_or(0, |mic| {
@@ -315,6 +317,7 @@ impl State {
         if attached {
             self.next_attach = now + ATTACH_RETRY;
         } else if now >= self.next_attach {
+            self.playback = crate::devices::PlaybackDefaults::remember(&self.enumerator);
             if let Err(error) = self.device.attach() {
                 tracing::warn!(%error, "cannot reattach Mico Mic");
             }
@@ -535,6 +538,7 @@ fn run(
         Ok(c) => c,
         Err(e) => return fail(&ready, format!("cannot start the engine clock: {e}")),
     };
+    let playback = crate::devices::PlaybackDefaults::remember(&enumerator);
     let device = match MicoDevice::start(mico_rx) {
         Ok(d) => d,
         Err(e) => return fail(&ready, e),
@@ -562,6 +566,7 @@ fn run(
         reported: Reported::default(),
         enumerator,
         device_changes,
+        playback,
         snapshot: Snapshot::default(),
         last_mic_packets: 0,
         next_attach: Instant::now() + ATTACH_RETRY,

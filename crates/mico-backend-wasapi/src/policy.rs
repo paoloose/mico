@@ -130,6 +130,28 @@ impl Drop for Policy {
     }
 }
 
+/// IPolicyConfig::SetDefaultEndpoint, separate from the per-app WinRT policy.
+pub fn restore_playback(id: &str, role: ERole) -> windows::core::Result<()> {
+    use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
+    use windows::core::{IUnknown, PCWSTR};
+    const CLIENT: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
+    const POLICY: GUID = GUID::from_u128(0xf8679f50_850a_41cf_9c72_430f290290c8);
+    type SetDefault = unsafe extern "system" fn(*mut c_void, PCWSTR, ERole) -> HRESULT;
+    let id = HSTRING::from(id);
+    // SAFETY: QueryInterface supplies an owned IPolicyConfig reference. Its
+    // vtable has three IUnknown and ten policy methods before SetDefaultEndpoint.
+    // The null-terminated endpoint ID remains live for the call.
+    unsafe {
+        let client: IUnknown = CoCreateInstance(&CLIENT, None, CLSCTX_ALL)?;
+        let mut raw = std::ptr::null_mut();
+        client.query(&POLICY, &mut raw).ok()?;
+        let policy = IUnknown::from_raw(raw);
+        let table = *policy.as_raw().cast::<*const usize>();
+        let set = std::mem::transmute::<usize, SetDefault>(*table.add(13));
+        set(policy.as_raw(), PCWSTR(id.as_ptr()), role).ok()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
