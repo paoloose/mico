@@ -542,9 +542,6 @@ pub struct Status {
     pub levels: Vec<Level>,
     /// Applications currently recording the virtual mic.
     pub consumers: u32,
-    /// Names of applications recording this daemon instance's virtual mic, when available.
-    #[serde(default)]
-    pub mic_listeners: Vec<String>,
     pub latency_ms: f32,
     pub playing: Vec<String>,
     pub warnings: Vec<String>,

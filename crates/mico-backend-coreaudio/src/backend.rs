@@ -12,7 +12,7 @@ use mico_backend::{
 use mico_core::engine::EngineRt;
 
 use crate::hal::{AggregateDevice, IoState, Running};
-use crate::plan::{Aggregate, MICO_DEVICE_UID, Plan, decide};
+use crate::plan::{Aggregate, Plan, decide};
 
 /// How often devices are read again (Core Audio has listeners, but a poll is simpler and
 /// device changes are rare).
@@ -91,7 +91,6 @@ impl Drop for CoreAudioBackend {
 struct Reported {
     devices: Option<Vec<DeviceInfo>>,
     consumers: Option<u32>,
-    mic_listeners: Option<Vec<String>>,
     mic: Option<Option<String>>,
     monitor: Option<Option<String>>,
 }
@@ -125,7 +124,7 @@ impl State {
         (self.events)(e);
     }
 
-    fn report(&mut self, plan: &Plan, consumers: u32, listeners: Vec<String>) {
+    fn report(&mut self, plan: &Plan, consumers: u32) {
         if self.reported.devices.as_ref() != Some(&plan.devices) {
             self.reported.devices = Some(plan.devices.clone());
             self.emit(BackendEvent::Devices(plan.devices.clone()));
@@ -133,10 +132,6 @@ impl State {
         if self.reported.consumers != Some(consumers) {
             self.reported.consumers = Some(consumers);
             self.emit(BackendEvent::Consumers(consumers));
-        }
-        if self.reported.mic_listeners.as_ref() != Some(&listeners) {
-            self.reported.mic_listeners = Some(listeners.clone());
-            self.emit(BackendEvent::MicListeners(listeners));
         }
         let mic = plan.mic.as_ref().map(|d| d.name.clone());
         if self.reported.mic.as_ref() != Some(&mic) {
@@ -237,14 +232,10 @@ impl State {
 
     /// Reads the devices and applies the plan; errors are logged and retried next poll.
     fn reconcile(&mut self) {
-        let (snap, ids) = crate::hal::snapshot();
-        let listeners = ids
-            .iter()
-            .find(|(uid, _)| uid == MICO_DEVICE_UID)
-            .map_or_else(Vec::new, |(_, id)| crate::hal::recording_process_names(*id));
+        let (snap, _) = crate::hal::snapshot();
         match decide(&self.cfg, &snap) {
             Ok(plan) => {
-                self.report(&plan, snap.consumers, listeners);
+                self.report(&plan, snap.consumers);
                 if let Err(e) = self.apply(&plan) {
                     tracing::error!(error = %e, "audio setup failed");
                 }
@@ -387,15 +378,11 @@ fn run(
 
     let _claim = crate::hal::claim_driver();
     // the first plan decides whether the backend can start at all
-    let (snap, ids) = crate::hal::snapshot();
-    let listeners = ids
-        .iter()
-        .find(|(uid, _)| uid == MICO_DEVICE_UID)
-        .map_or_else(Vec::new, |(_, id)| crate::hal::recording_process_names(*id));
+    let (snap, _) = crate::hal::snapshot();
     let started = decide(&state.cfg, &snap)
         .map_err(|e| BackendError::Connect(e.to_string()))
         .and_then(|plan| {
-            state.report(&plan, snap.consumers, listeners);
+            state.report(&plan, snap.consumers);
             state.apply(&plan).map_err(BackendError::Server)
         });
     if let Err(e) = started {

@@ -184,8 +184,6 @@ pub enum BackendEvent {
     MonitorConnected(Option<DeviceInfo>),
     /// Number of applications currently recording the virtual mic.
     Consumers(u32),
-    /// Names of applications currently recording this backend instance's virtual mic.
-    MicListeners(Vec<String>),
     /// The connection to the sound server was lost.
     Disconnected {
         reason: String,

@@ -86,7 +86,6 @@ pub struct Controller {
     mic: Option<DeviceInfo>,
     monitor: Option<DeviceInfo>,
     consumers: u32,
-    mic_listeners: Vec<String>,
     /// Imports waiting for their clip to load: clip id -> (client, request id).
     pending_imports: HashMap<String, (ClientId, u64)>,
     warnings_extra: Vec<String>,
@@ -324,7 +323,6 @@ impl Controller {
             mic: None,
             monitor: None,
             consumers: 0,
-            mic_listeners: Vec::new(),
             pending_imports: HashMap::new(),
             warnings_extra: warnings,
             state_dirty: true,
@@ -618,12 +616,10 @@ impl Controller {
                 self.mic_hold_changed();
             }
             BackendEvent::Consumers(n) => self.consumers = n,
-            BackendEvent::MicListeners(apps) => self.mic_listeners = apps,
             BackendEvent::Disconnected { reason } => {
                 if let Some(available) = &mut self.virtual_mic_available {
                     *available = false;
                     self.consumers = 0;
-                    self.mic_listeners.clear();
                 }
                 self.applications.clear();
                 self.broadcast(
@@ -1228,7 +1224,6 @@ impl Controller {
                 })
                 .collect(),
             consumers: self.consumers,
-            mic_listeners: self.mic_listeners.clone(),
             latency_ms: (self.engine.latency_frames() + self.config.audio.latency_frames) as f32
                 * 1000.0
                 / ENGINE_RATE as f32,

@@ -104,7 +104,6 @@ struct Reported {
     virtual_mic: Option<bool>,
     devices: Option<Vec<DeviceInfo>>,
     consumers: Option<u32>,
-    mic_listeners: Option<Vec<String>>,
     mic: Option<Option<String>>,
     monitor: Option<Option<String>>,
 }
@@ -157,7 +156,7 @@ impl State {
         (self.events)(e);
     }
 
-    fn report(&mut self, plan: &Plan, consumers: u32, listeners: Vec<String>) {
+    fn report(&mut self, plan: &Plan, consumers: u32) {
         if self.reported.devices.as_ref() != Some(&plan.devices) {
             self.reported.devices = Some(plan.devices.clone());
             self.emit(BackendEvent::Devices(plan.devices.clone()));
@@ -165,10 +164,6 @@ impl State {
         if self.reported.consumers != Some(consumers) {
             self.reported.consumers = Some(consumers);
             self.emit(BackendEvent::Consumers(consumers));
-        }
-        if self.reported.mic_listeners.as_ref() != Some(&listeners) {
-            self.reported.mic_listeners = Some(listeners.clone());
-            self.emit(BackendEvent::MicListeners(listeners));
         }
         // An enumerated endpoint can still refuse capture (permissions,
         // exclusive access). Report it lost until a retry actually succeeds.
@@ -291,7 +286,7 @@ impl State {
         }
         self.playback.restore(&self.enumerator, &self.snapshot);
         let attached = self.device.status().connected.load(Ordering::Acquire);
-        let (mut consumers, listeners) = self
+        let mut consumers = self
             .snapshot
             .own(Flow::Capture)
             .filter(|_| attached)
@@ -317,11 +312,7 @@ impl State {
             self.emit(BackendEvent::VirtualMicAvailable(available));
         }
         self.apply_mic(&plan);
-        self.report(
-            &plan,
-            if available { consumers } else { 0 },
-            if available { listeners } else { Vec::new() },
-        );
+        self.report(&plan, if available { consumers } else { 0 });
         self.apply_monitor(&plan);
         self.app_sink = plan.app_sink.filter(|_| available);
         self.reconcile_applications();

@@ -139,20 +139,19 @@ fn endpoint(d: &IMMDevice) -> Option<Endpoint> {
     })
 }
 
-/// Count and label recording sessions from the same WASAPI snapshot.
-pub fn recording(e: &IMMDeviceEnumerator, id: &str) -> (u32, Vec<String>) {
+/// Count active recording sessions on one input endpoint.
+pub fn recording(e: &IMMDeviceEnumerator, id: &str) -> u32 {
     let mut count = 0;
-    let mut names = Vec::new();
     // SAFETY: the COM objects belong to the backend thread.
     unsafe {
         let Ok(device) = e.GetDevice(&HSTRING::from(id)) else {
-            return (count, names);
+            return count;
         };
         let Ok(manager) = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else {
-            return (count, names);
+            return count;
         };
         let Ok(sessions) = manager.GetSessionEnumerator() else {
-            return (count, names);
+            return count;
         };
         for i in 0..sessions.GetCount().unwrap_or(0) {
             let Some(s) = sessions
@@ -166,20 +165,10 @@ pub fn recording(e: &IMMDeviceEnumerator, id: &str) -> (u32, Vec<String>) {
                 && s.GetProcessId().is_ok_and(|pid| pid != std::process::id())
             {
                 count += 1;
-                if let Ok(name) = s.GetDisplayName() {
-                    let value = name.to_string().unwrap_or_default();
-                    // SAFETY: IAudioSessionControl allocates the returned string with CoTaskMem.
-                    CoTaskMemFree(Some(name.as_ptr().cast()));
-                    if !value.trim().is_empty() {
-                        names.push(value);
-                    }
-                }
             }
         }
     }
-    names.sort();
-    names.dedup();
-    (count, names)
+    count
 }
 
 /// Reads the endpoints now.
