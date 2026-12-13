@@ -42,6 +42,7 @@ struct Tap {
     links: BTreeMap<(u32, u32), pw::link::Link>,
     stream: OwnedStream<FeedProducer>,
     node: u32,
+    sources: BTreeSet<u32>,
     slot: usize,
 }
 
@@ -200,6 +201,7 @@ impl ApplicationInputs {
                             links: BTreeMap::new(),
                             stream,
                             node,
+                            sources: BTreeSet::new(),
                             slot,
                         },
                     );
@@ -211,11 +213,22 @@ impl ApplicationInputs {
             }
         }
         for tap in self.taps.values_mut() {
-            let node = tap.node;
+            // The picker groups by (application id, title). A browser can
+            // keep a silent stream running while another stream in the same
+            // group carries the audio. Mix the group on the capture ports.
+            tap.sources = playback_group(&self.playback, &self.playing, tap.node);
             let capture = tap.stream.node_id();
-            let pairs = port_pairs(&self.ports, node, capture);
-            tap.links.retain(|pair, _| pairs.contains(pair));
-            for (output, input) in pairs {
+            let pairs: BTreeMap<_, _> = tap
+                .sources
+                .iter()
+                .flat_map(|&node| {
+                    port_pairs(&self.ports, node, capture)
+                        .into_iter()
+                        .map(move |pair| (pair, node))
+                })
+                .collect();
+            tap.links.retain(|pair, _| pairs.contains_key(pair));
+            for ((output, input), node) in pairs {
                 if let std::collections::btree_map::Entry::Vacant(entry) =
                     tap.links.entry((output, input))
                 {
@@ -255,7 +268,7 @@ impl ApplicationInputs {
             .taps
             .iter()
             .filter(|(key, _)| cfg.exclusive_applications.contains(*key))
-            .map(|(_, tap)| tap.node)
+            .flat_map(|(_, tap)| tap.sources.iter().copied())
             .collect();
         if !wanted.is_empty() && self.sink.is_none() {
             match core.create_object::<pw::node::Node>(
@@ -343,6 +356,22 @@ impl ApplicationInputs {
     }
 }
 
+fn playback_group(
+    playback: &BTreeMap<u32, Application>,
+    playing: &BTreeSet<u32>,
+    primary: u32,
+) -> BTreeSet<u32> {
+    let selected = &playback[&primary];
+    playback
+        .iter()
+        .filter_map(|(&id, app)| {
+            (id == primary
+                || (playing.contains(&id) && app.id == selected.id && app.title == selected.title))
+                .then_some(id)
+        })
+        .collect()
+}
+
 fn port_pairs(ports: &BTreeMap<u32, Port>, source: u32, capture: u32) -> Vec<(u32, u32)> {
     let output: Vec<_> = ports
         .iter()
@@ -399,5 +428,14 @@ mod tests {
         assert_eq!(inputs.select_playback(&preference, Some(11)), Some(12));
         inputs.set_playing(10, true);
         assert_eq!(inputs.select_playback(&preference, Some(12)), Some(12));
+        assert_eq!(
+            playback_group(&inputs.playback, &inputs.playing, 12),
+            BTreeSet::from([10, 12])
+        );
+        inputs.set_playing(10, false);
+        assert_eq!(
+            playback_group(&inputs.playback, &inputs.playing, 12),
+            BTreeSet::from([12])
+        );
     }
 }

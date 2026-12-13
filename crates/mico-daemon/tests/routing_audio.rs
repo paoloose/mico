@@ -130,7 +130,7 @@ fn application_node_taps_only_the_selected_app_and_reconnects() {
     let mut client = Client::connect(&daemon.socket, "application-routing").unwrap();
 
     let start_player = |id: &str, name: &str, title: &str, hz| {
-        let file = stack.dir().join(format!("{title}.wav"));
+        let file = stack.dir().join(format!("{title}-{hz}.wav"));
         mico_testkit::wav::write_mono(&file, &sine(hz, -18.0, 48_000 * 30)).unwrap();
         stack
             .cmd("pw-cat")
@@ -228,6 +228,30 @@ fn application_node_taps_only_the_selected_app_and_reconnects() {
         }
     };
     assert_call("preferred window", 750.0, 2250.0);
+    // The browser may open another output with the exact same identity.
+    // The picker has one entry, so neither stream may mask the other.
+    let mut second = start_player(
+        "mico.test.selected",
+        "Selected Player",
+        "Preferred window",
+        1125.0,
+    );
+    let both = stack.record("mico_mic", 1.7, false).unwrap();
+    for channel in &both {
+        let body = &channel[48_000..];
+        for hz in [750.0, 1125.0] {
+            let level = tone_db(body, hz);
+            assert!(
+                level > -24.0,
+                "missing grouped stream at {hz} Hz: {level} dBFS"
+            );
+        }
+        for hz in [1500.0, 2250.0] {
+            assert!(tone_db(body, hz) < -55.0, "unselected stream at {hz} Hz");
+        }
+    }
+    second.kill().unwrap();
+    second.wait().unwrap();
     let output = stack.record("speakers_feed", 1.5, true).unwrap();
     for hz in [750.0, 1500.0] {
         assert!(
