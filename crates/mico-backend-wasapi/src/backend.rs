@@ -121,6 +121,8 @@ struct AppCapture {
     slot: usize,
     /// The process tree recorded.
     root: u32,
+    /// Last active route. A dormant session says nothing about the endpoint.
+    on_sink: Option<bool>,
 }
 
 struct State {
@@ -380,8 +382,26 @@ impl State {
             }
         }
         for (key, (root, name, _)) in &wanted {
-            if self.captures.contains_key(key) {
-                continue;
+            let mut active = procs
+                .iter()
+                .filter(|p| p.root == *root && p.playing)
+                .peekable();
+            let on_sink = active
+                .peek()
+                .is_some()
+                .then(|| active.all(|p| !p.playing_outside_sink));
+            if let Some(c) = self.captures.get_mut(key) {
+                // Process loopback can retain old audio after Windows migrates
+                // the browser. Reopen once on the observed transition, not on
+                // each policy write or when the browser pauses.
+                if on_sink.is_none() || c.on_sink.is_none() || c.on_sink == on_sink {
+                    c.on_sink = on_sink.or(c.on_sink);
+                    continue;
+                }
+                tracing::info!(app = %name, "refreshing capture after output switch");
+                let old = self.captures.remove(key).unwrap();
+                drop(old.stream);
+                self.tick_ctl.clear_application_feed(old.slot);
             }
             let Some(slot) = (0..mico_backend::rt::MAX_APPLICATION_STREAMS)
                 .find(|s| !self.captures.values().any(|c| c.slot == *s))
@@ -400,6 +420,7 @@ impl State {
                             stream,
                             slot,
                             root: *root,
+                            on_sink,
                         },
                     );
                 }
