@@ -1,0 +1,21 @@
+[package]
+name = "mico-showcase"
+version.workspace = true
+edition.workspace = true
+publish = false
+license.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+anyhow.workspace = true
+mico-gui = {path="../mico-gui", features=["showcase"]}
+mico-fx.workspace = true
+mico-graph.workspace = true
+mico-ipc.workspace = true
+serde_json.workspace = true
+egui = "0.38"
+egui_glow = "0.38"
+glow = "0.17"
+clap.workspace = true
+
+[lints]
+workspace = true

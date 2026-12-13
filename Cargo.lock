@@ -2604,6 +2604,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "mico-showcase"
+version = "0.3.1"
+dependencies = [
+ "anyhow",
+ "clap",
+ "egui",
+ "egui_glow",
+ "glow",
+ "mico-fx",
+ "mico-graph",
+ "mico-gui",
+ "mico-ipc",
+ "serde_json",
+]
+
+[[package]]
 name = "mico-soundboard"
 version = "0.3.1"
 dependencies = [
