@@ -18,6 +18,10 @@ pub(crate) struct Recorder {
 
 impl MicoApp {
     pub(crate) fn record_button(&mut self, ui: &mut Ui) {
+        self.record_control(ui, false);
+    }
+
+    fn record_control(&mut self, ui: &mut Ui, show_sources: bool) {
         if let Some(t) = &self.recorder.take {
             if t.recording {
                 let label = format!("Stop · {}", stamp(t.duration));
@@ -44,11 +48,7 @@ impl MicoApp {
             .collect();
         let button = ui.button(RichText::new("Record").strong().color(theme::LIVE));
         let popup = egui::Popup::menu(&button);
-        #[cfg(feature = "showcase")]
-        let popup = if ui
-            .data(|d| d.get_temp::<bool>(egui::Id::new("showcase-picker")))
-            .unwrap_or_default()
-        {
+        let popup = if show_sources {
             popup.open(true)
         } else {
             popup
@@ -216,8 +216,7 @@ impl MicoApp {
                 egui::UiBuilder::new()
                     .max_rect(egui::Rect::from_min_size(at, egui::vec2(230., 300.))),
                 |ui| {
-                    ui.data_mut(|d| d.insert_temp(egui::Id::new("showcase-picker"), picker));
-                    self.record_button(ui);
+                    self.record_control(ui, picker);
                     if !picker {
                         let mut pos = f64::from(duration);
                         waveform(
