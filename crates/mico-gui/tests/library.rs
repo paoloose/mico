@@ -151,7 +151,8 @@ fn the_library_window_installs_and_removes_registry_plugins() {
     );
     assert!(h.query_by_label_contains("published 2026-12-10").is_some());
     assert!(h.query(button("Install RNNoise")).is_some());
-    assert_eq!(h.query_all_by_label("Ships with Mico").count(), 2);
+    assert_eq!(h.query_all_by_label("Ships with Mico").count(), 3);
+    assert!(h.query_by_label_contains("Mico Compressor").is_some());
 
     // search narrows the list
     h.get_by_label("Search plugins").click();
