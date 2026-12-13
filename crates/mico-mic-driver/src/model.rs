@@ -153,9 +153,8 @@ pub fn get(object: u32, selector: u32, scope: u32, state: &State) -> Result<Valu
                 sel::MODEL_UID => Ok(Str("mico.virtual-mic.model")),
                 sel::TRANSPORT_TYPE => Ok(U32(TRANSPORT_VIRTUAL)),
                 sel::RELATED_DEVICES => Ok(Ids(vec![DEVICE])),
-                sel::CLOCK_DOMAIN | sel::LATENCY | sel::SAFETY_OFFSET | sel::IS_HIDDEN => {
-                    Ok(U32(0))
-                }
+                sel::CLOCK_DOMAIN | sel::LATENCY | sel::SAFETY_OFFSET => Ok(U32(0)),
+                sel::IS_HIDDEN => Ok(U32(u32::from(state.owner.is_none()))),
                 sel::IS_ALIVE => Ok(U32(1)),
                 sel::IS_RUNNING => Ok(U32(u32::from(state.running))),
                 // apps may pick it as their microphone, but it is never the system's output
@@ -236,6 +235,20 @@ mod tests {
         consumers: 0,
         owner: None,
     };
+
+    #[test]
+    fn the_device_is_hidden_until_claimed() {
+        let hidden = |state: &State| get(DEVICE, sel::IS_HIDDEN, scope::GLOBAL, state);
+        assert_eq!(hidden(&S), Ok(Value::U32(1)));
+        assert_eq!(
+            hidden(&State {
+                owner: Some(42),
+                ..S
+            }),
+            Ok(Value::U32(0))
+        );
+        assert_eq!(translate_uid(DEVICE_UID), DEVICE);
+    }
 
     #[test]
     fn the_object_tree_is_plugin_device_two_streams() {

@@ -376,7 +376,7 @@ fn run(
         warned_no_taps: false,
     };
 
-    crate::hal::claim_driver();
+    let _claim = crate::hal::claim_driver();
     // the first plan decides whether the backend can start at all
     let (snap, _) = crate::hal::snapshot();
     let started = decide(&state.cfg, &snap)

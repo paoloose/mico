@@ -757,7 +757,7 @@ unsafe extern "C" fn set_property_data(
     }
     log(&format!("owner is pid {pid}"));
     with_device(|d| d.clients.set_owner((pid > 0).then_some(pid)));
-    notify(&[CONSUMERS_PROPERTY]);
+    notify(&[CONSUMERS_PROPERTY, sel::IS_HIDDEN]);
     0
 }
 

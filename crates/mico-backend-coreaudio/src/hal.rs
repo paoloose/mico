@@ -218,7 +218,33 @@ pub(crate) fn get_ids(
 }
 
 fn device_ids() -> Vec<AudioObjectID> {
-    get_ids(SYSTEM, kAudioHardwarePropertyDevices, GLOBAL).unwrap_or_default()
+    let mut ids = get_ids(SYSTEM, kAudioHardwarePropertyDevices, GLOBAL).unwrap_or_default();
+    // An idle driver is hidden from enumeration. Its stable UID is still
+    // resolvable, including while a visibility notification is in flight.
+    let uid = CFString::from_str(MICO_DEVICE_UID);
+    let qualifier: *const CFString = &*uid;
+    let addr = address(
+        objc2_core_audio::kAudioHardwarePropertyTranslateUIDToDevice,
+        GLOBAL,
+    );
+    let mut id: AudioObjectID = 0;
+    let mut size = std::mem::size_of_val(&id) as u32;
+    // SAFETY: both the CFStringRef qualifier and the AudioObjectID result
+    // have the advertised sizes and live through this synchronous call.
+    let result = unsafe {
+        AudioObjectGetPropertyData(
+            SYSTEM,
+            NonNull::from(&addr),
+            std::mem::size_of_val(&qualifier) as u32,
+            std::ptr::from_ref(&qualifier).cast(),
+            NonNull::from(&mut size),
+            NonNull::from(&mut id).cast(),
+        )
+    };
+    if result == 0 && id != 0 && !ids.contains(&id) {
+        ids.push(id);
+    }
+    ids
 }
 
 /// Other processes recording from `device`, from Core Audio's process objects (macOS 14 and
@@ -293,17 +319,30 @@ fn get_number(object: AudioObjectID, selector: AudioObjectPropertySelector) -> O
 
 /// Tells the driver which process is the daemon, so its own I/O is not counted as an app
 /// recording Mico Mic.
-pub fn claim_driver() {
-    let Some(id) = device_ids()
+pub fn claim_driver() -> Option<DriverClaim> {
+    let id = device_ids()
         .into_iter()
-        .find(|&id| uid(id).as_deref() == Some(MICO_DEVICE_UID))
-    else {
-        return;
-    };
+        .find(|&id| uid(id).as_deref() == Some(MICO_DEVICE_UID))?;
     let pid = CFNumber::new_i32(std::process::id() as i32);
     let ptr: *const CFNumber = &*pid;
     if let Err(e) = set(id, OWNER_PROPERTY, GLOBAL, ptr) {
         tracing::warn!(error = %e, "the Mico Mic driver does not take the daemon's pid");
+        return None;
+    }
+    Some(DriverClaim(id))
+}
+
+pub struct DriverClaim(AudioObjectID);
+
+impl Drop for DriverClaim {
+    fn drop(&mut self) {
+        if get_number(self.0, OWNER_PROPERTY) == Some(std::process::id() as i32) {
+            let zero = CFNumber::new_i32(0);
+            let ptr: *const CFNumber = &*zero;
+            if let Err(error) = set(self.0, OWNER_PROPERTY, GLOBAL, ptr) {
+                tracing::warn!(%error, "could not release Mico Mic");
+            }
+        }
     }
 }
 
