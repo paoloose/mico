@@ -212,7 +212,16 @@ impl Client {
         if let Some(e) = self.events.pop_front() {
             return Ok(Some(e));
         }
+        // Event polls and requests share this socket. A short poll must not
+        // shorten the next request, even when the poll times out.
+        let previous = self.reader.get_ref().read_timeout()?;
         self.reader.get_ref().set_read_timeout(timeout)?;
+        let event = self.read_event();
+        self.reader.get_ref().set_read_timeout(previous)?;
+        event
+    }
+
+    fn read_event(&mut self) -> Result<Option<Event>, ClientError> {
         loop {
             match read_envelope(&mut self.reader) {
                 Ok(env) => {
@@ -413,6 +422,13 @@ mod tests {
                             format!("no clip named '{clip}'"),
                         )
                     }
+                    Request::Subscribe { .. } => {
+                        w.write_all(encode(&ServerEnvelope::ok(env.id, Response::Ok)).as_bytes())
+                            .unwrap();
+                        ServerEnvelope::event(Event::ClipStarted {
+                            clip: "poll".into(),
+                        })
+                    }
                     _ => ServerEnvelope::ok(env.id, Response::Ok),
                 };
                 w.write_all(encode(&reply).as_bytes()).unwrap();
@@ -434,6 +450,38 @@ mod tests {
         let error = Client::connect(&path, "test").unwrap_err();
         assert!(matches!(error, ClientError::Incompatible(_)));
         assert!(error.to_string().contains("mico daemon restart"));
+        t.join().unwrap();
+    }
+
+    #[test]
+    fn polling_events_preserves_the_request_timeout() {
+        let dir = tempfile::tempdir().unwrap();
+        let sock = dir.path().join("poll.sock");
+        let t = fake_daemon(&sock, PROTO);
+        let mut c = Client::connect(&sock, "test").unwrap();
+        for timeout in [
+            Some(Duration::from_secs(10)),
+            Some(Duration::from_secs(3)),
+            None,
+        ] {
+            c.set_timeout(timeout).unwrap();
+            c.request(Request::Subscribe { topics: vec![] }).unwrap();
+            assert_eq!(
+                c.next_event(Some(Duration::from_secs(1))).unwrap(),
+                Some(Event::ClipStarted {
+                    clip: "poll".into()
+                })
+            );
+            assert_eq!(c.reader.get_ref().read_timeout().unwrap(), timeout);
+            assert!(
+                c.next_event(Some(Duration::from_millis(20)))
+                    .unwrap()
+                    .is_none()
+            );
+            assert_eq!(c.reader.get_ref().read_timeout().unwrap(), timeout);
+            assert!(matches!(c.request(Request::StopAll).unwrap(), Response::Ok));
+        }
+        drop(c);
         t.join().unwrap();
     }
 
