@@ -18,12 +18,13 @@ try {
     await page.goto(origin);
     await page.waitForSelector('[data-film] button:visible');
     assert.equal(await page.locator('video[src]').count(), 0);
-    assert.equal(await page.locator('video').count(), 5);
+    assert.equal(await page.locator('video').count(), 7);
     assert.equal(await page.locator('body').innerText().then(t => t.includes('curl -')), false);
     await page.locator('[data-film] img').evaluateAll(images => Promise.all(images.map(img => {
       img.loading = 'eager';
       return img.decode();
     })));
+    await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: output + 'home-' + width + '.png', fullPage: true });
     const control = page.locator('[data-film] button').first();
     await control.click();
@@ -33,15 +34,42 @@ try {
     await control.click();
     await page.waitForFunction(() => document.querySelector('video').paused);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
-    for (let i = 1; i < 5; ++i) {
-      await page.locator('video').nth(i).evaluate(v => v.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    const chapters = page.locator('[data-chapter]');
+    const videos = page.locator('video');
+    const watch = async i => {
+      await videos.nth(i).evaluate(v => v.scrollIntoView({ block: 'center', behavior: 'instant' }));
       await page.waitForFunction(i => !document.querySelectorAll('video')[i].paused &&
         document.querySelectorAll('video')[i].currentTime > 0.1, i);
-    }
-    await page.waitForFunction(() => document.querySelectorAll('video')[1].paused);
+    };
+    await watch(1);
+    await videos.nth(1).evaluate(v => v.currentTime = v.duration - 0.2);
+    await page.waitForSelector('[data-chapter="board"][aria-pressed=true]');
+    await watch(2);
+    await chapters.nth(1).press('ArrowDown');
+    assert.equal(await chapters.nth(2).getAttribute('aria-pressed'), 'true');
+    await watch(3);
+    assert.equal(await videos.nth(3).evaluate(v => v.loop), true);
+    await chapters.nth(3).click();
+    await watch(4);
+    await watch(5);
+    await watch(6);
+    await page.locator('footer').evaluate(el => el.scrollIntoView({ behavior: 'instant' }));
+    await page.waitForFunction(() => document.querySelectorAll('video')[4].paused);
+    await page.setViewportSize({ width: width === 390 ? 1360 : 390, height: 900 });
+    await watch(6);
+    await page.waitForFunction(mobile => document.querySelectorAll('video')[6].currentSrc.endsWith(
+      mobile ? 'lfo-mobile.mp4' : 'lfo.mp4'), width !== 390);
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     for (const route of ['', 'download/', 'plugins/', 'plugins/rnnoise-lv2/']) {
-      if (route) await page.goto(new URL(route, origin).href);
-      assert.equal(await page.evaluate(() => document.body.scrollWidth), width, route);
+      await page.goto(new URL(route, origin).href);
+      await page.evaluate(() => document.fonts.ready);
+      for (const theme of ['dark','light']) {
+        await page.evaluate(t => document.documentElement.dataset.theme = t, theme);
+        assert.equal(await page.evaluate(() => document.body.scrollWidth), width, route);
+        const name = route.replaceAll('/', '-') || 'home-';
+        await page.screenshot({ path: output + name + theme + '-' + width + '.png', fullPage: true });
+      }
     }
     assert.deepEqual(errors, []);
     await page.close();

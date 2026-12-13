@@ -1,0 +1,40 @@
+---
+// Layered contours of an audio signal. Keep the quiet space behind the headline.
+const contours = Array.from({ length: 6 }, (_, layer) => {
+  const points = Array.from({length: 201}, (_, i) => {
+    const x = i * 8;
+    const phase = x / 94 + layer * 0.86;
+    const amplitude = 14 + 66 * Math.pow(Math.abs(x/800-1), 2);
+    const y = 325 + layer*65 + 96*Math.sin(Math.PI*x/1600)
+      + amplitude*(Math.sin(phase) + .34*Math.cos(phase*2.5) + .085*Math.sin(phase*6));
+    return `${x},${y.toFixed(1)}`;
+  });
+  return 'M' + points.join(' L') + ' V1040 H0 Z';
+});
+---
+<svg viewBox="0 0 1600 1040" preserveAspectRatio="none" aria-hidden="true">
+  <defs>
+    <pattern id="dust" width="241" height="227" patternUnits="userSpaceOnUse">
+      {Array.from({length:62},(_,i) => <circle cx={(i*i*39+19*i)%241} cy={(i*i*14+5*i)%227} r={i%9===0?1:.56} opacity={.18+(i%5)*.1} />)}
+    </pattern>
+  </defs>
+  <rect width="100%" height="100%" fill="url(#dust)"/>
+  {contours.map((d,i) => <path d={d} fill="currentColor" fill-opacity=".78" stroke="var(--crest)" stroke-width="1.25" style={`color:var(--ridge-${i})`}/>)}
+</svg>
+<style>
+  svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: -1;
+    fill: var(--text);
+    --crest: light-dark(#6864872b, #e4d9ff24);
+    --ridge-0: light-dark(#e9dadd, #765d6e);
+    --ridge-1: light-dark(#ded6ed, #554960);
+    --ridge-2: light-dark(#cdcde2, #3e3c55);
+    --ridge-3: light-dark(#cbd5e5, #302e45);
+    --ridge-4: light-dark(#bcc4db, #212232);
+    --ridge-5: light-dark(#bfc0d5, #141420);
+  }
+</style>

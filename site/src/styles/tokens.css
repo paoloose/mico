@@ -4,25 +4,25 @@
   color-scheme: dark;
 
   /* page: light-dark(light, dark) */
-  --page: light-dark(#ffffff, #10120f);
-  --raised: light-dark(#f5f5f4, #161915);
-  --raised-2: light-dark(#ececea, #1d201c);
-  --frame: light-dark(#f5f5f4, #131512);
-  --line: light-dark(rgb(24 29 22 / 0.09), rgb(245 245 244 / 0.08));
-  --line-strong: light-dark(rgb(24 29 22 / 0.18), rgb(245 245 244 / 0.15));
-  --text: light-dark(#181d16, #f5f5f4);
-  --muted: light-dark(#5f635d, #a3a6a1);
-  --faint: light-dark(#8d918b, #6f736d);
+  --page: light-dark(#fcfaff, #13111c);
+  --raised: light-dark(#f7f4ff, #1c1a25);
+  --raised-2: light-dark(#eee9f8, #25232f);
+  --frame: light-dark(#f7f4ff, #171620);
+  --line: light-dark(rgb(34 21 56 / 0.09), rgb(249 242 255 / 0.08));
+  --line-strong: light-dark(rgb(34 21 56 / 0.18), rgb(249 242 255 / 0.15));
+  --text: light-dark(#20172f, #f7f4ff);
+  --muted: light-dark(#655974, #b3b1bc);
+  --faint: light-dark(#897d98, #968ca5);
   --cream: #fff5d9;
   --on-cream: #2a2412;
-  --selection: light-dark(rgb(242 194 48 / 0.3), rgb(242 194 48 / 0.28));
+  --selection: light-dark(rgb(160 116 250 / 0.3), rgb(160 116 250 / 0.28));
 
   /* pills: the text colour inverted for the main action, a soft one for the rest */
-  --button: light-dark(#181d16, #f5f5f4);
-  --on-button: light-dark(#f5f5f4, #10120f);
+  --button: light-dark(#20172f, #f7f4ff);
+  --on-button: light-dark(#f7f4ff, #13111c);
   --button-border: transparent;
-  --button-soft: light-dark(#f0f1ef, rgb(245 245 244 / 0.08));
-  --on-button-soft: light-dark(#3d413b, #dcded9);
+  --button-soft: light-dark(#f1ebfc, rgb(249 242 255 / 0.08));
+  --on-button-soft: light-dark(#45345d, #e7dcff);
   --button-soft-border: transparent;
 
   /* the app, in every theme */
@@ -51,6 +51,8 @@
   --cable-outputs: #5aa84f;
 
   /* type */
+  --violet: light-dark(#6942ae, #bdb1d6);
+  --display: 'IBM Plex Serif', Georgia, serif;
   --font-sans: 'Geist Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   --text-xs: 0.8125rem;   /* 13 */
@@ -58,13 +60,13 @@
   --text-md: 1.0625rem;   /* 17 */
   --text-lg: clamp(1.125rem, 1rem + 0.45vw, 1.3125rem);   /* 18 → 21 */
   --text-xl: clamp(1.4rem, 1.15rem + 0.9vw, 1.75rem);
-  --text-2xl: clamp(1.9rem, 1.4rem + 1.8vw, 2.6rem);       /* chapter titles */
-  --text-3xl: clamp(2.4rem, 1.5rem + 3vw, 3.75rem);        /* the hero */
+  --text-2xl: clamp(1.9rem, 1.4rem + 1.8vw, 2.25rem);       /* chapter titles */
+  --text-3xl: clamp(2rem, 1.5rem + 2vw, 2.875rem);        /* the hero */
   --text-giant: clamp(6rem, 22vw, 20rem);
   --leading-tight: 1.06;
   --leading-snug: 1.35;
   --leading-body: 1.55;
-  --tracking-display: -0.04em;
+  --tracking-display: -0.03em;
   --tracking-title: -0.025em;
 
   /* space: 4 px steps */
@@ -84,7 +86,7 @@
 
   /* shape */
   --radius-sm: 6px;
-  --radius-btn: 999px;
+  --radius-btn: 9px;
   --radius-md: 10px;     /* window chrome */
   --radius-lg: 14px;     /* cards */
   --radius-xl: 18px;     /* frames */

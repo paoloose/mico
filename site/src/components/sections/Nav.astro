@@ -67,15 +67,16 @@ import { href } from '~/lib/url';
     align-items: center;
     gap: var(--s-4);
     max-width: var(--page-width);
-    height: 4rem;
+    height: 4.5rem;
     margin: 0 auto;
     padding: 0 var(--gutter);
   }
   .brand {
+    font-family: var(--display);
     display: flex;
     align-items: center;
     gap: var(--s-2);
-    font-weight: 600;
+    font-weight: 500;
     font-size: 1.0625rem;
     letter-spacing: -0.01em;
     text-decoration: none;
@@ -85,10 +86,13 @@ import { href } from '~/lib/url';
     height: auto;
   }
   nav {
-    margin-left: auto;
+    margin-inline: auto;
   }
   .inner > :global(.dl) {
     min-height: 2.4rem;
+    background: var(--button-soft);
+    color: var(--text);
+    border-color: var(--line-strong);
   }
   ul {
     display: flex;

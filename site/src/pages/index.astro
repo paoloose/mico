@@ -1,122 +1,547 @@
 ---
+import Horizon from '~/components/stage/Horizon.astro';
 import Base from '~/layouts/Base.astro';
 import Button from '~/components/ui/Button.astro';
 import Film from '~/components/stage/Film.astro';
-import PluginRail from '~/components/sections/PluginRail.astro';
 import { Icon } from 'astro-icon/components';
 import { href } from '~/lib/url';
 import { platforms } from '~/data/platforms';
 
 const stories = [
   {
-    scene: 'voice', icon: 'ph:waveform', color: '#65d9c2',
+    scene: 'voice', icon: 'ph:waveform', color: '#baabd7',
     title: 'Sound better on every call.',
-    text: 'Cut the fan noise with RNNoise. Add a compressor to soften loud peaks and keep quiet words clear.',
-    description: 'RNNoise and Compressor Mono join the mic signal path. An illustrative waveform shows the changes.',
+    text: 'Cut the fan noise with RNNoise. Add Compressor Mono to tame loud peaks and keep your voice steady.',
+    description: 'A microphone feeds Mico Mic. A pair of spectrograms shows noise dropping away, then level histories compare the original and compressed speech.',
   },
   {
-    scene: 'board', icon: 'ph:squares-four', color: '#ffbe59',
+    scene: 'board', icon: 'ph:squares-four', color: '#d7b9a8',
     title: 'Applause, right on cue.',
-    text: 'Turn your favorite clips into a soundboard. Play a drumroll, layer in the applause, then fade it out.',
-    description: 'Colorful soundboard pads trigger two clips with separate waveforms and volume controls.',
+    text: 'Celebrate a win with a round of applause. Layer a chime on top and fade them out together.',
+    description: 'Two soundboard pads play together, with separate waveforms and volume controls.',
   },
   {
-    scene: 'apps', icon: 'ph:headphones', color: '#ff926a',
-    title: 'Share the music. Keep your screen to yourself.',
+    scene: 'apps', icon: 'ph:headphones', color: '#a1c2bb',
+    title: 'Share music without sharing your screen.',
     text: 'Send a song from your browser into the call. Choose what you hear in your headphones separately.',
-    description: 'A browser connects to Mico Mic and then to a separate headphones output.',
+    description: 'Browser audio connects to Mico Mic, headphones and a stereo meter.',
   },
   {
-    scene: 'creative', icon: 'ph:piano-keys', color: '#bca1ff',
+    scene: 'creative', icon: 'ph:piano-keys', color: '#d0adbf',
     title: 'Sing through a synth.',
-    text: 'Pair your voice with an instrument like Vital. A vocoder shapes its sound around the words you say.',
-    description: 'Voice and synthesizer cables meet at a vocoder whose controls move as it feeds Mico Mic.',
+    text: 'Play a melody on the keyboard. A vocoder shapes the sound of Vital around the words you sing.',
+    description: 'Keyboard notes reach Vital. The synth and microphone connect to a vocoder, then to Mico Mic.',
   },
 ];
+const tools = [
+  ['ph:record', 'Record a take', 'Save your call mix or a single source as a WAV file.'],
+  ['ph:headphones', 'Listen privately', 'Choose which sounds reach your headphones.'],
+  ['ph:stack', 'Layer clips', 'Play a sting over a backing track.'],
+  ['ph:repeat', 'Loop and fade', 'Keep a sound going, then ease it out.'],
+  ['ph:playlist', 'Queue up music', 'Shuffle a playlist or crossfade between songs.'],
+  ['ph:piano-keys', 'Play an instrument', 'Use your computer keyboard to play notes.'],
+  ['ph:waveform', 'See your signal', 'Check levels, frequencies and stereo balance in five views.'],
+  ['ph:plugs-connected', 'Bring your plugins', 'Load CLAP, VST3, LV2 and LADSPA effects.'],
+] as const;
 ---
 <Base>
   <section class="hero">
+    <Horizon />
     <div class="wrap">
-      <h1>Give your microphone<br/><em>superpowers.</em></h1>
-      <p>Clean up your voice, play sounds, and share app audio. All through one virtual microphone.</p>
+      <h1>Give your microphone<br/>superpowers.</h1>
+      <p>Mix your voice, sound clips and app audio into one virtual microphone.</p>
       <div class="actions">
         <Button href={href('download/')} icon="ph:download-simple" class="primary" data-os-download><span data-os-label>Download Mico</span></Button>
-        <Button href="#demos" variant="ghost" iconEnd="ph:arrow-down">See how it works</Button>
+        <Button href="#demos" variant="soft" iconEnd="ph:arrow-down">See how it works</Button>
       </div>
     </div>
     <div class="stage">
-      <svg class="wave" viewBox="0 0 1600 640" preserveAspectRatio="none" aria-hidden="true">
-        {Array.from({length: 45}, (_, i) => (
-          <path d={`M-10 ${135+i*6} C165 ${570-i*10} 193 ${-175+i*14} 454 310 S1000 440 1210 300 S1450 ${750-i*14} 1610 ${210+i*6}`} />
-        ))}
-      </svg>
       <div class="screen">
-        <Film scene="hero" description="Mico routes a microphone through two effects, mixes in a soundboard, and selects Mico Mic in a call." />
+        <Film scene="hero" description="Mico connects a microphone, two effects and a soundboard. Mico Mic is selected in a call." />
       </div>
     </div>
   </section>
-  <div class="wrap">
-    <section id="demos" aria-label="What you can do with Mico">
-      {stories.map(story => (
-        <article style={`--accent:${story.color}`}>
-          <div class="copy">
-            <Icon name={story.icon} aria-hidden="true" />
-            <h2>{story.title}</h2>
-            <p>{story.text}</p>
-          </div>
-          <div class="demo"><Film scene={story.scene} description={story.description}/></div>
-        </article>
-      ))}
-    </section>
-    <section class="plugins">
-      <h2>Make it sound like you.</h2>
-      <p>Bring your CLAP, VST3, LV2 and LADSPA plugins, or start with these picks.</p>
-      <PluginRail />
-    </section>
-    <section class="finish">
-      <h2>One mic for your calls and streams.</h2>
-      <p>Choose <strong>Mico Mic</strong> in Meet, Discord, Zoom or OBS. Your mix goes with you.</p>
-      <Button href={href('download/')} icon="ph:download-simple" class="primary">Download Mico</Button>
+  <section id="demos" class="wrap">
+    <div class="intro">
+      <span>Audio routing</span>
+      <h2>What will they hear?</h2>
+      <p>Connect your mic, apps and effects on a single canvas.</p>
+    </div>
+    <div class="showcase">
+      <div class="chapters" role="group" aria-label="Choose a demonstration">
+        {stories.map(({scene, icon, title, text, color},i) => (
+          <button data-chapter={scene} aria-pressed={i === 0} aria-controls={'film-'+scene} style={'--tint:'+color}>
+            <Icon name={icon} aria-hidden="true"/><span>{title}</span>
+            <small>{text}</small>
+          </button>
+        ))}
+      </div>
+      <div class="player">
+        {stories.map(({scene,description},i) => (
+          <div id={'film-'+scene} hidden={i!==0}><Film scene={scene} description={description}/></div>
+        ))}
+      </div>
+    </div>
+  </section>
+  <section class="studio">
+    <article>
+      <div class="glass">
+        <img src={href('showcase/library.webp')} width="1920" height="1080" loading="lazy" alt="Mico’s plugin library with RNNoise, Mico Compressor and Vital."/>
+      </div>
+      <h3><a href={href('plugins/')}>Find your sound. <Icon name="ph:arrow-up-right"/></a></h3>
+      <p>Browse effects and instruments in Mico’s plugin library.</p>
+    </article>
+    <article>
+      <div class="crop"><Film scene="drop" description="An audio file drops onto the soundboard and becomes a playable pad."/></div>
+      <h3>Drop it. Play it.</h3>
+      <p>Drag a clip onto the soundboard. One click plays it for everyone.</p>
+    </article>
+    <article>
+      <div class="crop"><Film scene="lfo" description="An LFO moves the cutoff control in Vital up and down."/></div>
+      <h3>Give effects a rhythm.</h3>
+      <p>Connect an LFO to a filter and let it sweep back and forth as you play.</p>
+    </article>
+  </section>
+  <section class="tools wrap">
+    <h2>More ways to mix.</h2>
+    <div>{tools.map(([icon,title,text]) => (
+      <article><Icon name={icon} aria-hidden="true"/><h3>{title}</h3><p>{text}</p></article>
+    ))}</div>
+  </section>
+  <section class="finish">
+    <div class="wrap">
+      <h2>Take your mix anywhere.</h2>
+      <p>Choose Mico Mic in Meet, Discord, Zoom or OBS.</p>
+      <Button href={href('download/')} icon="ph:download-simple" class="primary" data-os-download><span data-os-label>Download Mico</span></Button>
       <div class="systems">
         {platforms.map(p => <a href={href('download/#' + p.id)}><Icon name={p.icon} />{p.name}{p.status === 'preview' && ' preview'}</a>)}
       </div>
-    </section>
-  </div>
+    </div>
+  </section>
 </Base>
+<script>
+  const chapters = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-chapter]'));
+  const panels = chapters.map((button) =>
+    document.getElementById(button.getAttribute('aria-controls')!)!,
+  );
+  const videos = panels.map((panel) => panel.querySelector('video')!);
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  let current = 0;
+  let automatic = true;
+
+  function select(index: number) {
+    const old = videos[current]!;
+    old.pause();
+    if (old.readyState) old.currentTime = 0;
+    panels[current]!.hidden = true;
+    chapters[current]!.setAttribute('aria-pressed', 'false');
+    current = index;
+    chapters[current]!.setAttribute('aria-pressed', 'true');
+    panels[current]!.hidden = false;
+    videos[current]!.dispatchEvent(new Event('activate'));
+  }
+  function stopAdvancing() {
+    automatic = false;
+    videos.forEach((video) => (video.loop = true));
+  }
+  chapters.forEach((button, index) => {
+    const video = videos[index]!;
+    video.loop = false;
+    button.onclick = () => {
+      stopAdvancing();
+      if (index !== current) select(index);
+    };
+    button.onkeydown = (event) => {
+      if (!['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft'].includes(event.key)) return;
+      event.preventDefault();
+      const step = ['ArrowDown', 'ArrowRight'].includes(event.key) ? 1 : -1;
+      const next = chapters[(index + step + chapters.length) % chapters.length]!;
+      next.focus();
+      next.click();
+    };
+    panels[index]!.querySelector('button')!.addEventListener('click', stopAdvancing);
+    video.ontimeupdate = () => {
+      button.style.setProperty('--progress', String(video.currentTime / video.duration || 0));
+    };
+    video.onended = () => {
+      if (automatic && !reduced.matches && index === current) select((index + 1) % videos.length);
+    };
+  });
+</script>
 <style>
-  .hero { text-align:center; padding-top:clamp(3rem,6vw,6rem); overflow:hidden; }
-  h1 { font-size:clamp(2rem,7.1vw,6.6rem); line-height:1.01; letter-spacing:-.073em; }
-  em { font-style:normal; color:light-dark(#996008,#ffcc53); }
-  p { color:var(--muted); line-height:1.55; font-size:clamp(1rem,1.5vw,1.23rem); margin-top:1.25rem; }
-  .hero p { max-width:32em; margin-inline:auto; }
-  .actions,.systems { display:flex; justify-content:center; flex-wrap:wrap; align-items:center; gap:.5rem; margin-top:1.8rem; }
-  :global(.primary.button) { color:#221906; background:#ffca44; border-color:#ffce61; font-weight:620; min-height:3.1rem; }
-  .stage { position:relative; padding:clamp(2.6rem,4vw,4rem) 0 4rem; }
-  .wave { position:absolute; inset:0; height:100%; width:100%; stroke:light-dark(#bf8616,#ffbe39); opacity:.42; fill:none; stroke-width:1; }
-  .screen,.demo { position:relative; padding:5px; border-radius:1.35rem; background:var(--raised-2); border:1px solid var(--line-strong); }
-  .screen { width:min(78%,60rem); margin:auto; box-shadow:0 0 7rem #fdb6351a,0 24px 60px #0004; }
-  .screen :global(figure),.demo :global(figure){border-radius:1rem;}
-  #demos { scroll-margin-top:4rem; }
-  article { display:grid; grid-template-columns: 35fr 60fr; align-items:center; gap:7%; padding-block:clamp(4rem,7vw,7rem); border-bottom:1px solid var(--line); }
-  article:nth-child(even) { grid-template-columns:60fr 35fr; }
-  article:nth-child(even) .demo { grid-row:1; grid-column:1; }
-  .copy :global(svg) { width:2rem; height:2rem; color:light-dark(color-mix(in srgb,var(--accent), black 40%),var(--accent)); margin-bottom:1.25rem; }
-  .demo { box-shadow:0 15px 55px color-mix(in srgb,var(--accent) 8%,transparent); }
-  h2 { font-size:clamp(2rem,3.5vw,3.35rem); line-height:1.05; letter-spacing:-.055em; }
-  .plugins,.finish { padding-top:clamp(4rem,8vw,8rem); }
-  .plugins p,.finish p { margin-bottom:2rem; }
-  .finish { text-align:center; max-width:42rem; margin:auto; }
-  .systems { gap:1.3rem; font-size:var(--text-sm); color:var(--muted); }
-  .systems a { display:flex; align-items:center; gap:.45rem; text-decoration:none; }
-  .systems a:hover { color:var(--text); }
-  @media(max-width:800px) {
-    .screen { width:92%; }
-    article,article:nth-child(even) { display:flex; flex-direction:column; align-items:stretch; gap:1.7rem; padding-block:3rem; }
-    .stage { padding-bottom:1rem; }
-    .copy { max-width:30rem; }
-    h1 { font-size:8.6vw; }
-    .actions { gap:0; }
-    .hero p { text-wrap:balance; }
-    .actions :global(.button) { padding-inline:.8rem; }
+  section {
+    --pad: clamp(4rem, 8vw, 7.5rem);
+  }
+  h2 {
+    font-size: clamp(1.75rem, 3.2vw, 2.25rem);
+    letter-spacing: -0.025em;
+    line-height: 1.3;
+  }
+  p {
+    color: var(--muted);
+    margin-top: 0.8rem;
+    line-height: 1.6;
+    font-size: clamp(1rem, 1.36vw, 1.125rem);
+  }
+  .hero,
+  .finish {
+    text-align: center;
+    overflow: hidden;
+  }
+  .hero {
+    isolation: isolate;
+    position: relative;
+    margin: 0 auto;
+    width: calc(100% - 2rem);
+    max-width: 102rem;
+    padding-top: clamp(4rem, 7.7vw, 7.6rem);
+    border: 1px solid var(--line-strong);
+    border-radius: 1rem;
+    background: linear-gradient(
+      light-dark(#e5e4f2, #141b27),
+      light-dark(#dce5f2, #263343) 35%,
+      light-dark(#fcdfd7, #685564) 54%,
+      var(--page)
+    );
+  }
+  h1 {
+    font-size: clamp(2rem, 4.3vw, 3.375rem);
+    letter-spacing: -0.036em;
+    line-height: 1.12;
+  }
+  .hero p {
+    max-width: 38em;
+    margin: 1.3rem auto 0;
+    font-size: clamp(1rem, 1.48vw, 1.25rem);
+    color: light-dark(#474053, #d0d2d9);
+  }
+  .actions,
+  .systems {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.8rem;
+    margin-top: 1.75rem;
+  }
+  .actions :global(.button),
+  .finish :global(.primary) {
+    min-height: 3.3rem;
+    padding-inline: 1.48rem;
+    font-size: 1rem;
+    border-color: var(--line-strong);
+  }
+  :global(.button.solid.primary) {
+    color: #fff;
+    background: light-dark(#574276, #58437b);
+    border: 1px solid #c6b5e53d;
+    box-shadow:
+      inset 0 1px #ffffff12,
+      0 2px 6px #09081930;
+  }
+  :global(.button.solid.primary:hover) {
+    background: #67518a;
+  }
+  :global(.hero .soft.button) {
+    background: light-dark(#ffffff8a, #10131da8);
+    color: var(--text);
+  }
+  .stage {
+    padding: clamp(3rem, 6vw, 6.25rem) 6% 0;
+  }
+  .screen,
+  .player,
+  .crop,
+  .glass {
+    position: relative;
+    border: 1px solid var(--line-strong);
+    background: var(--stage);
+    box-shadow: 0 20px 52px -22px #050511b0;
+    overflow: hidden;
+    border-radius: 12px;
+  }
+  .screen {
+    max-width: 65rem;
+    margin: auto;
+    border-bottom: 0;
+    border-radius: 12px 12px 0 0;
+  }
+  #demos {
+    padding-block: var(--pad);
+    scroll-margin-top: 2.5rem;
+  }
+  .intro span {
+    color: var(--violet);
+    font-size: 0.94rem;
+    font-weight: 500;
+  }
+  .intro h2 {
+    margin-top: 0.7rem;
+  }
+  .showcase {
+    display: grid;
+    grid-template-columns: 32fr 68fr;
+    gap: 5%;
+    align-items: center;
+    margin-top: 2.75rem;
+  }
+  .chapters button {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: start;
+    gap: 0.65rem 0.85rem;
+    width: 100%;
+    padding: 1.32rem 0.2rem;
+    text-align: left;
+    border: none;
+    border-bottom: 1px solid var(--line-strong);
+    font-size: clamp(1rem, 1.3vw, 1.125rem);
+    font-weight: 560;
+    letter-spacing: -0.025em;
+    line-height: 1.25;
+    background: none;
+    cursor: pointer;
+    color: var(--muted);
+  }
+  .chapters button:hover,
+  .chapters [aria-pressed='true'] {
+    color: var(--text);
+  }
+  .chapters button svg {
+    width: 1.26em;
+    height: 1.26em;
+  }
+  .chapters button[aria-pressed='true'] svg {
+    color: light-dark(#643499, var(--tint));
+  }
+  .chapters small {
+    display: none;
+    grid-column: 2;
+    font-size: 0.98rem;
+    font-weight: 400;
+    line-height: 1.55;
+    letter-spacing: 0;
+    color: var(--muted);
+  }
+  .chapters [aria-pressed='true'] small {
+    display: block;
+  }
+  .chapters [aria-pressed='true']::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 -1px;
+    height: 2px;
+    background: light-dark(#8150c6, var(--tint));
+    transform: scaleX(var(--progress, 0));
+    transform-origin: left;
+    transition: transform 0.25s linear;
+  }
+  .player {
+    box-shadow: 0 18px 60px -24px #08071091;
+  }
+  .player > div:not([hidden]) {
+    animation: show 0.35s ease-out;
+  }
+  @keyframes show {
+    from {
+      opacity: 0.3;
+      transform: translateY(6px);
+    }
+  }
+  .studio {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.65rem;
+    margin: auto;
+    width: calc(100% - 2rem);
+    max-width: 98rem;
+  }
+  .studio article {
+    padding: clamp(2rem, 4.4vw, 4rem) clamp(1.25rem, 2.6vw, 3rem) clamp(2rem, 3.5vw, 3.5rem);
+    background: radial-gradient(ellipse 100% 80% at 50% 2%, var(--wash), transparent), var(--raised);
+    border-radius: 1rem;
+    border: 1px solid var(--line);
+    --wash: light-dark(#ded9ed, #312c40);
+  }
+  .studio article:nth-child(2) {
+    --wash: light-dark(#f4e2dc, #372b34);
+  }
+  .studio article:nth-child(3) {
+    --wash: light-dark(#d9e5ed, #222e3d);
+  }
+  .studio h3 {
+    margin-top: clamp(1.4rem, 3vw, 3rem);
+    font-size: clamp(1.08rem, 1.52vw, 1.35rem);
+    letter-spacing: -0.025em;
+    line-height: 1.3;
+  }
+  .studio p {
+    margin-top: 0.45rem;
+    line-height: 1.45;
+  }
+  .studio a {
+    display: inline-flex;
+    gap: 0.4rem;
+    align-items: center;
+    text-decoration: none;
+  }
+  .studio a:hover {
+    text-decoration: underline;
+  }
+  .glass {
+    background: #19191d;
+  }
+  .glass img {
+    width: 100%;
+    height: auto;
+  }
+  .tools {
+    padding-block: var(--pad);
+  }
+  .tools > div {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 3rem 2.5rem;
+    margin-top: 3.3rem;
+  }
+  .tools svg {
+    color: var(--violet);
+    font-size: 1.8rem;
+    margin-bottom: 1.1rem;
+  }
+  .tools h3 {
+    font-size: 1.11rem;
+  }
+  .tools p {
+    font-size: 0.96rem;
+    margin-top: 0.55rem;
+  }
+  .finish {
+    padding-block: var(--pad);
+    background:
+      radial-gradient(ellipse 60% 145% at 50% 120%, light-dark(#d1c8e3, #38304a), transparent),
+      var(--raised);
+    border-block: 1px solid var(--line);
+  }
+  .finish p {
+    margin-bottom: 1.65rem;
+  }
+  .systems {
+    gap: 1.3rem;
+  }
+  .systems a {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    color: var(--text);
+    text-decoration: none;
+    font-size: 0.92rem;
+  }
+  .systems a:hover {
+    text-decoration: underline;
+  }
+  @media (max-width: 900px) {
+    .tools > div {
+      grid-template-columns: 1fr 1fr;
+    }
+    .showcase {
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+      align-items: stretch;
+    }
+    .chapters {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0 1rem;
+    }
+    .chapters button {
+      padding: 0.9rem 0;
+    }
+    .studio {
+      grid-template-columns: 1fr;
+    }
+    .studio article {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0 2rem;
+      align-items: center;
+    }
+    .studio h3 {
+      margin-top: 0;
+      align-self: end;
+    }
+    .studio p {
+      align-self: start;
+    }
+    .glass,
+    .crop {
+      grid-row: 1/3;
+    }
+  }
+  @media (max-width: 640px) {
+    .hero,
+    .studio {
+      width: calc(100% - 1rem);
+    }
+    .hero {
+      padding-top: 3.1rem;
+    }
+    h1 {
+      font-size: clamp(1.6rem, 7.75vw, 2.3rem);
+    }
+    .stage {
+      padding: 2.5rem 4% 0;
+    }
+    .studio article {
+      display: block;
+    }
+    .studio h3 {
+      margin-top: 1.5rem;
+    }
+    .glass,
+    .crop {
+      max-width: 25rem;
+      margin: auto;
+    }
+    .hero p {
+      max-width: 22rem;
+    }
+    .actions {
+      gap: 0.5rem;
+    }
+    .actions :global(.button) {
+      padding-inline: 0.95rem;
+      font-size: 0.86rem;
+      min-height: 2.85rem;
+    }
+    .showcase {
+      margin-top: 1.35rem;
+    }
+    .chapters {
+      grid-template-columns: 1fr;
+      gap: 0;
+    }
+    .chapters button {
+      font-size: 1rem;
+      padding: 0.77rem 0;
+    }
+    .chapters small {
+      font-size: 0.9rem;
+    }
+    .tools > div {
+      gap: 2rem 1rem;
+    }
+    .tools h3 {
+      font-size: 1rem;
+      line-height: 1.2;
+    }
+    .tools p {
+      font-size: 0.89rem;
+    }
+    .systems {
+      gap: 1rem;
+    }
   }
 </style>

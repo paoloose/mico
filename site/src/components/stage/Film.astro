@@ -31,7 +31,7 @@ const path = href('showcase/' + scene);
     let visible = false;
     let manual: boolean | undefined;
     const update = () => {
-      if (!visible || document.hidden || !(manual ?? (!reduced.matches && !connection?.saveData))) {
+      if (!visible || film.closest('[hidden]') || document.hidden || !(manual ?? (!reduced.matches && !connection?.saveData))) {
         video.pause();
         return;
       }
@@ -41,6 +41,7 @@ const path = href('showcase/' + scene);
       video.play().catch(() => { /* The play button remains available if autoplay is blocked. */ });
     };
     control.hidden = false;
+    video.addEventListener('activate', update);
     control.onclick = () => { manual = video.paused; update(); };
     video.onplaying = () => {
       film.classList.add('started', 'playing');

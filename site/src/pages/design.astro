@@ -12,7 +12,7 @@ import StatusLed from '~/components/ui/StatusLed.astro';
 import { glyphs, type GlyphName } from '~/lib/glyphs';
 import { categories } from '~/lib/categories';
 
-const page = ['--page', '--frame', '--raised', '--raised-2', '--line', '--line-strong', '--text', '--muted', '--faint', '--cream'];
+const page = ['--page', '--frame', '--raised', '--raised-2', '--line', '--line-strong', '--text', '--muted', '--faint', '--violet', '--cream'];
 const app = ['--stage', '--app-bg', '--app-canvas', '--app-card', '--app-control', '--app-line', '--app-text', '--app-dim'];
 const signals = ['--signal', '--live', '--ok', '--led-off'];
 const cables = ['--cable-inputs', '--cable-sources', '--cable-effects', '--cable-utilities', '--cable-outputs'];
@@ -21,11 +21,11 @@ const type = [
   ['--text-2xl', 'A plugin library, with no accounts.'],
   ['--text-xl', 'Clips on pads, in banks, at a keypress.'],
   ['--text-lg', 'Mix your voice, soundboard clips, apps and effects into one microphone.'],
-  ['--text-md', 'Every box is a module, every cable carries sound.'],
+  ['--text-md', 'Connect a keyboard to play notes on a synth.'],
   ['--text-sm', 'Plugins run in their own process.'],
   ['--text-xs', 'by werman · version 1.22 · LV2'],
 ];
-const radii = ['--radius-sm', '--radius-md', '--radius-lg', '--radius-xl', '--radius-pill'];
+const radii = ['--radius-sm', '--radius-btn', '--radius-md', '--radius-lg', '--radius-xl', '--radius-pill'];
 const space = ['--s-1', '--s-2', '--s-3', '--s-4', '--s-5', '--s-6', '--s-7', '--s-8', '--s-9'];
 ---
 
@@ -34,18 +34,17 @@ const space = ['--s-1', '--s-2', '--s-3', '--s-4', '--s-5', '--s-6', '--s-7', '-
     <header class="head">
       <h1>Design system</h1>
       <p>
-        Tokens live in <code>src/styles/tokens.css</code>; components read only those names. The look leans on
-        Superlogical’s Rex (quiet ink, one grotesk, pills, a live window in the hero); Mico’s own colours come from
-        the app’s theme.
+        The website shares its colours, typography and spacing through <code>src/styles/tokens.css</code>.
+        Native films and stills use the same components as the desktop app.
       </p>
     </header>
 
     <section>
       <h2>Principles</h2>
       <ol class="principles">
-        <li><strong>Colours mean something.</strong> Yellow is a signal (LEDs, focus). The cable colours name a kind of module or plugin, as in the app.</li>
-        <li><strong>Stages stay dark.</strong> The app and its demos look the same in both themes, like the app.</li>
-        <li><strong>Plain words.</strong> Sentence case, one typeface, numbers only for real sequences, nothing invented.</li>
+        <li><strong>Colours mean something.</strong> Violet marks keyboard focus. Yellow highlights signals in Mico, and cable colours identify module types.</li>
+        <li><strong>Stages stay dark.</strong> The demos preserve the desktop palette in both website themes.</li>
+        <li><strong>Plain words.</strong> Use sentence case and describe what people can do.</li>
         <li><strong>Motion answers people.</strong> Silent demos pause offscreen and respect reduced motion.</li>
       </ol>
     </section>
@@ -76,13 +75,13 @@ const space = ['--s-1', '--s-2', '--s-3', '--s-4', '--s-5', '--s-6', '--s-7', '-
 
     <section>
       <h2>Type</h2>
-      <p class="note">Geist Variable for everything, set tight for headlines; JetBrains Mono for commands.</p>
+      <p class="note">IBM Plex Serif for headlines, Geist for text and controls, and JetBrains Mono for commands.</p>
       <div class="type">
         {
-          type.map(([t, s]) => (
+          type.map(([t, s], index) => (
             <div>
               <code>{t}</code>
-              <p style={`font-size: var(${t}); line-height: 1.15; letter-spacing: ${t === '--text-3xl' ? 'var(--tracking-display)' : 'normal'}`}>{s}</p>
+              <p class:list={{ display: index < 2 }} style={`font-size: var(${t}); line-height: 1.15; letter-spacing: ${t === '--text-3xl' ? 'var(--tracking-display)' : 'normal'}`}>{s}</p>
             </div>
           ))
         }
@@ -218,6 +217,7 @@ const space = ['--s-1', '--s-2', '--s-3', '--s-4', '--s-5', '--s-6', '--s-7', '-
     font-family: var(--font-mono);
     font-size: 0.75rem;
   }
+  .display { font-family: var(--display); font-weight: 500; }
   .type {
     display: grid;
     gap: var(--s-5);

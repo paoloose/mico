@@ -1,4 +1,5 @@
 @import '@fontsource-variable/geist';
+@import '@fontsource/ibm-plex-serif/latin-500.css';
 @import '@fontsource-variable/jetbrains-mono';
 @import './tokens.css';
 
@@ -52,10 +53,11 @@ h3 {
   text-wrap: balance;
 }
 
-/* headlines: the same grotesk, heavier and tight */
+/* Display type for editorial headlines. */
 h1,
 h2 {
-  font-weight: 600;
+  font-family: var(--display);
+  font-weight: 500;
   letter-spacing: var(--tracking-display);
 }
 
@@ -90,7 +92,7 @@ pre {
 }
 
 :focus-visible {
-  outline: 2px solid var(--signal);
+  outline: 2px solid var(--violet);
   outline-offset: 3px;
   border-radius: 4px;
 }
