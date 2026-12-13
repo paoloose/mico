@@ -79,6 +79,7 @@ pub fn tick(engine: EngineRt) -> (TickSide, TickControl) {
     };
     let ctl = TickControl {
         msgs: msg_tx,
+        pending: Vec::new(),
         returns: ret_rx,
         stats,
         mic_stats: None,
@@ -119,7 +120,11 @@ impl TickSide {
     }
 
     fn handle_messages(&mut self) {
-        while let Ok(msg) = self.msgs.pop() {
+        // Each message retires at most one feed. Leave ownership on the
+        // control side until there is space to return the old one.
+        while self.returns.slots() > 0
+            && let Ok(msg) = self.msgs.pop()
+        {
             match msg {
                 TickMsg::Mic(new) => {
                     if let Some(old) = std::mem::replace(&mut self.mic, new) {
@@ -223,6 +228,7 @@ impl TickSide {
 /// Control-side handle of a [`TickSide`]: creates feeds and frees returned ring halves.
 pub struct TickControl {
     msgs: rtrb::Producer<TickMsg>,
+    pending: Vec<TickMsg>,
     returns: rtrb::Consumer<TickReturn>,
     stats: Arc<RtStats>,
     mic_stats: Option<Arc<FeedStats>>,
@@ -249,9 +255,17 @@ pub struct RtReport {
 
 impl TickControl {
     fn send(&mut self, msg: TickMsg) {
-        // The queue only overflows if the tick has not run for many rewires; in that case
-        // the message (and the ring half it carries) is simply dropped here.
-        let _ = self.msgs.push(msg);
+        // The audio callback can be paused during a device change. Keep only
+        // the latest update per endpoint and retry from the periodic collect.
+        let key = |m: &TickMsg| match m {
+            TickMsg::Mic(_) => 0,
+            TickMsg::Monitor(_) => 1,
+            TickMsg::Application(slot, _) => 2 + slot,
+        };
+        self.pending.retain(|old| key(old) != key(&msg));
+        if let Err(rtrb::PushError::Full(msg)) = self.msgs.push(msg) {
+            self.pending.push(msg);
+        }
     }
 
     /// Creates a new mic feed, hands its consumer to the tick and returns the capture end.
@@ -301,15 +315,20 @@ impl TickControl {
             consumer,
             buffer: vec![0.0; MAX_BLOCK * 2],
         };
-        self.msgs
-            .push(TickMsg::Application(slot, Some(feed)))
-            .ok()?;
+        if slot >= MAX_APPLICATION_STREAMS {
+            return None;
+        }
+        self.send(TickMsg::Application(slot, Some(feed)));
         Some(producer)
     }
 
     pub fn clear_application_feed(&mut self, slot: usize) -> bool {
         self.collect();
-        self.msgs.push(TickMsg::Application(slot, None)).is_ok()
+        if slot >= MAX_APPLICATION_STREAMS {
+            return false;
+        }
+        self.send(TickMsg::Application(slot, None));
+        true
     }
 
     /// Frees ring halves returned by the tick. Call periodically.
@@ -322,6 +341,11 @@ impl TickControl {
                 TickReturn::Application(c) => drop(c),
             }
             n += 1;
+        }
+        while self.msgs.slots() > 0
+            && let Some(msg) = self.pending.pop()
+        {
+            self.send(msg);
         }
         n
     }
@@ -472,6 +496,25 @@ mod tests {
         // the default patch sends clips to the headphones at -6 dB
         let want = 0.25 * mico_core::dsp::db_to_lin(-6.0);
         assert!((got - want).abs() < 1e-6, "got {got}, want {want}");
+    }
+
+    #[test]
+    fn last_microphone_wins_after_a_stalled_callback() {
+        let (_ctl, rt) = new_engine(EngineConfig::default());
+        let (mut tick, mut ctl) = tick(rt);
+        for _ in 0..100 {
+            ctl.clear_mic_feed();
+        }
+        let mut mic = ctl.new_mic_feed(MicChannelMode::MonoMix);
+        assert_eq!(ctl.pending.len(), 1);
+        let mut out = [0.0; 512];
+        tick.process_interleaved(&mut out, 256);
+        ctl.collect();
+        for _ in 0..8 {
+            mic.push_interleaved(&[0.5; 256], 1);
+            tick.process_interleaved(&mut out, 256);
+        }
+        assert!((out[511] - 0.5).abs() < 1e-6);
     }
 
     #[test]
