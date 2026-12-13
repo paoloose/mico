@@ -160,6 +160,7 @@ jobs:
           $mico = 'C:\Program Files\Mico\mico.exe'
           & $mico --version
           if ($LASTEXITCODE -ne 0) { throw 'mico --version failed' }
+          ./scripts/windows/test-lilv-package.ps1 -AppDir 'C:\Program Files\Mico'
           if (-not (Test-Path 'C:\Program Files\USBip\usbip.exe')) { throw 'usbip-win2 was not installed' }
           Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Mico
       - name: Record from the installed Mico Mic as a standard user

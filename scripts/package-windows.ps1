@@ -36,6 +36,8 @@ try {
     $lilv = (& "$PSScriptRoot\windows\build-lilv.ps1" (Join-Path $stage 'lilv') -Architecture $architecture | Select-Object -Last 1)
     Copy-Item $lilv "$app\lilv-0.dll"
     Copy-Item (Join-Path (Split-Path $lilv) '*-COPYING') "$app\licenses\"
+    & "$PSScriptRoot\windows\test-lilv-package.ps1" -AppDir $app
+    if ($LASTEXITCODE -ne 0) { throw 'the staged application failed its bundled LV2 runtime check' }
 
     $usbip = Join-Path $stage 'usbip-setup.exe'
     $usbipLicense = Save-UsbipInstaller -Architecture $architecture -Path $usbip
