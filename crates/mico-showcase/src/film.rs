@@ -95,8 +95,17 @@ impl Film {
         }
     }
     pub fn width(&self, t: f32, portrait: bool) -> f32 {
-        let t = t * ease(self.seconds as f32 - t, 0., 1.4);
-        let width = match self.scene.as_str() {
+        let t = if self.seconds as f32 - t < 0.5 { 0. } else { t };
+        if portrait {
+            return match self.scene.as_str() {
+                "hero" => 375. + 280. * ease(t, 0.3, 1.2) - 160. * ease(t, 7., 1.7),
+                "board" => 450.,
+                "apps" => 525.,
+                "voice" | "creative" => 620.,
+                _ => 520.,
+            };
+        }
+        match self.scene.as_str() {
             "hero" => 430. + 640. * ease(t, 0.4, 2.7) - 180. * ease(t, 7., 1.7),
             "voice" => 530. + 450. * ease(t, 0.4, 2.6),
             "board" => 530. + 235. * ease(t, 1., 2.),
@@ -106,16 +115,18 @@ impl Film {
             "window" => 1280.,
             "record" => 660.,
             _ => panic!("unknown scene"),
-        };
-        if portrait { width * 0.97 } else { width }
+        }
     }
 
     pub fn draw(&mut self, ui: &mut Ui, t: f32, transparent: bool) {
         let r = ui.ctx().content_rect();
         let c = r.center();
         let end = self.seconds as f32 - t;
-        let loop_in = ease(end, 0., 0.85);
-        self.clock.set(t * loop_in);
+        // Dissolve through the canvas at the loop boundary. Reset at full opacity
+        // so clips and cursor gestures never run backwards.
+        let t = if end < 0.5 { 0. } else { t };
+        self.clock.set(t);
+        let portrait = r.height() > r.width();
         if self.scene == "window" {
             self.app.draw(ui);
             return;
@@ -134,9 +145,9 @@ impl Film {
                 }
             }
         }
-        let t = t * ease(end, 0., 1.4);
+
         let mut s = Shot {
-            origin: c + vec2(0., 0.),
+            origin: c,
             t,
             positions: HashMap::new(),
             links: vec![],
@@ -146,7 +157,7 @@ impl Film {
         // Pan from the source towards the destination after the chain settles.
         s.origin.x += 13. * (ease(t, 1., 1.5) - ease(t, 3., 1.5));
         let move_out = ease(t, 0.4, 2.7);
-        let (clean, compress) = (ease(t, 1., 1.5), ease(t, 2.5, 1.5));
+        let (clean, compress) = (ease(t, 1.95, 0.85), ease(t, 3.15, 1.1));
         if let Some(mico_ipc::MeterViewData::Scope { wave }) =
             self.app.meters.views.get_mut("meter")
         {
@@ -168,6 +179,7 @@ impl Film {
         }
         let play = (t - if self.scene == "hero" { 4.15 } else { 1.4 }).max(0.);
         let m = &mut self.app.meters;
+        m.mixes.insert("headphones".into(), m.output);
         for (id, meter) in [("mic", m.mic), ("board", m.clips), ("voc", m.output)] {
             m.ports.insert(mico_graph::Endpoint::new(id, "out"), meter);
         }
@@ -186,7 +198,7 @@ impl Film {
                     position_secs: time.into(),
                     duration_secs: clip.duration_secs,
                     looping: false,
-                    gain_db: -3. - 24. * ease(t, 3.6, 1.),
+                    gain_db: -3. - 24. * ease(play, 2.2, 1.),
                     board: "board".into(),
                     underruns: 0,
                 });
@@ -216,15 +228,15 @@ impl Film {
                 s.connect("C", "meter", "in", 3.25);
             }
             "apps" => {
-                s.reveal("browser", -250. - 109. * move_out, -60., -1.);
-                s.reveal("call", 65. + 70. * move_out, -152., 0.25);
+                s.reveal("browser", -100. - 259. * move_out, -60., -1.);
+                s.reveal("call", 65. + 70. * move_out, -152., 0.55);
                 s.reveal("headphones", 65. + 70. * move_out, 29., 1.8);
-                s.connect("browser", "call", "in", 1.);
+                s.connect("browser", "call", "in", 1.33);
                 s.connect("browser", "headphones", "in", 2.55);
             }
             "creative" => {
-                s.reveal("mic", -280. - 160. * move_out, -193., -1.);
-                s.reveal("B", -280. - 160. * move_out, 23., 0.45);
+                s.reveal("mic", -100. - 340. * move_out, -64. - 129. * move_out, -1.);
+                s.reveal("B", -265. - 175. * move_out, 23., 0.65);
                 s.reveal("voc", -90., -145., 1.);
                 s.reveal("call", 245., -78., 2.);
                 s.connect("mic", "voc", "voice", 1.65);
@@ -247,6 +259,49 @@ impl Film {
                     .showcase_review(ui.ctx(), (8. * ease(t, 0., 4.)).into());
             }
             _ => unreachable!(),
+        }
+        if portrait {
+            // Separate blocking for phones. Arrange the same live nodes in two
+            // columns and keep the bottom-right playback control clear.
+            s.positions.clear();
+            s.origin = c;
+            match self.scene.as_str() {
+                "hero" => {
+                    let m = ease(t, 0.35, 1.25);
+                    s.reveal("mic", -100. - 195. * m, -66. - 207. * m, -1.);
+                    s.reveal("B", 30., -305., 1.2);
+                    s.reveal("C", -219., -119., 2.3);
+                    s.reveal("board", -276., 57., 3.1);
+                    s.reveal("call", 99., 90., 4.);
+                }
+                "voice" => {
+                    s.reveal("mic", -275., -265., -1.);
+                    s.reveal("B", 20., -290., 1.14);
+                    s.reveal("C", -222., -82., 1.95);
+                    s.reveal("meter", 15., 78., -1.);
+                }
+                "apps" => {
+                    s.reveal(
+                        "browser",
+                        -100. - 125. * move_out,
+                        -46. - 21. * move_out,
+                        -1.,
+                    );
+                    s.reveal("call", 29., -226., 0.55);
+                    s.reveal("headphones", 29., 85., 1.8);
+                }
+                "creative" => {
+                    s.reveal("mic", -270., -287., -1.);
+                    s.reveal("B", -270., -55., 0.65);
+                    s.reveal("voc", 55., -155., 1.);
+                    s.reveal("call", 60., 106., 2.);
+                }
+                "board" => {
+                    pads = Some(c + vec2(-198., -102. - 139. * ease(t, 1., 1.7)));
+                    s.reveal("board", -130., -21., 1.85);
+                }
+                _ => {}
+            }
         }
         self.graph.links = s.links;
         self.app
@@ -306,6 +361,13 @@ impl Film {
                 }
                 cursor(ui, left + vec2(200., 45. + 55. * ease(t, 8., 0.65)), appear);
             }
+        }
+        if !transparent && end < 1. {
+            p.rect_filled(
+                r,
+                0.,
+                theme::CANVAS.gamma_multiply(1. - ease((end - 0.5).abs(), 0., 0.5)),
+            );
         }
     }
 }

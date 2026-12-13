@@ -5,9 +5,17 @@ edition.workspace = true
 publish = false
 license.workspace = true
 
+[[bin]]
+name = "mico-showcase"
+path = "src/main.rs"
+required-features = ["render"]
+
+[features]
+render = ["mico-gui/showcase"]
+
 [target.'cfg(target_os = "linux")'.dependencies]
 anyhow.workspace = true
-mico-gui = {path="../mico-gui", features=["showcase"]}
+mico-gui = {path="../mico-gui", optional=true}
 mico-fx.workspace = true
 mico-graph.workspace = true
 mico-ipc.workspace = true

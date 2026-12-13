@@ -64,7 +64,7 @@ def main():
     cli.add_argument("--preview", action="store_true")
     cli.add_argument("--frame", type=int)
     args = cli.parse_args()
-    sp.run(["cargo", "build", "--locked", "-p", "mico-showcase"], check=True)
+    sp.run(["cargo", "build", "--locked", "-p", "mico-showcase", "--features", "render"], check=True)
     sample = args.preview or args.frame is not None or args.scene in EXTRAS
     root = TARGET / "showcase" if sample else Path("site/public/showcase")
     root.mkdir(exist_ok=True, parents=True)
