@@ -2435,6 +2435,7 @@ dependencies = [
  "mico-graph",
  "proptest",
  "rtrb",
+ "rustfft",
  "serde",
  "toml",
 ]

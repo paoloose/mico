@@ -75,76 +75,66 @@ pub fn wave(left: &[f32], right: &[f32], points: usize) -> Vec<f32> {
         .collect()
 }
 
-/// In-place iterative radix-2 FFT of `re` + i·`im` (lengths: the same power of two).
-fn fft(re: &mut [f32], im: &mut [f32]) {
-    let n = re.len();
-    let mut j = 0;
-    for i in 1..n {
-        let mut bit = n >> 1;
-        while j & bit != 0 {
-            j ^= bit;
-            bit >>= 1;
-        }
-        j |= bit;
-        if i < j {
-            re.swap(i, j);
-            im.swap(i, j);
-        }
-    }
-    let mut len = 2;
-    while len <= n {
-        let a = -std::f32::consts::TAU / len as f32;
-        for start in (0..n).step_by(len) {
-            for k in 0..len / 2 {
-                let (s, c) = (a * k as f32).sin_cos();
-                let (i, j) = (start + k, start + k + len / 2);
-                let (tr, ti) = (re[j] * c - im[j] * s, re[j] * s + im[j] * c);
-                re[j] = re[i] - tr;
-                im[j] = im[i] - ti;
-                re[i] += tr;
-                im[i] += ti;
-            }
-        }
-        len <<= 1;
-    }
-}
-
 /// Lowest and highest band edges of [`spectrum`] (Hz).
 pub const SPECTRUM_HZ: (f32, f32) = (20.0, 20_000.0);
 
-/// Level (dBFS of a sine, Hann window) in `bands` log-spaced bands from 20 Hz to 20 kHz of the
-/// mono mix; the length of `left` must be a power of two. A band with no FFT bin of its own
-/// reads its nearest bin.
+struct Analyzer {
+    fft: std::sync::Arc<dyn rustfft::Fft<f32>>,
+    window: Vec<f32>,
+    data: Vec<rustfft::num_complex::Complex32>,
+    scratch: Vec<rustfft::num_complex::Complex32>,
+}
+
+impl Analyzer {
+    fn new(n: usize) -> Self {
+        let fft = rustfft::FftPlanner::new().plan_fft_forward(n);
+        Self {
+            scratch: vec![Default::default(); fft.get_inplace_scratch_len()],
+            data: vec![Default::default(); n],
+            window: (0..n)
+                .map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / n as f32).cos())
+                .collect(),
+            fft,
+        }
+    }
+}
+
+/// Peak sine level in each log-spaced band, averaged over both channels in power.
+/// Pack L + iR into one complex FFT. Averaging opposite bins cancels the cross
+/// terms and preserves out-of-phase signals that a mono downmix would lose.
+/// Reuse the SIMD plan, Hann window and workspace across meters on the control thread.
 pub fn spectrum(left: &[f32], right: &[f32], rate: f32, bands: usize) -> Vec<f32> {
-    let n = left.len();
-    debug_assert!(n.is_power_of_two());
-    let mut re: Vec<f32> = left
-        .iter()
-        .zip(right)
-        .enumerate()
-        .map(|(i, (l, r))| {
-            let w = 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / n as f32).cos();
-            0.5 * (l + r) * w
-        })
-        .collect();
-    let mut im = vec![0.0; n];
-    fft(&mut re, &mut im);
-    // a full-scale sine reads 0 dB: the Hann window halves the amplitude
-    let scale = 4.0 / n as f32;
-    let mag = |k: usize| (re[k] * re[k] + im[k] * im[k]).sqrt() * scale;
-    let bin_hz = rate / n as f32;
-    let (lo, hi) = SPECTRUM_HZ;
-    let ratio = (hi / lo).powf(1.0 / bands as f32);
-    (0..bands)
-        .map(|b| {
-            let f0 = lo * ratio.powi(b as i32);
-            let f1 = f0 * ratio;
-            let k0 = ((f0 / bin_hz).ceil() as usize).clamp(1, n / 2 - 1);
-            let k1 = ((f1 / bin_hz).floor() as usize).clamp(k0, n / 2 - 1);
-            let peak = (k0..=k1).map(mag).fold(0.0, f32::max);
-            lin_to_db(peak)
-        })
-        .collect()
+    use std::cell::RefCell;
+    thread_local! { static CACHE: RefCell<Option<Analyzer>> = const { RefCell::new(None) }; }
+    let n = left.len().min(right.len());
+    if n < 4 || bands == 0 {
+        return vec![f32::NEG_INFINITY; bands];
+    }
+    CACHE.with_borrow_mut(|cache| {
+        if cache.as_ref().is_none_or(|a| a.data.len() != n) {
+            *cache = Some(Analyzer::new(n));
+        }
+        let a = cache.as_mut().expect("initialized");
+        for (i, sample) in a.data.iter_mut().enumerate() {
+            *sample = rustfft::num_complex::Complex32::new(left[i], right[i]) * a.window[i];
+        }
+        a.fft.process_with_scratch(&mut a.data, &mut a.scratch);
+        let mag =
+            |k: usize| (a.data[k].norm_sqr() + a.data[n - k].norm_sqr()).sqrt() * (2.0 / n as f32);
+        let bin_hz = rate / n as f32;
+        let (lo, hi) = SPECTRUM_HZ;
+        let ratio = (hi / lo).powf(1.0 / bands as f32);
+        (0..bands)
+            .map(|b| {
+                let f0 = lo * ratio.powi(b as i32);
+                let f1 = f0 * ratio;
+                let k0 = ((f0 / bin_hz).ceil() as usize).clamp(1, n / 2 - 1);
+                let k1 = ((f1 / bin_hz).floor() as usize).clamp(k0, n / 2 - 1);
+                let peak = (k0..=k1).map(mag).fold(0.0, f32::max);
+                lin_to_db(peak)
+            })
+            .collect()
+    })
 }
 
 /// The stereo image of a window: `points` (side, mid) pairs for a vectorscope (a mono signal
@@ -224,6 +214,16 @@ mod tests {
         );
         assert!(db.abs() < 1.5, "{db} dB");
         assert!(bands[2] < -40.0, "low bands stay low: {}", bands[2]);
+    }
+
+    #[test]
+    fn spectrum_preserves_an_inverted_channel() {
+        let x = sine(1500.0, 4096);
+        let neg: Vec<_> = x.iter().map(|v| -v).collect();
+        let peak = spectrum(&x, &neg, 48000.0, 64)
+            .into_iter()
+            .fold(f32::NEG_INFINITY, f32::max);
+        assert!(peak.abs() < 0.01, "{peak}");
     }
 
     #[test]

@@ -33,6 +33,9 @@ pub struct Desktop {
     /// Widths of modules that were resized (canvas points).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub widths: BTreeMap<String, f32>,
+    /// Preferred height between the title and bottom padding.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub heights: BTreeMap<String, f32>,
 }
 
 impl Default for Desktop {
@@ -43,6 +46,7 @@ impl Default for Desktop {
             collapsed: BTreeSet::new(),
             patch_view: None,
             widths: BTreeMap::new(),
+            heights: BTreeMap::new(),
         }
     }
 }
@@ -58,6 +62,8 @@ impl Desktop {
             Ok(mut d) if d.desktop_version <= DESKTOP_VERSION => {
                 d.desktop_version = DESKTOP_VERSION;
                 d.routing.retain(|_, p| p.x.is_finite() && p.y.is_finite());
+                d.heights
+                    .retain(|_, h| h.is_finite() && *h > 0.0 && *h <= 1200.0);
                 d.widths.retain(|_, w| w.is_finite() && *w > 0.0);
                 if d.patch_view.is_some_and(|v| {
                     v.iter().any(|x| !x.is_finite()) || v[2] <= v[0] || v[3] <= v[1]
@@ -107,6 +113,7 @@ mod tests {
         d.routing.insert("mic".into(), NodePos { x: 10.0, y: 20.0 });
         d.collapsed.insert("board".into());
         d.patch_view = Some([0.0, 0.0, 800.0, 600.0]);
+        d.heights.insert("gate".into(), 200.0);
         d.widths.insert("gate".into(), 320.0);
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("desktop.toml");

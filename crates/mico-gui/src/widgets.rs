@@ -375,8 +375,9 @@ pub(crate) fn level_history(
     ui: &mut Ui,
     history: &std::collections::VecDeque<(f32, f32)>,
     color: Color32,
+    height: f32,
 ) -> Response {
-    let (rect, r) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 70.0), Sense::hover());
+    let (rect, r) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
     let p = ui.painter_at(rect);
     p.rect_filled(rect, CornerRadius::same(theme::RADIUS), theme::CANVAS);
     let y = |db: f32| {

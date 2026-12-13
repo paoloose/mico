@@ -23,16 +23,9 @@ use crate::desktop::NodePos;
 
 /// Undo steps kept.
 const HISTORY: usize = 100;
-/// Module width by kind, in canvas points.
-/// Modules whose width can be changed (by the grip in their corner).
+/// All cards have resizable edges. Compact adders are drawn as circles.
 pub(crate) fn resizable(kind: &NodeKind) -> bool {
-    matches!(
-        kind,
-        NodeKind::Plugin { .. }
-            | NodeKind::Meter { .. }
-            | NodeKind::Note { .. }
-            | NodeKind::Vocoder { .. }
-    )
+    !is_element(kind)
 }
 
 /// Narrowest and widest a resized module can be.
@@ -49,8 +42,16 @@ pub(crate) fn width_of(
         .filter(|_| resizable(&node.kind))
         .map_or_else(
             || module_width(&node.kind),
-            |w| w.clamp(WIDTH_RANGE.0, WIDTH_RANGE.1),
+            |w| w.clamp(min_width(&node.kind), WIDTH_RANGE.1),
         )
+}
+
+pub(crate) fn min_width(kind: &NodeKind) -> f32 {
+    match kind {
+        NodeKind::Meter { .. } => 260.0,
+        NodeKind::Note { .. } | NodeKind::Plugin { .. } | NodeKind::Vocoder { .. } => WIDTH_RANGE.0,
+        _ => module_width(kind),
+    }
 }
 
 /// Elements: small special-purpose nodes drawn as a shape instead of a module (the Adder).

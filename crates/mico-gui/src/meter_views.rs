@@ -24,8 +24,14 @@ fn caption(ui: &Ui, at: Pos2, align: egui::Align2, text: &str) {
 }
 
 /// The waveform from -1 to 1 (`None`: no data yet).
-pub(crate) fn scope(ui: &mut Ui, wave: Option<&[f32]>, color: Color32, label: &str) -> Response {
-    let (rect, r) = frame(ui, 90.0);
+pub(crate) fn scope(
+    ui: &mut Ui,
+    wave: Option<&[f32]>,
+    color: Color32,
+    label: &str,
+    height: f32,
+) -> Response {
+    let (rect, r) = frame(ui, height);
     let plot = rect.shrink2(Vec2::new(4.0, 6.0));
     let y = |v: f32| plot.center().y - v.clamp(-1.0, 1.0) * plot.height() / 2.0;
     for v in [-0.5, 0.0, 0.5] {
@@ -53,14 +59,21 @@ pub(crate) fn spectrum(
     peaks: Option<&[f32]>,
     color: Color32,
     label: &str,
+    height: f32,
 ) -> Response {
-    let (rect, r) = frame(ui, 100.0);
+    let (rect, r) = frame(ui, height);
     let plot = Rect::from_min_max(
-        rect.min + Vec2::new(4.0, 6.0),
+        rect.min + Vec2::new(24.0, 6.0),
         rect.max - Vec2::new(4.0, 14.0),
     );
     let y = |db: f32| plot.bottom() - ((db + 90.0) / 90.0).clamp(0.0, 1.0) * plot.height();
     for db in [-18.0, -36.0, -54.0, -72.0] {
+        caption(
+            ui,
+            pos2(plot.left() - 3.0, y(db)),
+            egui::Align2::RIGHT_CENTER,
+            &format!("{db:.0}"),
+        );
         guide(ui, pos2(plot.left(), y(db)), pos2(plot.right(), y(db)));
     }
     // the band edges are log-spaced from 20 Hz to 20 kHz: mark 100 Hz, 1 kHz and 10 kHz
@@ -83,7 +96,15 @@ pub(crate) fn spectrum(
             let top = y(db);
             if top < plot.bottom() {
                 let bar = Rect::from_min_max(pos2(x + 0.5, top), pos2(x + w - 0.5, plot.bottom()));
-                p.rect_filled(bar, 0.0, theme::mix(theme::CANVAS, color, 0.7));
+                p.rect_filled(
+                    bar,
+                    0.0,
+                    theme::mix(
+                        theme::CANVAS,
+                        color,
+                        0.4 + 0.6 * ((db + 90.0) / 90.0).clamp(0.0, 1.0),
+                    ),
+                );
             }
             if let Some(&peak) = peaks.and_then(|p| p.get(i)) {
                 let py = y(peak);
@@ -111,27 +132,35 @@ pub(crate) fn stereo(
     data: Option<StereoData<'_>>,
     color: Color32,
     label: &str,
+    height: f32,
 ) -> Response {
-    let (rect, r) = frame(ui, 120.0);
+    let (rect, r) = frame(ui, height);
     let side = (rect.height() - 22.0).min(rect.width() - 70.0);
     let scope = Rect::from_center_size(
-        pos2(rect.center().x, rect.top() + 4.0 + side / 2.0),
+        pos2(rect.center().x, rect.center().y - 9.0),
         Vec2::splat(side),
     );
     let c = scope.center();
     // the diamond where a full-scale signal stays, and the L, R and M/S axes
     let h = side / 2.0;
-    let diamond = [
-        c + Vec2::new(0.0, -h),
-        c + Vec2::new(h, 0.0),
-        c + Vec2::new(0.0, h),
-        c + Vec2::new(-h, 0.0),
-        c + Vec2::new(0.0, -h),
-    ];
-    ui.painter().add(egui::Shape::line(
-        diamond.to_vec(),
-        Stroke::new(1.0, theme::LINE),
-    ));
+    for scale in [0.5, 1.0] {
+        let h = h * scale;
+        let diamond = [
+            c + Vec2::new(0.0, -h),
+            c + Vec2::new(h, 0.0),
+            c + Vec2::new(0.0, h),
+            c + Vec2::new(-h, 0.0),
+            c + Vec2::new(0.0, -h),
+        ];
+        ui.painter().add(egui::Shape::line(
+            diamond.to_vec(),
+            Stroke::new(1.0, theme::LINE),
+        ));
+    }
+    for sign in [-1.0, 1.0] {
+        let d = Vec2::new(h * 0.5, h * 0.5 * sign);
+        guide(ui, c - d, c + d);
+    }
     guide(ui, c - Vec2::new(0.0, h), c + Vec2::new(0.0, h));
     guide(ui, c - Vec2::new(h, 0.0), c + Vec2::new(h, 0.0));
     caption(
@@ -155,10 +184,39 @@ pub(crate) fn stereo(
     caption(ui, bar.right_top(), egui::Align2::RIGHT_BOTTOM, "+1");
     if let Some((points, correlation, rms)) = data {
         let p = ui.painter_at(scope.expand(2.0));
-        for pt in points {
-            // side across, mid up, scaled so a full-scale mono signal reaches the top
-            let at = c + Vec2::new(pt[0], -pt[1]) * (h / std::f32::consts::SQRT_2);
-            p.circle_filled(at, 1.2, color.gamma_multiply(0.8));
+        // Estimate the peak in the original channels. The L1 norm of
+        // (side, mid) equals sqrt(2) * max(abs(L), abs(R)).
+        let peak = points
+            .iter()
+            .map(|[s, m]| s.abs() + m.abs())
+            .fold(0.0, f32::max);
+        let gain = (0.95 * std::f32::consts::SQRT_2 / peak.max(0.001)).clamp(1.0, 128.0);
+        let gain = ui
+            .ctx()
+            .animate_value_with_time(r.id.with("display gain"), gain, 0.18);
+        let scale = h * gain / std::f32::consts::SQRT_2;
+        let mut last = None;
+        for &[side, mid] in points {
+            let at = c + Vec2::new(side, -mid) * scale;
+            if let Some(prev) = last {
+                p.line_segment([prev, at], Stroke::new(1.0, color.gamma_multiply(0.22)));
+            }
+            last = Some(at);
+            p.circle_filled(at, 1.1, color);
+        }
+        caption(
+            ui,
+            bar.center_top() - Vec2::new(0.0, 1.0),
+            egui::Align2::CENTER_BOTTOM,
+            &format!("Correlation {correlation:+.2}"),
+        );
+        if peak > 0.0 {
+            caption(
+                ui,
+                bar.left_top() - Vec2::new(0.0, 15.0),
+                egui::Align2::LEFT_BOTTOM,
+                &format!("×{gain:.1}"),
+            );
         }
         let x = bar.center().x + correlation.clamp(-1.0, 1.0) * bar.width() / 2.0;
         let mark = if correlation < 0.0 {
@@ -201,7 +259,7 @@ pub(crate) fn stereo(
     };
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, &text));
     r.on_hover_text(
-        "Vectorscope: a mono signal is a vertical line; wider sound spreads sideways. \
+        "Automatic magnification affects only the display. A mono signal is a vertical line; wider sound spreads sideways. \
          The bar is the correlation: right of the middle is in phase, left of it cancels in mono",
     )
 }

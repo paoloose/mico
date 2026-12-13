@@ -30,6 +30,7 @@ mico-graph = { path = "crates/mico-graph" }
 
 # audio / dsp
 rtrb = "0.4.1"
+rustfft = "6.4.1"
 rubato = "5.1.0"
 symphonia = { version = "0.6.1", default-features = false }
 ebur128 = "0.1.11"

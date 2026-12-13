@@ -1483,7 +1483,7 @@ fn clip_error(rid: u64, e: mico_soundboard::Error) -> ServerEnvelope {
 
 /// Points of a scope or vectorscope, and bands of a spectrum.
 const VIEW_POINTS: usize = 256;
-const SPECTRUM_BANDS: usize = 48;
+const SPECTRUM_BANDS: usize = 64;
 /// The quietest level a view reports (dBFS): JSON has no -inf.
 const VIEW_FLOOR_DB: f32 = -120.0;
 
@@ -1501,33 +1501,39 @@ impl Controller {
             }
         };
         let mut out = std::collections::BTreeMap::new();
-        let (mut left, mut right) = (vec![0.0; 2048], vec![0.0; 2048]);
+        let (mut left, mut right) = ([0.0; scope::SCOPE_FRAMES], [0.0; scope::SCOPE_FRAMES]);
         for (id, window) in self.engine.scopes() {
             let view = match self.routing.graph().node(id).map(|n| &n.kind) {
                 Some(NodeKind::Meter { view }) if *view != MeterView::Levels => *view,
                 _ => continue,
             };
-            window.latest(&mut left, &mut right);
+            let size = if view == MeterView::Spectrum {
+                scope::SCOPE_FRAMES
+            } else {
+                2048
+            };
+            let (left, right) = (&mut left[..size], &mut right[..size]);
+            window.latest(left, right);
             let data = match view {
                 MeterView::Scope => MeterViewData::Scope {
-                    wave: scope::wave(&left, &right, VIEW_POINTS)
+                    wave: scope::wave(left, right, VIEW_POINTS)
                         .into_iter()
                         .map(|x| (x.clamp(-1.0, 1.0) * 1000.0).round() / 1000.0)
                         .collect(),
                 },
                 MeterView::Spectrum => MeterViewData::Spectrum {
-                    bands: scope::spectrum(&left, &right, ENGINE_RATE as f32, SPECTRUM_BANDS)
+                    bands: scope::spectrum(left, right, ENGINE_RATE as f32, SPECTRUM_BANDS)
                         .into_iter()
                         .map(|db| (floor(db) * 10.0).round() / 10.0)
                         .collect(),
                 },
                 MeterView::Stereo => {
-                    let s = scope::stereo(&left, &right, VIEW_POINTS);
+                    let s = scope::stereo(left, right, VIEW_POINTS);
                     MeterViewData::Stereo {
                         points: s
                             .points
                             .into_iter()
-                            .map(|p| p.map(|v| (v.clamp(-1.5, 1.5) * 1000.0).round() / 1000.0))
+                            .map(|p| p.map(|v| (v.clamp(-1.5, 1.5) * 100000.0).round() / 100000.0))
                             .collect(),
                         correlation: s.correlation,
                         rms_db: s.rms_db.map(floor),

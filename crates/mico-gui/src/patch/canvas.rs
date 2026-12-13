@@ -61,6 +61,61 @@ pub(crate) fn port_name(title: &str, port: &str, output: bool) -> String {
     }
 }
 
+/// Scene transforms enlarge the finished glyph meshes. Lay out visible text at its
+/// final pixel size, then undo only the geometry scale before the scene transform.
+/// Widget bounds, hit testing and the rest of the window stay in logical points.
+fn rasterize_patch_text(ui: &Ui, zoom: f32) {
+    if (zoom - 1.0).abs() < 0.001 {
+        return;
+    }
+    let layer = ui.layer_id();
+    let mut labels = ui.ctx().graphics(|layers| {
+        let Some(list) = layers.get(layer) else {
+            return Vec::new();
+        };
+        list.all_entries()
+            .enumerate()
+            .filter_map(|(i, shape)| {
+                if let egui::Shape::Text(text) = &shape.shape
+                    && shape.clip_rect.intersects(text.visual_bounding_rect())
+                {
+                    Some((egui::layers::ShapeIdx(i), text.clone()))
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>()
+    });
+    ui.ctx().fonts_mut(|fonts| {
+        for (_, label) in &mut labels {
+            let mut job = (*label.galley.job).clone();
+            for section in &mut job.sections {
+                section.leading_space *= zoom;
+                section.wrap_indent *= zoom;
+                let format = &mut section.format;
+                format.font_id.size *= zoom;
+                format.extra_letter_spacing *= zoom;
+                if let Some(h) = &mut format.line_height {
+                    *h *= zoom;
+                }
+            }
+            job.first_row_min_height *= zoom;
+            job.wrap.max_width *= zoom;
+            job.round_output_to_gui = false;
+            let original = label.pos;
+            label.galley = fonts.layout_job(job);
+            label.transform(TSTransform::from_scaling(zoom.recip()));
+            label.pos = original;
+        }
+    });
+    ui.ctx().graphics_mut(|layers| {
+        let list = layers.entry(layer);
+        for (index, text) in labels {
+            list.mutate_shape(index, |shape| shape.shape = egui::Shape::Text(text));
+        }
+    });
+}
+
 impl MicoApp {
     /// The Patch tab.
     pub(crate) fn patch_view(&mut self, ui: &mut Ui) {
@@ -126,6 +181,7 @@ impl MicoApp {
                     egui::StrokeKind::Inside,
                 );
             }
+            rasterize_patch_text(ui, to_screen.scaling);
             background = Some(ui.response());
         });
         let bg = response.response;

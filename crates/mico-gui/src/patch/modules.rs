@@ -82,40 +82,84 @@ impl MicoApp {
         }
     }
 
-    /// The grip in a resizable module's bottom-right corner: drag to change its width.
-    fn resize_grip(&mut self, ui: &mut Ui, node: &Node, rect: Rect, w: f32) {
-        let grip = Rect::from_min_max(rect.right_bottom() - vec2(12.0, 12.0), rect.right_bottom());
-        let r = ui.interact(
-            grip,
-            ui.scope_id().with(("resize", &node.id)),
-            Sense::drag(),
-        );
-        let name = format!("Resize {}", self.title(node));
-        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Splitter, true, &name));
-        let r = r.on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
-        let c = if r.hovered() || r.dragged() {
-            theme::TEXT
-        } else {
-            theme::DIM
-        };
-        for k in [4.0, 8.0] {
+    fn resize_grip(&mut self, ui: &mut Ui, node: &Node, rect: Rect, w: f32, body_height: f32) {
+        use egui::CursorIcon::{ResizeHorizontal, ResizeNwSe, ResizeVertical};
+        let end = rect.right_bottom();
+        let mut color = theme::DIM;
+        for (area, cursor, x, y, suffix) in [
+            (
+                Rect::from_min_max(
+                    rect.right_top() + vec2(-4.0, TITLE_H),
+                    end + vec2(3.0, -14.0),
+                ),
+                ResizeHorizontal,
+                true,
+                false,
+                " width",
+            ),
+            (
+                Rect::from_min_max(rect.left_bottom() + vec2(8.0, -5.0), end + vec2(-14.0, 3.0)),
+                ResizeVertical,
+                false,
+                true,
+                " height",
+            ),
+            (
+                Rect::from_min_max(end - Vec2::splat(14.0), end + Vec2::splat(3.0)),
+                ResizeNwSe,
+                true,
+                true,
+                "",
+            ),
+        ] {
+            let r = ui
+                .interact(
+                    area,
+                    ui.scope_id().with(("resize", &node.id, suffix)),
+                    Sense::click_and_drag(),
+                )
+                .on_hover_cursor(cursor);
+            r.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::Role::Splitter,
+                    true,
+                    format!("Resize {}{suffix}", self.title(node)),
+                )
+            });
+            if r.hovered() || r.dragged() {
+                color = theme::TEXT;
+            }
+            if r.dragged() {
+                let delta = r.drag_delta();
+                if x {
+                    self.desktop.widths.insert(
+                        node.id.clone(),
+                        (w + delta.x).clamp(super::min_width(&node.kind), WIDTH_RANGE.1),
+                    );
+                }
+                if y {
+                    self.desktop
+                        .heights
+                        .insert(node.id.clone(), (body_height + delta.y).clamp(24.0, 1200.0));
+                }
+            }
+            if r.double_clicked() {
+                if x {
+                    self.desktop.widths.remove(&node.id);
+                }
+                if y {
+                    self.desktop.heights.remove(&node.id);
+                }
+            }
+            if r.drag_stopped() || r.double_clicked() {
+                self.save_desktop();
+            }
+        }
+        for k in [6.0, 10.0] {
             ui.painter().line_segment(
-                [
-                    grip.right_bottom() - vec2(k, 2.0),
-                    grip.right_bottom() - vec2(2.0, k),
-                ],
-                Stroke::new(1.0, c),
+                [end - vec2(k, 2.0), end - vec2(2.0, k)],
+                Stroke::new(1.0, color),
             );
-        }
-        if r.dragged() {
-            let next = (w + r.drag_delta().x).clamp(WIDTH_RANGE.0, WIDTH_RANGE.1);
-            self.desktop.widths.insert(node.id.clone(), next);
-        }
-        if r.double_clicked() {
-            self.desktop.widths.remove(&node.id);
-        }
-        if r.drag_stopped() || r.double_clicked() {
-            self.save_desktop();
         }
     }
 
@@ -182,6 +226,8 @@ impl MicoApp {
             return;
         }
         let w = width_of(&self.desktop.widths, node);
+        let preferred = self.desktop.heights.get(&node.id).copied();
+        let mut body_height = 0.0;
         let cat = Category::from(node.kind.group());
         let selected = self.patch.selected.contains(&node.id);
         let collapsed = self.patch.collapsed.contains(&node.id);
@@ -218,11 +264,14 @@ impl MicoApp {
                                 })
                                 .show(ui, |ui| {
                                     ui.set_width(w - 28.0);
-                                    ui.set_min_height(min_h - 18.0);
+                                    ui.set_min_height(
+                                        (min_h - 18.0).max(preferred.unwrap_or_default()),
+                                    );
                                     if !node.enabled {
                                         ui.disable();
                                     }
                                     self.module_body(ui, graph, node);
+                                    body_height = ui.min_rect().height();
                                 });
                         } else {
                             ui.add_space((Self::ports_height(&node.kind) - TITLE_H).max(4.0));
@@ -235,7 +284,7 @@ impl MicoApp {
         let rect = inner.response.rect;
         self.patch.rects.insert(id.clone(), rect);
         if resizable(&node.kind) && !collapsed {
-            self.resize_grip(ui, node, rect, w);
+            self.resize_grip(ui, node, rect, w, body_height);
         }
         let title = inner.inner;
         self.grab(ui, graph, node, &title);
@@ -708,6 +757,7 @@ impl MicoApp {
                 }
             }
             NodeKind::Meter { view } => {
+                let start = ui.cursor().top();
                 let view = *view;
                 let title = self.title(node);
                 // what it shows: a live setting
@@ -729,42 +779,6 @@ impl MicoApp {
                     .port_level(graph, &Endpoint::new(&node.id, "in"), false)
                     .unwrap_or_default();
                 meter(ui, level.peak, level.rms, &format!("{title} level"), 14.0);
-                let color = Category::Utilities.color();
-                let data = self.meters.views.get(&node.id);
-                use mico_ipc::MeterViewData as D;
-                match view {
-                    mico_graph::MeterView::Levels => {
-                        let empty = Default::default();
-                        let history = self.meter_history.get(&node.id).unwrap_or(&empty);
-                        crate::widgets::level_history(ui, history, color);
-                    }
-                    mico_graph::MeterView::Scope => {
-                        let wave = match data {
-                            Some(D::Scope { wave }) => Some(wave.as_slice()),
-                            _ => None,
-                        };
-                        crate::meter_views::scope(ui, wave, color, &title);
-                    }
-                    mico_graph::MeterView::Spectrum => {
-                        let bands = match data {
-                            Some(D::Spectrum { bands }) => Some(bands.as_slice()),
-                            _ => None,
-                        };
-                        let peaks = self.spectrum_peaks.get(&node.id).map(Vec::as_slice);
-                        crate::meter_views::spectrum(ui, bands, peaks, color, &title);
-                    }
-                    mico_graph::MeterView::Stereo => {
-                        let stereo = match data {
-                            Some(D::Stereo {
-                                points,
-                                correlation,
-                                rms_db,
-                            }) => Some((points.as_slice(), *correlation, *rms_db)),
-                            _ => None,
-                        };
-                        crate::meter_views::stereo(ui, stereo, color, &title);
-                    }
-                }
                 ui.label(
                     RichText::new(if level.rms.is_finite() {
                         format!("{:.1} dB RMS · {:.1} dB peak", level.rms, level.peak)
@@ -775,10 +789,59 @@ impl MicoApp {
                     .size(11.0)
                     .color(theme::TEXT),
                 );
+                let height = self
+                    .desktop
+                    .heights
+                    .get(&node.id)
+                    .map_or(144.0, |h| (*h - (ui.cursor().top() - start)).max(88.0));
+                let color = Category::Utilities.color();
+                let data = self.meters.views.get(&node.id);
+                use mico_ipc::MeterViewData as D;
+                match view {
+                    mico_graph::MeterView::Levels => {
+                        let empty = Default::default();
+                        let history = self.meter_history.get(&node.id).unwrap_or(&empty);
+                        crate::widgets::level_history(ui, history, color, height);
+                    }
+                    mico_graph::MeterView::Scope => {
+                        let wave = match data {
+                            Some(D::Scope { wave }) => Some(wave.as_slice()),
+                            _ => None,
+                        };
+                        crate::meter_views::scope(ui, wave, color, &title, height);
+                    }
+                    mico_graph::MeterView::Spectrum => {
+                        let bands = match data {
+                            Some(D::Spectrum { bands }) => Some(bands.as_slice()),
+                            _ => None,
+                        };
+                        let peaks = self.spectrum_peaks.get(&node.id).map(Vec::as_slice);
+                        crate::meter_views::spectrum(ui, bands, peaks, color, &title, height);
+                    }
+                    mico_graph::MeterView::Stereo => {
+                        let stereo = match data {
+                            Some(D::Stereo {
+                                points,
+                                correlation,
+                                rms_db,
+                            }) => Some((points.as_slice(), *correlation, *rms_db)),
+                            _ => None,
+                        };
+                        crate::meter_views::stereo(ui, stereo, color, &title, height);
+                    }
+                }
             }
             NodeKind::Note { text } => {
                 let mut t = text.clone();
-                let r = ui.add(
+                let r = ui.add_sized(
+                    [
+                        ui.available_width(),
+                        self.desktop
+                            .heights
+                            .get(&node.id)
+                            .copied()
+                            .unwrap_or_default(),
+                    ],
                     egui::TextEdit::multiline(&mut t)
                         .desired_rows(3)
                         .desired_width(f32::INFINITY)
