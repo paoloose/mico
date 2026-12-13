@@ -20,7 +20,7 @@ impl MicoApp {
             ui.label("Mix your voice and sound effects into one microphone.");
             ui.add_space(12.0);
             for (title, body) in [
-                ("1   Choose Mico Mic", "In your call app, select Mico Mic as the microphone. On Patch, pick your physical mic and use Test mic to hear yourself."),
+                ("1   Choose Mico Mic", "In your call app, select Mico Mic as the microphone. On Patch, pick your physical mic and use Test mic to check its level."),
                 ("2   Play a sound", "A soundboard is a set of buttons called pads. Click a pad to play a clip. By default, you and everyone in the call hear it."),
                 ("3   Control who hears you", "Follow the cables on Patch. Mico Mic goes to the call. Headphones is what you hear."),
             ] {

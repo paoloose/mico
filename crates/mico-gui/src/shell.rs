@@ -27,7 +27,11 @@ pub fn main_viewport(title: &str) -> egui::ViewportBuilder {
     egui::ViewportBuilder::default()
         .with_title(title)
         .with_app_id(APP_ID)
-        .with_inner_size([1200.0, 800.0])
+        .with_inner_size(if cfg!(windows) {
+            [1080.0, 630.0]
+        } else {
+            [1200.0, 800.0]
+        })
         .with_decorations(true)
         .with_clamp_size_to_monitor_size(true)
         .with_min_inner_size([480.0, 420.0])

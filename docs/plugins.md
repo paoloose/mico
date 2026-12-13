@@ -1,8 +1,7 @@
 # Effects and plugins
 
 Mico can run audio effects on your microphone before it reaches the call: a noise gate, noise
-suppression, an equaliser, a compressor… Effects are ordinary Linux audio plugins in the three
-standard formats:
+suppression, an equaliser, a compressor… Mico supports four plugin formats. On Linux it searches these locations.
 
 | Format | Where Mico looks |
 |---|---|
@@ -10,6 +9,10 @@ standard formats:
 | **LV2** | `$LV2_PATH`, `~/.lv2`, `/usr/lib/lv2`, `/usr/local/lib/lv2`, `/usr/lib/x86_64-linux-gnu/lv2` |
 | **LADSPA** | `$LADSPA_PATH`, `~/.ladspa`, `/usr/lib/ladspa`, `/usr/local/lib/ladspa` |
 | **VST3** | `$VST3_PATH`, `~/.vst3`, `/usr/lib/vst3`, `/usr/local/lib/vst3` |
+
+On Windows the scanner checks each format under `%CommonProgramFiles%` and
+`%LOCALAPPDATA%\Programs\Common`, with user LV2 plugins under `%APPDATA%\LV2`.
+Use **Settings → Rescan** after installing a publisher's build. Failed scans are retried.
 
 On macOS each format has its own folder under `~/Library/Audio/Plug-Ins` and
 `/Library/Audio/Plug-Ins` (`CLAP`, `LV2`, `LADSPA`, `VST3`); CLAP and VST3 plugins are bundles
@@ -20,8 +23,9 @@ Plus any directory in `MICO_PLUGIN_PATH` (it may hold `.lv2` bundles next to oth
 because PipeWire uses it); without it, LV2 plugins are listed as unavailable and the other
 formats keep working.
 
-Mico ships **Input Sensitivity** (a Discord-style voice gate) and **Mico Delay**. Add either
-from **Add** on the Patch. Mico Delay buffers
+Mico ships **Input Sensitivity** (a voice gate), **Mico Compressor** and **Mico Delay**.
+Choose **Add** on Patch. Drop Mico Compressor onto the microphone cable to soften
+loud words without downloading another plugin. Mico Delay buffers
 the audio and plays it once after the set time (250 ms by default). The slider covers
 10–5000 ms; click **Time** to type any delay up to ten minutes, including decimals. Changing
 the time clears the previous buffer and starts buffering at the new setting. When its input

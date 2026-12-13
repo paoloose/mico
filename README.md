@@ -46,6 +46,14 @@ microphone.
 
 ## Using it
 
+### Your first call
+
+1. Open Mico. In your call app, choose **Mico Mic** as the input. On **Patch**, select your physical microphone in the Microphone box and use **Test mic** to check the level.
+2. A **soundboard** is a set of buttons that play sounds. Choose **Add 3 starter sounds** in the welcome guide to get Applause, Chime and Pop offline. Nothing plays automatically.
+3. Click a pad to play it. By default you hear the clip and it goes to the call with your voice. Drop your own audio files onto the Soundboard tab to add pads.
+
+You can reopen the guide from **Settings → Getting started**.
+
 ### The window (`mico-gui`)
 
 Opening the window turns Mico on: **Mico Mic** appears in your apps' microphone lists. The
@@ -170,13 +178,15 @@ On macOS (14.2 or later) Mico records apps through Core Audio process taps; the 
 macOS asks to allow Mico to record **System Audio** (Privacy & Security). An app counts with
 its helpers (a browser's tabs play from helper processes), and is listed while it plays.
 
-On Windows Mico records apps and their helper processes with process loopback (Windows build
-20348 or later). **Only to Mico** sends an app to **Speakers (Mico)** while capture is running.
+On Windows Mico records entire apps, including browser tabs and helper processes with process loopback (Windows build
+20348 or later). Turn off the Application module or disconnect its routes to stop capture. **Only to Mico** sends an app to **Speakers (Mico)** while capture is running.
 Mico restores the app's Windows Volume Mixer settings when capture stops or you uncheck the
 option. After a crash, Mico retries restoration when it next sees the app.
 
-**Turning it off.** Use **Turn off** in the bottom-right corner, or close the window. Either way
-Mico stops and Mico Mic disappears; apps that were using it fall back to another microphone.
+**Turning it off.** Use **Turn off** in the bottom-right corner to stop the session for all windows.
+When the window started Mico, closing the last window also stops it after a short reconnect grace period.
+A daemon started separately from the terminal stays running. On macOS the installed driver
+stays on disk and requests that the idle device be hidden.
 If a call is using Mico Mic when you close the window, Mico asks first and lets you
 *keep it running* in the background instead. From a terminal: `mico daemon stop`.
 

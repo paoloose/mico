@@ -96,6 +96,7 @@ impl Entry {
             Entry::Plugin { vendor, .. } => vendor.clone(),
             Entry::Install { pick: Some(_), .. } => "not installed · click to install".into(),
             Entry::Install { .. } => "not installed · how to install".into(),
+            Entry::Application(_) if cfg!(windows) => "app audio, including its tabs".into(),
             Entry::Application(_) => "application audio".into(),
         }
     }

@@ -55,6 +55,7 @@ struct Pending {
 pub struct SocketLink {
     socket: PathBuf,
     client: Option<SharedClient>,
+    connecting: Option<mpsc::Receiver<Result<Client, ClientError>>>,
     events: Option<mpsc::Receiver<Event>>,
     pending: Vec<Pending>,
     apply_send_error: Option<String>,
@@ -86,6 +87,7 @@ impl SocketLink {
         Self {
             socket,
             client: None,
+            connecting: None,
             events: None,
             pending: Vec::new(),
             apply_send_error: None,
@@ -98,7 +100,24 @@ impl SocketLink {
     }
 
     fn try_connect(&mut self) -> Vec<Incoming> {
-        match Client::connect(&self.socket, CLIENT) {
+        // The socket can be bound for several seconds before audio setup
+        // finishes. Never block a frame waiting for the Hello reply.
+        let Some(rx) = &self.connecting else {
+            let (tx, rx) = mpsc::channel();
+            let socket = self.socket.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(Client::connect(&socket, CLIENT));
+            });
+            self.connecting = Some(rx);
+            return Vec::new();
+        };
+        let result = match rx.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Empty) => return Vec::new(),
+            Err(mpsc::TryRecvError::Disconnected) => Err(ClientError::Closed),
+        };
+        self.connecting = None;
+        match result {
             Ok(c) => {
                 let backend = c.welcome().backend.clone();
                 let (client, events) = c.into_shared();
@@ -270,6 +289,7 @@ impl DaemonLink for SocketLink {
     }
 
     fn set_power(&mut self, on: bool) {
+        self.connecting = None;
         if on {
             self.wanted = true;
             self.startup_until = None;

@@ -5,6 +5,7 @@
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: mico_gui::shell::main_viewport("Mico the Micophone"),
+        centered: cfg!(windows),
         ..Default::default()
     };
     eframe::run_native(
