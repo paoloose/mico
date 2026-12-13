@@ -12,4 +12,7 @@ The gate is `sh scripts/check.sh`. Beyond what it enforces:
 - **Do not install system packages without saying so.** apt may upgrade the running sound
   server along with `-dev` packages; report what changed.
 - **Commits**: one per meaningful step, no `Co-Authored-By` trailers.
+- **Windows VM updates**: When the installed build is stale, stop all Mico processes,
+  uninstall the existing app, then install a fresh package built from one snapshot.
+  Preserve user data. Verify installed hashes, LV2 discovery and the running desktop build.
 - **Verify by running**, not by reading, always verify the executable in debug mode, and screenshot UI changes (`docs/development.md#debugging`).
