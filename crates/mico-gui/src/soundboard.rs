@@ -42,11 +42,17 @@ impl MicoApp {
                     .id_salt("deck")
                     .show(ui, |ui| self.deck(ui, board));
             });
-        egui::CentralPanel::no_frame().show(ui, |ui| {
-            egui::ScrollArea::vertical()
-                .id_salt("pads")
-                .show(ui, |ui| self.pads(ui, board));
-        });
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().inner_margin(egui::Margin {
+                left: 12,
+                right: 6,
+                ..Default::default()
+            }))
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("pads")
+                    .show(ui, |ui| self.pads(ui, board));
+            });
     }
 
     /// The strip across the top: name, level and meter, next-play level, fade, stop, add.

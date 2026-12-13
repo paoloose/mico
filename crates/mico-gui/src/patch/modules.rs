@@ -583,12 +583,7 @@ impl MicoApp {
                     .size(11.0)
                     .color(theme::DIM),
                 );
-                // everything playing now, to seek, pause, loop or stop
-                let clips: Vec<_> = self.board_clips(&node.id).cloned().collect();
-                for r in self.now_playing.compact(ui, &clips, &node.id) {
-                    self.link.send(r);
-                }
-                // the favorites, to play from here
+                // Keep the launch controls above the variable-height playback queue.
                 ui.push_id(("favorites", &node.id), |ui| {
                     self.favorites_strip(ui, &node.id)
                 });
@@ -607,6 +602,11 @@ impl MicoApp {
                         }
                     }
                 });
+                // Everything playing now, to seek, pause, loop or stop.
+                let clips: Vec<_> = self.board_clips(&node.id).cloned().collect();
+                for r in self.now_playing.compact(ui, &clips, &node.id) {
+                    self.link.send(r);
+                }
             }
             NodeKind::Application {
                 application,

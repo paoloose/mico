@@ -1,4 +1,4 @@
-//! Tintable Phosphor Regular icons. Source and license are recorded with the assets.
+//! Tintable Phosphor icons. Source and license are recorded with the assets.
 
 use egui::{Button, Color32, Response, Role, TextureHandle, Ui, Vec2, WidgetInfo};
 
@@ -23,7 +23,7 @@ macro_rules! icons {
 icons! {
     Import => "folder-open", Stop => "stop", Play => "play", Pause => "pause",
     Repeat => "repeat", Undo => "arrow-counter-clockwise", Redo => "arrow-clockwise",
-    Power => "power", Close => "x", Fit => "corners-in", Signal => "waveform",
+    Power => "power", Close => "x", Trash => "trash", Fit => "corners-in", Signal => "waveform",
 }
 
 impl Icon {
@@ -45,9 +45,9 @@ impl Icon {
 
     /// A small frameless icon button, for dense rows.
     pub(crate) fn mini(self, ui: &mut Ui, label: &str, tint: Color32) -> Response {
-        let image = self.image(ui, tint, 12.0);
+        let image = self.image(ui, tint, 18.0);
         let response = ui.add_sized(
-            Vec2::splat(18.0),
+            Vec2::splat(24.0),
             Button::image(image).frame_when_inactive(false),
         );
         let name = label.to_string();

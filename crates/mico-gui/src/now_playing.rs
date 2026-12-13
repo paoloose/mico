@@ -182,7 +182,7 @@ fn compact_row(
     }
     ui.add_enabled_ui(state != PlaybackState::Stopping, |ui| {
         ui.horizontal(|ui| {
-            ui.set_height(18.0);
+            ui.set_height(24.0);
             if let Some(e) = clip.and_then(|c| c.emoji.as_deref()) {
                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
                 crate::emoji::glyph(ui, rect, e);

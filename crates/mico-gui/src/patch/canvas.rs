@@ -608,7 +608,7 @@ impl MicoApp {
                             {
                                 self.link.send(req);
                             }
-                            if crate::icons::Icon::Close
+                            if crate::icons::Icon::Trash
                                 .button(ui, "Remove cable")
                                 .clicked()
                                 && let Some(req) =
