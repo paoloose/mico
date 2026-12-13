@@ -703,7 +703,8 @@ fn empty_library_explains_how_to_add_clips() {
     let mock = Mock::default();
     let mut h = loaded_with(&mock, 0, patch(), vec![]);
     tab(&mut h, "Soundboard");
-    h.get_by_label_contains("No clips yet");
+    h.get_by_label_contains("A soundboard plays short sounds");
+    h.get_by_label("Add applause, chime and pop");
     h.get_by_label("Add clips…");
 }
 
