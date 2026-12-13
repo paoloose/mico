@@ -258,6 +258,12 @@ mico mute mic
 - **Discord**: if clips sound choppy or get cut, set *Noise Suppression* (Krisp) to *Standard*
   or off; it treats sound effects as noise.
 - **OBS**: capture *either* desktop audio *or* Mico Mic. Capturing both records clips twice.
+- **App audio missing from a call while soundboard clips work?** Check the Application
+  meter and the Mico Mic meter while the app plays. If both move, compare a local
+  `mico debug record --secs 5` recording with the call. A browser can treat its own
+  playback as echo and remove it from the microphone signal. With headphones on,
+  try turning off echo cancellation and noise suppression in the receiving app,
+  or play the source in a different browser. **Only to Mico** controls local playback.
 - Mico never becomes your system default microphone on its own, and it only opens your real
   mic while some app is actually recording Mico Mic.
 
@@ -267,7 +273,7 @@ mico mute mic
 mico doctor                  # a checklist: sound server, mics, headphones, plugins, effects
 mico logs -f                 # the daemon's log (~/.local/state/mico/micod.log)
 mico debug level debug       # log more while it runs (error, warn, info, debug, trace)
-mico debug record --secs 5   # record exactly what the call hears, with levels and gaps
+mico debug record --secs 5   # record Mico Mic before the call app processes it
 mico doctor --report         # everything above in one file, to attach to a bug report
 ```
 

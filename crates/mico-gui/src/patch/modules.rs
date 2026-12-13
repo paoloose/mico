@@ -856,6 +856,14 @@ impl MicoApp {
                             } else {
                                 for name in &names { ui.label(name); }
                             }
+                            if apps > 0 && graph.nodes.iter().any(|source| {
+                                matches!(source.kind, NodeKind::Application { .. })
+                                    && graph.audible(&Endpoint::new(&source.id, "out"), &node.id)
+                            }) {
+                                ui.separator();
+                                ui.set_max_width(320.0);
+                                ui.label("Missing app audio? A browser or call app can filter out its own playback as echo. Try playing the source in a different browser or disabling echo cancellation while using headphones.");
+                            }
                         });
                 }
                 ui.ctx()

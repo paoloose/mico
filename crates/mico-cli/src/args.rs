@@ -223,7 +223,7 @@ pub enum DebugCmd {
     /// Change what the daemon logs while it runs: error, warn, info, debug, trace, or a filter
     /// such as "info,mico_fx=debug".
     Level { filter: String },
-    /// Record what the call hears (Mico Mic) to a WAV file and measure it.
+    /// Record Mico Mic before call-app processing to a WAV file and measure it.
     Record {
         /// Seconds to record.
         #[arg(long, default_value_t = 5.0)]
