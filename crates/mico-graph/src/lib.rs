@@ -381,14 +381,42 @@ impl NodeKind {
     pub fn mod_target(&self) -> Option<&ModTarget> {
         match self {
             NodeKind::Lfo { target, .. } | NodeKind::Follower { target, .. } => Some(target),
-            _ => None,
+            NodeKind::Microphone { .. }
+            | NodeKind::Soundboard { .. }
+            | NodeKind::Player { .. }
+            | NodeKind::Application { .. }
+            | NodeKind::Plugin { .. }
+            | NodeKind::Vocoder { .. }
+            | NodeKind::Mix
+            | NodeKind::Add
+            | NodeKind::Gain { .. }
+            | NodeKind::Pan { .. }
+            | NodeKind::Meter { .. }
+            | NodeKind::Keyboard
+            | NodeKind::Note { .. }
+            | NodeKind::MicoMic { .. }
+            | NodeKind::Output { .. } => None,
         }
     }
 
     pub fn mod_target_mut(&mut self) -> Option<&mut ModTarget> {
         match self {
             NodeKind::Lfo { target, .. } | NodeKind::Follower { target, .. } => Some(target),
-            _ => None,
+            NodeKind::Microphone { .. }
+            | NodeKind::Soundboard { .. }
+            | NodeKind::Player { .. }
+            | NodeKind::Application { .. }
+            | NodeKind::Plugin { .. }
+            | NodeKind::Vocoder { .. }
+            | NodeKind::Mix
+            | NodeKind::Add
+            | NodeKind::Gain { .. }
+            | NodeKind::Pan { .. }
+            | NodeKind::Meter { .. }
+            | NodeKind::Keyboard
+            | NodeKind::Note { .. }
+            | NodeKind::MicoMic { .. }
+            | NodeKind::Output { .. } => None,
         }
     }
 
@@ -524,7 +552,22 @@ impl NodeKind {
                 // Graphs saved by the first VST3 build only contain instruments.
                 source.unwrap_or_else(|| plugin.starts_with("vst3:"))
             }
-            _ => false,
+            Self::Microphone { .. }
+            | Self::Soundboard { .. }
+            | Self::Player { .. }
+            | Self::Application { .. }
+            | Self::Vocoder { .. }
+            | Self::Mix
+            | Self::Add
+            | Self::Gain { .. }
+            | Self::Pan { .. }
+            | Self::Meter { .. }
+            | Self::Keyboard
+            | Self::Lfo { .. }
+            | Self::Follower { .. }
+            | Self::Note { .. }
+            | Self::MicoMic { .. }
+            | Self::Output { .. } => false,
         }
     }
 
@@ -537,7 +580,17 @@ impl NodeKind {
             | NodeKind::Gain { gain_db }
             | NodeKind::MicoMic { gain_db }
             | NodeKind::Output { gain_db } => Some(gain_db),
-            _ => None,
+            NodeKind::Application { .. }
+            | NodeKind::Plugin { .. }
+            | NodeKind::Vocoder { .. }
+            | NodeKind::Mix
+            | NodeKind::Add
+            | NodeKind::Pan { .. }
+            | NodeKind::Meter { .. }
+            | NodeKind::Keyboard
+            | NodeKind::Lfo { .. }
+            | NodeKind::Follower { .. }
+            | NodeKind::Note { .. } => None,
         }
     }
 
@@ -553,7 +606,17 @@ impl NodeKind {
                 *gain_db = db;
                 true
             }
-            _ => false,
+            NodeKind::Application { .. }
+            | NodeKind::Plugin { .. }
+            | NodeKind::Vocoder { .. }
+            | NodeKind::Mix
+            | NodeKind::Add
+            | NodeKind::Pan { .. }
+            | NodeKind::Meter { .. }
+            | NodeKind::Keyboard
+            | NodeKind::Lfo { .. }
+            | NodeKind::Follower { .. }
+            | NodeKind::Note { .. } => false,
         }
     }
 
@@ -674,7 +737,20 @@ impl NodeKind {
             NodeKind::Microphone { .. } => Some(MIC),
             NodeKind::MicoMic { .. } => Some(CALL),
             NodeKind::Output { .. } => Some(HEADPHONES),
-            _ => None,
+            NodeKind::Soundboard { .. }
+            | NodeKind::Player { .. }
+            | NodeKind::Application { .. }
+            | NodeKind::Plugin { .. }
+            | NodeKind::Vocoder { .. }
+            | NodeKind::Mix
+            | NodeKind::Add
+            | NodeKind::Gain { .. }
+            | NodeKind::Pan { .. }
+            | NodeKind::Meter { .. }
+            | NodeKind::Keyboard
+            | NodeKind::Lfo { .. }
+            | NodeKind::Follower { .. }
+            | NodeKind::Note { .. } => None,
         }
     }
 }
@@ -752,7 +828,22 @@ impl Node {
     pub fn title(&self) -> &str {
         self.label.as_deref().unwrap_or_else(|| match &self.kind {
             NodeKind::Application { application, .. } => &application.name,
-            kind => kind.label(),
+            kind @ (NodeKind::Microphone { .. }
+            | NodeKind::Soundboard { .. }
+            | NodeKind::Player { .. }
+            | NodeKind::Plugin { .. }
+            | NodeKind::Vocoder { .. }
+            | NodeKind::Mix
+            | NodeKind::Add
+            | NodeKind::Gain { .. }
+            | NodeKind::Pan { .. }
+            | NodeKind::Meter { .. }
+            | NodeKind::Keyboard
+            | NodeKind::Lfo { .. }
+            | NodeKind::Follower { .. }
+            | NodeKind::Note { .. }
+            | NodeKind::MicoMic { .. }
+            | NodeKind::Output { .. }) => kind.label(),
         })
     }
 }
@@ -1034,7 +1125,18 @@ impl Graph {
                 NodeKind::Note { text } => text.clear(),
                 NodeKind::Meter { view } => *view = MeterView::Levels,
                 NodeKind::Player { settings, .. } => *settings = PlayerSettings::default(),
-                _ => {}
+                NodeKind::Microphone { .. }
+                | NodeKind::Soundboard { .. }
+                | NodeKind::Application { .. }
+                | NodeKind::Vocoder { .. }
+                | NodeKind::Mix
+                | NodeKind::Add
+                | NodeKind::Gain { .. }
+                | NodeKind::Keyboard
+                | NodeKind::Lfo { .. }
+                | NodeKind::Follower { .. }
+                | NodeKind::MicoMic { .. }
+                | NodeKind::Output { .. } => {}
             }
         }
         s
@@ -1306,7 +1408,23 @@ pub fn validate(g: &Graph) -> Vec<Problem> {
                     "pan must be between -1 (left) and 1 (right)".into(),
                 ));
             }
-            _ => {}
+            NodeKind::Microphone { .. }
+            | NodeKind::Soundboard { .. }
+            | NodeKind::Player { .. }
+            | NodeKind::Application { .. }
+            | NodeKind::Plugin { .. }
+            | NodeKind::Vocoder { .. }
+            | NodeKind::Mix
+            | NodeKind::Add
+            | NodeKind::Gain { .. }
+            | NodeKind::Pan { .. }
+            | NodeKind::Meter { .. }
+            | NodeKind::Keyboard
+            | NodeKind::Lfo { .. }
+            | NodeKind::Follower { .. }
+            | NodeKind::Note { .. }
+            | NodeKind::MicoMic { .. }
+            | NodeKind::Output { .. } => {}
         }
         if let Some(t) = n.kind.mod_target() {
             let target_ok = t.target_node.as_deref().is_none_or(|id| {
@@ -1726,7 +1844,19 @@ pub fn migrate_v1(g: &mut Graph, levels: &LegacyLevels, routes: LegacyRoutes) {
                 n.enabled &= !levels.monitor_muted;
             }
             NodeKind::Soundboard { .. } => n.enabled &= !levels.clips_muted,
-            _ => {}
+            NodeKind::Player { .. }
+            | NodeKind::Application { .. }
+            | NodeKind::Plugin { .. }
+            | NodeKind::Vocoder { .. }
+            | NodeKind::Mix
+            | NodeKind::Add
+            | NodeKind::Gain { .. }
+            | NodeKind::Pan { .. }
+            | NodeKind::Meter { .. }
+            | NodeKind::Keyboard
+            | NodeKind::Lfo { .. }
+            | NodeKind::Follower { .. }
+            | NodeKind::Note { .. } => {}
         }
     }
     if let Some(n) = g.node_mut(HEADPHONES)

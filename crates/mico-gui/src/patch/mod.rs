@@ -50,7 +50,19 @@ pub(crate) fn min_width(kind: &NodeKind) -> f32 {
     match kind {
         NodeKind::Meter { .. } => 260.0,
         NodeKind::Note { .. } | NodeKind::Plugin { .. } | NodeKind::Vocoder { .. } => WIDTH_RANGE.0,
-        _ => module_width(kind),
+        NodeKind::Microphone { .. }
+        | NodeKind::Soundboard { .. }
+        | NodeKind::Player { .. }
+        | NodeKind::Application { .. }
+        | NodeKind::Mix
+        | NodeKind::Add
+        | NodeKind::Gain { .. }
+        | NodeKind::Pan { .. }
+        | NodeKind::Keyboard
+        | NodeKind::Lfo { .. }
+        | NodeKind::Follower { .. }
+        | NodeKind::MicoMic { .. }
+        | NodeKind::Output { .. } => module_width(kind),
     }
 }
 
@@ -64,7 +76,7 @@ pub(crate) const ELEMENT: f32 = 30.0;
 
 pub(crate) fn module_width(kind: &NodeKind) -> f32 {
     match kind {
-        k if is_element(k) => ELEMENT,
+        NodeKind::Add => ELEMENT,
         // Mico Delay has one control: no need for a wide module
         NodeKind::Plugin { plugin, .. } if plugin.ends_with("mico.delay") => 180.0,
         NodeKind::Plugin { .. } => 250.0,
@@ -75,7 +87,12 @@ pub(crate) fn module_width(kind: &NodeKind) -> f32 {
         NodeKind::Gain { .. } | NodeKind::Pan { .. } => 170.0,
         NodeKind::Meter { .. } => 260.0,
         NodeKind::Lfo { .. } | NodeKind::Follower { .. } => 250.0,
-        _ => 200.0,
+        NodeKind::Microphone { .. }
+        | NodeKind::Application { .. }
+        | NodeKind::Mix
+        | NodeKind::Keyboard
+        | NodeKind::MicoMic { .. }
+        | NodeKind::Output { .. } => 200.0,
     }
 }
 /// Height of a module's title bar.
@@ -575,7 +592,21 @@ pub(crate) fn layout(g: &Graph, saved: &BTreeMap<String, NodePos>) -> HashMap<St
             .unwrap_or(0);
         let column = match n.kind {
             NodeKind::MicoMic { .. } | NodeKind::Output { .. } => depth.max(2),
-            _ => depth,
+            NodeKind::Microphone { .. }
+            | NodeKind::Soundboard { .. }
+            | NodeKind::Player { .. }
+            | NodeKind::Application { .. }
+            | NodeKind::Plugin { .. }
+            | NodeKind::Vocoder { .. }
+            | NodeKind::Mix
+            | NodeKind::Add
+            | NodeKind::Gain { .. }
+            | NodeKind::Pan { .. }
+            | NodeKind::Meter { .. }
+            | NodeKind::Keyboard
+            | NodeKind::Lfo { .. }
+            | NodeKind::Follower { .. }
+            | NodeKind::Note { .. } => depth,
         };
         columns.insert(&n.id, column);
         let row = rows.entry(column).or_insert(0);

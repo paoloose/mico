@@ -138,7 +138,21 @@ impl Routing {
                     readings.insert(n.id.clone(), *state);
                     *state
                 }
-                _ => continue,
+                NodeKind::Microphone { .. }
+                | NodeKind::Soundboard { .. }
+                | NodeKind::Player { .. }
+                | NodeKind::Application { .. }
+                | NodeKind::Plugin { .. }
+                | NodeKind::Vocoder { .. }
+                | NodeKind::Mix
+                | NodeKind::Add
+                | NodeKind::Gain { .. }
+                | NodeKind::Pan { .. }
+                | NodeKind::Meter { .. }
+                | NodeKind::Keyboard
+                | NodeKind::Note { .. }
+                | NodeKind::MicoMic { .. }
+                | NodeKind::Output { .. } => continue,
             };
             let v = t.min + (t.max - t.min) * x as f32;
             if let Some(at) = readings.get(&n.id) {
@@ -203,7 +217,22 @@ pub fn specs(g: &Graph) -> Vec<EffectSpec> {
                 enabled: n.enabled,
                 params: params.clone(),
             }),
-            _ => None,
+            NodeKind::Microphone { .. }
+            | NodeKind::Soundboard { .. }
+            | NodeKind::Player { .. }
+            | NodeKind::Application { .. }
+            | NodeKind::Vocoder { .. }
+            | NodeKind::Mix
+            | NodeKind::Add
+            | NodeKind::Gain { .. }
+            | NodeKind::Pan { .. }
+            | NodeKind::Meter { .. }
+            | NodeKind::Keyboard
+            | NodeKind::Lfo { .. }
+            | NodeKind::Follower { .. }
+            | NodeKind::Note { .. }
+            | NodeKind::MicoMic { .. }
+            | NodeKind::Output { .. } => None,
         })
         .collect()
 }
@@ -211,7 +240,22 @@ pub fn specs(g: &Graph) -> Vec<EffectSpec> {
 fn plugin_ref(node: &Node) -> &str {
     match &node.kind {
         NodeKind::Plugin { plugin, .. } => plugin,
-        _ => "",
+        NodeKind::Microphone { .. }
+        | NodeKind::Soundboard { .. }
+        | NodeKind::Player { .. }
+        | NodeKind::Application { .. }
+        | NodeKind::Vocoder { .. }
+        | NodeKind::Mix
+        | NodeKind::Add
+        | NodeKind::Gain { .. }
+        | NodeKind::Pan { .. }
+        | NodeKind::Meter { .. }
+        | NodeKind::Keyboard
+        | NodeKind::Lfo { .. }
+        | NodeKind::Follower { .. }
+        | NodeKind::Note { .. }
+        | NodeKind::MicoMic { .. }
+        | NodeKind::Output { .. } => "",
     }
 }
 
@@ -303,7 +347,23 @@ impl Routing {
                     application,
                     exclusive: true,
                 } => Some(application.source_key()),
-                _ => None,
+                NodeKind::Microphone { .. }
+                | NodeKind::Soundboard { .. }
+                | NodeKind::Player { .. }
+                | NodeKind::Application { .. }
+                | NodeKind::Plugin { .. }
+                | NodeKind::Vocoder { .. }
+                | NodeKind::Mix
+                | NodeKind::Add
+                | NodeKind::Gain { .. }
+                | NodeKind::Pan { .. }
+                | NodeKind::Meter { .. }
+                | NodeKind::Keyboard
+                | NodeKind::Lfo { .. }
+                | NodeKind::Follower { .. }
+                | NodeKind::Note { .. }
+                | NodeKind::MicoMic { .. }
+                | NodeKind::Output { .. } => None,
             })
             .collect()
     }

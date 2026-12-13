@@ -63,7 +63,19 @@ impl MicoApp {
             NodeKind::Mix | NodeKind::Add | NodeKind::MicoMic { .. } | NodeKind::Output { .. } => {
                 m.mixes.get(&node.id).copied().or(m.ports.get(end).copied())
             }
-            _ => m.ports.get(end).copied(),
+            NodeKind::Microphone { .. }
+            | NodeKind::Soundboard { .. }
+            | NodeKind::Player { .. }
+            | NodeKind::Application { .. }
+            | NodeKind::Plugin { .. }
+            | NodeKind::Vocoder { .. }
+            | NodeKind::Gain { .. }
+            | NodeKind::Pan { .. }
+            | NodeKind::Meter { .. }
+            | NodeKind::Keyboard
+            | NodeKind::Lfo { .. }
+            | NodeKind::Follower { .. }
+            | NodeKind::Note { .. } => m.ports.get(end).copied(),
         }
     }
 

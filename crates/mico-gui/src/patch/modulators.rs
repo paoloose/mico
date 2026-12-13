@@ -128,7 +128,22 @@ impl MicoApp {
                 NodeKind::Lfo {
                     shape, phase, skew, ..
                 } => Some((*shape, *phase, *skew)),
-                _ => None,
+                NodeKind::Microphone { .. }
+                | NodeKind::Soundboard { .. }
+                | NodeKind::Player { .. }
+                | NodeKind::Application { .. }
+                | NodeKind::Plugin { .. }
+                | NodeKind::Vocoder { .. }
+                | NodeKind::Mix
+                | NodeKind::Add
+                | NodeKind::Gain { .. }
+                | NodeKind::Pan { .. }
+                | NodeKind::Meter { .. }
+                | NodeKind::Keyboard
+                | NodeKind::Follower { .. }
+                | NodeKind::Note { .. }
+                | NodeKind::MicoMic { .. }
+                | NodeKind::Output { .. } => None,
             };
             let mut curve = Curve {
                 wave,
@@ -207,7 +222,21 @@ impl MicoApp {
                         .show(ui),
                 );
             }
-            _ => {}
+            NodeKind::Microphone { .. }
+            | NodeKind::Soundboard { .. }
+            | NodeKind::Player { .. }
+            | NodeKind::Application { .. }
+            | NodeKind::Plugin { .. }
+            | NodeKind::Vocoder { .. }
+            | NodeKind::Mix
+            | NodeKind::Add
+            | NodeKind::Gain { .. }
+            | NodeKind::Pan { .. }
+            | NodeKind::Meter { .. }
+            | NodeKind::Keyboard
+            | NodeKind::Note { .. }
+            | NodeKind::MicoMic { .. }
+            | NodeKind::Output { .. } => {}
         }
         if param.is_some() {
             responses.push(

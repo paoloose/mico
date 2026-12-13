@@ -865,7 +865,21 @@ fn print_graph(info: &mico_ipc::GraphInfo) {
         let what = match &n.kind {
             mico_graph::NodeKind::Plugin { plugin, .. } => format!("Plugin {plugin}"),
             mico_graph::NodeKind::Pan { pan } => format!("Pan {pan:+.2}"),
-            k => match k.gain_db() {
+            k @ (mico_graph::NodeKind::Microphone { .. }
+            | mico_graph::NodeKind::Soundboard { .. }
+            | mico_graph::NodeKind::Player { .. }
+            | mico_graph::NodeKind::Application { .. }
+            | mico_graph::NodeKind::Vocoder { .. }
+            | mico_graph::NodeKind::Mix
+            | mico_graph::NodeKind::Add
+            | mico_graph::NodeKind::Gain { .. }
+            | mico_graph::NodeKind::Meter { .. }
+            | mico_graph::NodeKind::Keyboard
+            | mico_graph::NodeKind::Lfo { .. }
+            | mico_graph::NodeKind::Follower { .. }
+            | mico_graph::NodeKind::Note { .. }
+            | mico_graph::NodeKind::MicoMic { .. }
+            | mico_graph::NodeKind::Output { .. }) => match k.gain_db() {
                 Some(db) => format!("{} {}", k.label(), fmt_db(db)),
                 None => k.label().to_string(),
             },

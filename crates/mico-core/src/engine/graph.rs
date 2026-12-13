@@ -137,12 +137,38 @@ pub fn node_gain(node: &Node) -> Option<[f32; 2]> {
             let p = pan.clamp(-1.0, 1.0);
             [(1.0 - p).min(1.0), (1.0 + p).min(1.0)]
         }
-        ref kind => [lin(kind.gain_db().unwrap_or(0.0)); 2],
+        ref kind @ (NodeKind::Microphone { .. }
+        | NodeKind::Soundboard { .. }
+        | NodeKind::Player { .. }
+        | NodeKind::Application { .. }
+        | NodeKind::Vocoder { .. }
+        | NodeKind::Mix
+        | NodeKind::Add
+        | NodeKind::Gain { .. }
+        | NodeKind::Keyboard
+        | NodeKind::Lfo { .. }
+        | NodeKind::Follower { .. }
+        | NodeKind::MicoMic { .. }
+        | NodeKind::Output { .. }) => [lin(kind.gain_db().unwrap_or(0.0)); 2],
     };
     Some(match node.kind {
         _ if node.enabled => g,
         NodeKind::Gain { .. } | NodeKind::Pan { .. } => [1.0; 2],
-        _ => [0.0; 2],
+        NodeKind::Microphone { .. }
+        | NodeKind::Soundboard { .. }
+        | NodeKind::Player { .. }
+        | NodeKind::Application { .. }
+        | NodeKind::Plugin { .. }
+        | NodeKind::Vocoder { .. }
+        | NodeKind::Mix
+        | NodeKind::Add
+        | NodeKind::Meter { .. }
+        | NodeKind::Keyboard
+        | NodeKind::Lfo { .. }
+        | NodeKind::Follower { .. }
+        | NodeKind::Note { .. }
+        | NodeKind::MicoMic { .. }
+        | NodeKind::Output { .. } => [0.0; 2],
     })
 }
 
@@ -695,7 +721,21 @@ pub fn compile_with_tap(
                 match node.kind {
                     NodeKind::MicoMic { .. } => call_buf = Some(out),
                     NodeKind::Output { .. } => headphones_buf = Some(out),
-                    _ => {}
+                    NodeKind::Microphone { .. }
+                    | NodeKind::Soundboard { .. }
+                    | NodeKind::Player { .. }
+                    | NodeKind::Application { .. }
+                    | NodeKind::Plugin { .. }
+                    | NodeKind::Vocoder { .. }
+                    | NodeKind::Mix
+                    | NodeKind::Add
+                    | NodeKind::Gain { .. }
+                    | NodeKind::Pan { .. }
+                    | NodeKind::Meter { .. }
+                    | NodeKind::Keyboard
+                    | NodeKind::Lfo { .. }
+                    | NodeKind::Follower { .. }
+                    | NodeKind::Note { .. } => {}
                 }
                 let meter = mix_meters.len();
                 mix_meters.push((node.id.clone(), MeterBank::default()));
