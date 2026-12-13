@@ -97,8 +97,8 @@ impl Fake {
             }
         }
         let applications = vec![mico_graph::Application {
-            id: "app:Browser".into(),
-            name: "Browser".into(),
+            id: "app:Firefox".into(),
+            name: "Firefox".into(),
             title: Some("Music tab".into()),
         }];
         if self.has("apps") {

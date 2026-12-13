@@ -1,6 +1,8 @@
 //! The window around the views: the toolbar (tabs, Add, undo and redo), the footer
 //! (status, Turn off), Session details and native secondary windows.
 
+mod echo;
+
 use egui::{Color32, RichText, Ui, Vec2};
 
 use crate::app::MicoApp;
@@ -183,7 +185,8 @@ impl MicoApp {
                 .status
                 .as_ref()
                 .and_then(|status| status.warnings.first())
-                .map(|text| format!("Warning: {text}"));
+                .map(|text| format!("Warning: {text}"))
+                .or_else(|| self.echo_warning());
             if let Some(message) = self
                 .toasts
                 .last()
@@ -370,8 +373,13 @@ impl MicoApp {
                             theme::TEXT,
                         );
                         row(ui, "Mico", s.daemon_version.clone(), theme::TEXT);
-                        if s.warnings.is_empty() {
+                        let echo = self.echo_warning();
+                        if s.warnings.is_empty() && echo.is_none() {
                             row(ui, "Warnings", "None".into(), theme::DIM);
+                        }
+                        if let Some(message) = echo {
+                            row(ui, "Echo cancellation", message, theme::WARN);
+                            row(ui, "What to try", echo::ADVICE.into(), theme::TEXT);
                         }
                         for w in &s.warnings {
                             row(ui, "Warning", w.clone(), theme::WARN);
