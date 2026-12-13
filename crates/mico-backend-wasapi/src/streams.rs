@@ -369,8 +369,11 @@ pub fn capture_with<S: Sink>(
         let zeros = vec![0.0f32; MAX_PACKET * channels];
         let mut out = Vec::with_capacity((MAX_PACKET + 16) * channels);
         while !stop.load(Ordering::Relaxed) {
-            if !event.wait(100) {
-                continue;
+            // A removed endpoint can stop signalling. Probe WASAPI on
+            // timeout too so invalidation ends the stream and triggers a retry.
+            event.wait(100);
+            if stop.load(Ordering::Relaxed) {
+                break;
             }
             let result: windows::core::Result<()> = (|| loop {
                 // SAFETY: capture calls on the started client; the buffer is read between
@@ -444,8 +447,11 @@ pub fn render(id: &str, side: MonitorSide) -> Result<Stream, String> {
         let mut pending: Vec<f32> = Vec::with_capacity(4 * (size + 64));
         let mut input = vec![0.0f32; 2 * (size + 64)];
         while !stop.load(Ordering::Relaxed) {
-            if !event.wait(100) {
-                continue;
+            // A removed endpoint can stop signalling. Probe WASAPI on
+            // timeout too so invalidation ends the stream and triggers a retry.
+            event.wait(100);
+            if stop.load(Ordering::Relaxed) {
+                break;
             }
             let result: windows::core::Result<()> = (|| {
                 // SAFETY: render calls on the started client; the buffer is written between

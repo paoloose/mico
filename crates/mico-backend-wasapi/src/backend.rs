@@ -134,6 +134,7 @@ struct State {
     device_changes: Option<DeviceChanges>,
     snapshot: Snapshot,
     next_attach: Instant,
+    last_mic_packets: u64,
     /// Applications being captured, by source key.
     captures: BTreeMap<String, AppCapture>,
     reported_apps: Option<Vec<mico_backend::Application>>,
@@ -158,10 +159,16 @@ impl State {
             self.reported.consumers = Some(consumers);
             self.emit(BackendEvent::Consumers(consumers));
         }
-        let mic = plan.mic.as_ref().map(|d| d.name.clone());
+        // An enumerated endpoint can still refuse capture (permissions,
+        // exclusive access). Report it lost until a retry actually succeeds.
+        let input = plan
+            .mic
+            .as_ref()
+            .filter(|_| !plan.mic_open || self.mic.is_some());
+        let mic = input.map(|d| d.name.clone());
         if self.reported.mic.as_ref() != Some(&mic) {
             self.reported.mic = Some(mic);
-            match &plan.mic {
+            match input {
                 Some(d) => self.emit(BackendEvent::MicConnected(d.clone())),
                 None => self.emit(BackendEvent::MicLost {
                     name: match &self.cfg.mic {
@@ -280,9 +287,13 @@ impl State {
             0
         };
         // the device knows at once when an app opens Mico Mic; Windows' sessions say how many
+        let packets = self.device.status().mic_packets.load(Ordering::Relaxed);
+        let transferring = packets != self.last_mic_packets;
+        self.last_mic_packets = packets;
         if attached
             && consumers == 0
-            && (self.device.status().mic_open.load(Ordering::Relaxed)
+            && (transferring
+                || self.device.status().mic_open.load(Ordering::Relaxed)
                 || self.device.status().mic_urbs_queued.load(Ordering::Acquire) > 0)
         {
             consumers = 1;
@@ -294,8 +305,8 @@ impl State {
             self.reported.virtual_mic = Some(available);
             self.emit(BackendEvent::VirtualMicAvailable(available));
         }
-        self.report(&plan, if available { consumers } else { 0 });
         self.apply_mic(&plan);
+        self.report(&plan, if available { consumers } else { 0 });
         self.apply_monitor(&plan);
         self.app_sink = plan.app_sink.filter(|_| available);
         self.reconcile_applications();
@@ -552,6 +563,7 @@ fn run(
         enumerator,
         device_changes,
         snapshot: Snapshot::default(),
+        last_mic_packets: 0,
         next_attach: Instant::now() + ATTACH_RETRY,
         captures: BTreeMap::new(),
         reported_apps: None,

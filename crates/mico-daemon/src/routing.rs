@@ -324,7 +324,15 @@ impl Routing {
         self.graph
             .nodes
             .iter()
-            .filter(|node| listening(&self.graph, node))
+            // PipeWire also meters enabled, unpatched sources for preview.
+            // It must not redirect those sources (see exclusive_applications).
+            .filter(|node| {
+                if cfg!(target_os = "linux") {
+                    node.enabled
+                } else {
+                    listening(&self.graph, node)
+                }
+            })
             .filter_map(|node| {
                 let NodeKind::Application { application, .. } = &node.kind else {
                     return None;
