@@ -93,6 +93,7 @@ fn status(consumers: u32, warnings: Vec<String>) -> Status {
             })
             .collect(),
         consumers,
+        mic_listeners: vec![],
         latency_ms: 6.8,
         playing: vec![],
         warnings,
@@ -1114,4 +1115,21 @@ fn a_player_has_a_transport_and_a_playlist_to_play_from() {
             }
         )
     );
+}
+
+#[test]
+fn listening_apps_follow_the_current_reader_list() {
+    let mock = Mock::default();
+    let mut h = loaded(&mock, 2);
+    let mut live = status(2, vec![]);
+    live.mic_listeners = vec!["Firefox".into(), "Discord".into()];
+    mock.push(Incoming::Event(Event::Status(live)));
+    h.run_steps(3);
+    h.get_by_label("Listening apps").click_accesskit();
+    h.run_steps(4);
+    h.get_by_label("Firefox");
+    h.get_by_label("Discord");
+    mock.push(Incoming::Event(Event::Status(status(0, vec![]))));
+    h.run_steps(3);
+    h.get_by_label("No apps are listening right now.");
 }

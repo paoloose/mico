@@ -461,10 +461,15 @@ fn mic_is_opened_only_while_an_app_records_the_virtual_mic() {
         "mic not opened for a consumer"
     );
     let mut c = connect(&d.socket);
-    assert!(wait_until(Duration::from_secs(3), || status(&mut c)
-        .consumers
-        == 1));
+    assert!(wait_until(Duration::from_secs(3), || {
+        let s = status(&mut c);
+        s.consumers == 1 && s.mic_listeners.len() == 1
+    }));
     let _ = rec.finish();
+    assert!(wait_until(Duration::from_secs(3), || {
+        let s = status(&mut c);
+        s.consumers == 0 && s.mic_listeners.is_empty()
+    }));
     assert!(
         stack.wait_no_node("mico_capture", Duration::from_secs(5)),
         "mic left open"

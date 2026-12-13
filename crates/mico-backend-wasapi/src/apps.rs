@@ -111,7 +111,7 @@ pub fn root_of(pid: u32, table: &HashMap<u32, (u32, String)>) -> u32 {
     cur
 }
 
-fn exe_path(pid: u32) -> Option<PathBuf> {
+pub(crate) fn exe_path(pid: u32) -> Option<PathBuf> {
     // SAFETY: a query-only handle, closed after reading the path into a sized buffer.
     unsafe {
         let h = Handle(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?);

@@ -50,6 +50,7 @@ pub struct Graph {
 
     nodes: BTreeMap<u32, Node>,
     links: HashMap<u32, (u32, u32)>,
+    mic_listeners: BTreeMap<u32, String>,
     default_source: Option<String>,
     default_sink: Option<String>,
     metadata: Option<(pw::metadata::Metadata, pw::metadata::MetadataListener)>,
@@ -64,6 +65,7 @@ pub struct Graph {
     last_change: Instant,
     reported_devices: Vec<DeviceInfo>,
     reported_consumers: Option<u32>,
+    reported_mic_listeners: Option<Vec<String>>,
     reported_mic: Option<Option<String>>,
     reported_monitor: Option<Option<String>>,
 }
@@ -111,6 +113,7 @@ impl Graph {
             self_ref: Weak::new(),
             nodes: BTreeMap::new(),
             links: HashMap::new(),
+            mic_listeners: BTreeMap::new(),
             default_source: None,
             default_sink: None,
             metadata: None,
@@ -123,6 +126,7 @@ impl Graph {
             last_change: Instant::now(),
             reported_devices: Vec::new(),
             reported_consumers: None,
+            reported_mic_listeners: None,
             reported_mic: None,
             reported_monitor: None,
         }
@@ -158,6 +162,16 @@ impl Graph {
     pub fn on_global(&mut self, g: &GlobalObject<&DictRef>) {
         match g.type_ {
             ObjectType::Node => {
+                if props_get(g, "media.class") == Some("Stream/Input/Audio") {
+                    let name = props_get(g, "application.name")
+                        .or_else(|| props_get(g, "node.description"))
+                        .or_else(|| props_get(g, "node.name"))
+                        .unwrap_or("Unknown application")
+                        .to_string();
+                    self.mic_listeners.insert(g.id, name);
+                    self.touch();
+                    return;
+                }
                 let class = match props_get(g, "media.class") {
                     Some("Audio/Source") | Some("Audio/Source/Virtual") => DeviceClass::Source,
                     Some("Audio/Sink") => DeviceClass::Sink,
@@ -289,6 +303,7 @@ impl Graph {
     pub fn on_global_remove(&mut self, id: u32) {
         self.playback_listeners.remove(&id);
         if self.nodes.remove(&id).is_some()
+            || self.mic_listeners.remove(&id).is_some()
             || self.links.remove(&id).is_some()
             || self.applications.remove(id)
         {
@@ -310,6 +325,7 @@ impl Graph {
                 self.applications.refresh();
                 self.reported_devices.clear();
                 self.reported_consumers = None;
+                self.reported_mic_listeners = None;
                 self.reported_mic = None;
                 self.reported_monitor = None;
             }
@@ -346,9 +362,9 @@ impl Graph {
         v
     }
 
-    fn consumers(&self) -> u32 {
+    fn consumers(&self) -> (u32, Vec<String>) {
         let Some(src) = self.source_node else {
-            return 0;
+            return (0, Vec::new());
         };
         let own_ids: BTreeSet<u32> = self
             .nodes
@@ -362,7 +378,14 @@ impl Graph {
             .filter(|(o, i)| *o == src && !own_ids.contains(i))
             .map(|(_, i)| *i)
             .collect();
-        readers.len() as u32
+        let count = readers.len() as u32;
+        let mut apps: Vec<_> = readers
+            .iter()
+            .filter_map(|id| self.mic_listeners.get(id).cloned())
+            .collect();
+        apps.sort();
+        apps.dedup();
+        (count, apps)
     }
 
     fn reconcile(&mut self) {
@@ -372,7 +395,11 @@ impl Graph {
             self.reported_devices = devices.clone();
             self.emit(BackendEvent::Devices(devices.clone()));
         }
-        let consumers = self.consumers();
+        let (consumers, listeners) = self.consumers();
+        if self.reported_mic_listeners.as_ref() != Some(&listeners) {
+            self.reported_mic_listeners = Some(listeners.clone());
+            self.emit(BackendEvent::MicListeners(listeners));
+        }
         if self.reported_consumers != Some(consumers) {
             self.reported_consumers = Some(consumers);
             self.emit(BackendEvent::Consumers(consumers));

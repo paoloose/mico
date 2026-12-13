@@ -151,3 +151,19 @@ audio device served over USB/IP and attached by the Microsoft-signed usbip-win2
       accept that one underrun and check the bridge's grown cushion holds afterwards.
 - [ ] Screenshots on Wayland and at 1920×1080 for the new window.
 - [ ] Close the superseded `codex/*` and `redesign/{shell,routing,playback}` branches.
+
+## Independently selectable Mico Mics
+
+- [ ] Keep the existing `call` endpoint as the default for old patches. Give additional
+      sinks stable IDs, separate mixes, limiters, meters, recorder taps and listener lists.
+      Base on-demand input capture on the union of active routes.
+- [ ] Linux can publish one PipeWire source per sink. Keep one engine clock, deliver
+      synchronized frames to each stream and track links by source ID across reconnects.
+- [ ] Windows currently has one virtual USB device. Verify simultaneous attachment,
+      stable unique serials, endpoint names, session enumeration per endpoint and cleanup
+      with the driver before offering extra devices.
+- [ ] macOS currently exposes one device UID in the HAL plug-in. Multiple devices need
+      distinct UIDs, object IDs, transport buffers and client accounting, including a
+      fallback on systems without audio process objects.
+- [ ] Test two different tones, two simultaneous clients, one client opening both mics,
+      unplug, crash recovery and deleting one endpoint while the other stays live.

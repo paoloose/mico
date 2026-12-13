@@ -250,10 +250,10 @@ fn device_ids() -> Vec<AudioObjectID> {
 /// Other processes recording from `device`, from Core Audio's process objects (macOS 14 and
 /// later); `None` where those do not exist. The driver cannot count them itself: it hears of
 /// a client's I/O only when that client starts the device, and the daemon usually has.
-fn recording_processes(device: AudioObjectID) -> Option<u32> {
+fn recording_processes(device: AudioObjectID) -> Option<(u32, Vec<String>)> {
     let processes = get_ids(SYSTEM, kAudioHardwarePropertyProcessObjectList, GLOBAL).ok()?;
     let me = std::process::id() as i32;
-    let n = processes
+    let readers: Vec<_> = processes
         .into_iter()
         .filter(|&p| get::<i32>(p, kAudioProcessPropertyPID, GLOBAL).is_ok_and(|pid| pid != me))
         .filter(|&p| {
@@ -267,18 +267,25 @@ fn recording_processes(device: AudioObjectID) -> Option<u32> {
             )
             .is_ok_and(|ds| ds.contains(&device))
         })
-        .count();
-    Some(n as u32)
+        .collect();
+    let n = readers.len();
+    let mut names: Vec<_> = readers
+        .into_iter()
+        .filter_map(|p| get_string(p, kAudioObjectPropertyName, GLOBAL))
+        .filter(|name| !name.trim().is_empty())
+        .collect();
+    names.sort();
+    names.dedup();
+    Some((n as u32, names))
 }
 
 fn uid(device: AudioObjectID) -> Option<String> {
     get_string(device, kAudioDevicePropertyDeviceUID, GLOBAL)
 }
 
-/// The system's devices as the plan sees them, with their object ids.
-pub fn snapshot() -> (Snapshot, Vec<(String, AudioObjectID)>) {
+/// The system's devices as the plan sees them, with names of active recording clients.
+pub fn snapshot() -> (Snapshot, Vec<String>) {
     let mut devices = Vec::new();
-    let mut ids = Vec::new();
     let mut mico = None;
     for id in device_ids() {
         let Some(uid) = uid(id) else { continue };
@@ -292,13 +299,16 @@ pub fn snapshot() -> (Snapshot, Vec<(String, AudioObjectID)>) {
             output_streams: stream_channels(id, kAudioObjectPropertyScopeOutput),
             uid: uid.clone(),
         });
-        ids.push((uid, id));
     }
     let default = |sel| get::<AudioObjectID>(SYSTEM, sel, GLOBAL).ok().and_then(uid);
     // unreadable: assume someone records, so the mic is not held shut
-    let consumers = mico.map_or(0, |id| {
-        recording_processes(id)
-            .unwrap_or_else(|| get_number(id, CONSUMERS_PROPERTY).unwrap_or(1).max(0) as u32)
+    let (consumers, listeners) = mico.map_or_else(Default::default, |id| {
+        recording_processes(id).unwrap_or_else(|| {
+            (
+                get_number(id, CONSUMERS_PROPERTY).unwrap_or(1).max(0) as u32,
+                Vec::new(),
+            )
+        })
     });
     let snap = Snapshot {
         devices,
@@ -306,7 +316,7 @@ pub fn snapshot() -> (Snapshot, Vec<(String, AudioObjectID)>) {
         default_output: default(kAudioHardwarePropertyDefaultOutputDevice),
         consumers,
     };
-    (snap, ids)
+    (snap, listeners)
 }
 
 /// Reads a custom property holding a CFNumber.

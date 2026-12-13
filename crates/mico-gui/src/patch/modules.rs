@@ -804,6 +804,7 @@ impl MicoApp {
                 meter(ui, m.peak, m.rms, "Mico Mic output", 6.0);
                 let limiting = self.meters.limiter_gr_db < -0.5;
                 let apps = self.consumers();
+                let popup_id = ui.scope_id().with(("mic-listeners", &node.id));
                 ui.horizontal(|ui| {
                     let (dot, text) = match apps {
                         _ if self.virtual_mic_unavailable() => {
@@ -816,18 +817,61 @@ impl MicoApp {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
                     ui.painter().circle_filled(r.center(), 3.5, dot);
                     ui.label(RichText::new(text).size(11.0).color(theme::DIM));
-                });
-                if apps > 0
-                    && graph.nodes.iter().any(|source| {
-                        matches!(source.kind, NodeKind::Application { .. })
-                            && graph.audible(&Endpoint::new(&source.id, "out"), &node.id)
-                    })
-                {
-                    ui.label(
-                        RichText::new("A browser or call app may filter its own playback as echo. Try another browser or disable echo cancellation while using headphones.")
-                            .size(10.0)
-                            .color(theme::DIM),
+                    let (rect, info) = ui.allocate_exact_size(Vec2::splat(19.0), Sense::click());
+                    info.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, "Listening apps")
+                    });
+                    let tint = if info.hovered() || info.has_focus() {
+                        theme::ACCENT
+                    } else {
+                        theme::TEXT
+                    };
+                    ui.painter()
+                        .circle_stroke(rect.center(), 7.0, Stroke::new(1.2, tint));
+                    ui.painter().text(
+                        rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        "i",
+                        egui::FontId::monospace(12.0),
+                        tint,
                     );
+                    if info
+                        .on_hover_text("Show apps listening to this Mico Mic")
+                        .clicked()
+                    {
+                        ui.ctx().data_mut(|data| data.insert_temp(popup_id, true));
+                    }
+                });
+                let mut open = ui
+                    .ctx()
+                    .data(|data| data.get_temp::<bool>(popup_id))
+                    .unwrap_or(false);
+                if open {
+                    let status = self.status.as_ref();
+                    let instance = status.map_or("Mico Mic", |s| &s.virtual_mic);
+                    let names = status.map_or(&[][..], |s| s.mic_listeners.as_slice());
+                    egui::Window::new(format!("Listening apps · {instance}"))
+                        .id(popup_id)
+                        .open(&mut open)
+                        .default_width(300.0)
+                        .vscroll(true)
+                        .show(ui.ctx(), |ui| {
+                            if apps == 0 {
+                                ui.label("No apps are listening right now.");
+                            } else if names.is_empty() {
+                                ui.label("The system hasn’t provided app names.");
+                            } else {
+                                for name in names { ui.label(name); }
+                            }
+                            if apps > 0 && graph.nodes.iter().any(|source| {
+                                matches!(source.kind, NodeKind::Application { .. })
+                                    && graph.audible(&Endpoint::new(&source.id, "out"), &node.id)
+                            }) {
+                                ui.separator();
+                                ui.label("Missing app audio? A browser or call app can filter out its own playback as echo. Try playing the source in a different browser or disabling echo cancellation while using headphones.");
+                            }
+                        });
+                    ui.ctx().data_mut(|data| data.insert_temp(popup_id, open));
                 }
                 if limiting {
                     ui.label(
