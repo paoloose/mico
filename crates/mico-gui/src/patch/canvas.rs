@@ -415,6 +415,7 @@ impl MicoApp {
     ) {
         let ports = self.cables_and_ports_layout(graph, positions);
         self.draw_links(ui, graph, &ports, progress);
+        self.paint_mod_links(ui, graph);
         for node in &graph.nodes {
             if let Some(at) = positions.get(&node.id) {
                 self.module(ui, graph, node, *at);

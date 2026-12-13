@@ -101,6 +101,11 @@ impl MicoApp {
         let (area, _) = ui.allocate_exact_size(vec2(width, 54.0), Sense::hover());
         let white_w = area.width() / 14.0;
         let held = self.patch.keys[&node.id].held.clone();
+        #[cfg(feature = "showcase")]
+        let held = self
+            .showcase_note
+            .map(|pitch| BTreeSet::from([pitch]))
+            .unwrap_or(held);
         let mut taps = Vec::new();
         let mut key_widget = |ui: &mut Ui, rect: Rect, pitch: u8, black: bool| {
             let r = ui.interact(

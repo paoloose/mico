@@ -570,3 +570,31 @@ impl MicoApp {
         }
     }
 }
+
+#[cfg(feature = "showcase")]
+impl MicoApp {
+    /// A close-up of the real catalog rows, without network or installation actions.
+    pub fn showcase_library(&mut self, ui: &mut Ui, plugins: &[PluginPick]) {
+        let ctx = ui.ctx().clone();
+        for id in ["rnnoise-lv2", "mico-compressor", "vital"] {
+            let pick = plugins.iter().find(|p| p.id == id).unwrap().clone();
+            let state = if pick.bundled {
+                "bundled"
+            } else if id == "rnnoise-lv2" {
+                "available"
+            } else {
+                "external"
+            };
+            self.library_row(
+                ui,
+                &Entry {
+                    pick,
+                    state: state.into(),
+                    installed_version: None,
+                },
+                &ctx,
+            );
+            ui.add_space(6.);
+        }
+    }
+}

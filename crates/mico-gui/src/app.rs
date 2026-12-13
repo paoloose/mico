@@ -67,6 +67,8 @@ pub(crate) fn mico_cli() -> PathBuf {
 
 /// Everything the window shows; public so tests can inspect it.
 pub struct MicoApp {
+    #[cfg(feature = "showcase")]
+    pub(crate) showcase_note: Option<u8>,
     pub(crate) recorder: crate::recording::Recorder,
     software_rendering: bool,
     pub show_guide: bool,
@@ -241,6 +243,8 @@ impl MicoApp {
             settings: None,
             settings_asked: false,
             meter_history: HashMap::new(),
+            #[cfg(feature = "showcase")]
+            showcase_note: None,
             spectrograms: HashMap::new(),
             spectrum_peaks: HashMap::new(),
             players: Default::default(),
@@ -1006,5 +1010,36 @@ impl MicoApp {
 impl eframe::App for MicoApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.draw(ui);
+    }
+}
+
+#[cfg(feature = "showcase")]
+impl MicoApp {
+    /// Feed the same histories used by the live meters without polling a daemon.
+    pub fn showcase_reset(&mut self) {
+        self.spectrograms.clear();
+        self.meter_history.clear();
+    }
+
+    pub fn showcase_meters(&mut self, graph: &mico_graph::Graph, note: Option<u8>) {
+        self.patch.graph = Some(graph.clone());
+        self.showcase_note = note;
+        self.record_meters();
+    }
+
+    pub fn showcase_starters(&mut self) {
+        for (i, (name, samples)) in [2, 0, 1].into_iter().zip(crate::welcome::starter_samples()) {
+            let clip = &mut self.clips[i];
+            clip.name = name.to_lowercase();
+            clip.duration_secs = samples.len() as f64 / 24000.;
+            let peak = samples.iter().copied().map(f32::abs).fold(0., f32::max);
+            let peaks = samples
+                .chunks(samples.len().div_ceil(256))
+                .map(|chunk| {
+                    (chunk.iter().copied().map(f32::abs).fold(0., f32::max) * 255. / peak) as u8
+                })
+                .collect();
+            self.now_playing.waveform(clip.id.clone(), peaks);
+        }
     }
 }

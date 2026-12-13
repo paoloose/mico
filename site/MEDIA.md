@@ -29,7 +29,8 @@ cargo xtask showcase --scene board
 
 Previews and zero-based frame captures go to `target/showcase/`. The last
 command updates both production sizes for one scene. The website uses hero,
-voice, board, apps and creative. Use meter for a standalone scope, window for
+voice, board, apps, creative, drop and lfo. The library scene exports one
+transparent WebP of the bundled catalog using the desktop library rows. Use meter for a standalone scope, window for
 the full preview or record for the unreleased review player. These three
 development scenes always write to the preview directory.
 
@@ -41,8 +42,28 @@ controls the field of view. Set positions for both aspect ratios.
 The renderer accepts --transparent for raw premultiplied RGBA output
 (bottom row first). The published films use an opaque canvas.
 
-The preview daemon supplies synthetic data. Plugin controls, waveforms and
-call settings are illustrative. Never use these meters as measured results.
+The call picker and plugin controls are staged. The voice film uses measured
+speech, the soundboard uses the desktop starter sounds, and the keyboard drives
+a synthesized carrier for the spectrum. This is an illustration of routing,
+not a recording of Vital or a live call.
+
+## Refresh the audio measurements
+
+Run `python3 scripts/showcase-audio.py` from the root on x86-64 Linux with
+NumPy and FFmpeg installed. Then run `cargo xtask showcase`. Ordinary renders
+read the versioned `meters.bin` directly and need no external plugin binaries.
+
+The refresh command uses the checksummed public-domain US House recording
+from Wikimedia Commons and plugin builds in `scripts/fetch-test-plugins.sh`.
+It decodes a ten-second excerpt at 48 kHz, inserts pauses and seeded background
+noise, and runs RNNoise (LADSPA) and LSP Compressor Mono (CLAP) in the offline
+host. Cross-correlation aligns the signals for the comparison. The generator
+checks noise reduction and crest factor before writing 30 Hz measurements.
+The input recording and plugin binaries stay under `target/test-plugins/`.
+
+Run `cargo test -p mico-showcase --features render` to check the measured
+levels, patch topology and loop framing.
+
 Review the opening, connections, poster and loop in both layouts. The frame
 numbers in scripts/showcase.py select the posters. When adding a published
 scene, include it in site/check-films.mjs and the homepage.
@@ -53,5 +74,5 @@ After the production build, run `npm --prefix site run preview`. With the browse
 test dependencies installed (`npm --prefix e2e/browser ci`), run
 `MICO_BROWSER_PATH=/usr/bin/brave-browser node e2e/browser/showcase.mjs`.
 Pass the preview URL as the first argument when it uses a different port.
-This checks reduced motion, video playback, offscreen suspension, responsive
-sources and page widths. Desktop and phone screenshots go in `target/showcase/`.
+This checks reduced motion, automatic chapters, keyboard selection, playback,
+offscreen suspension, responsive sources and page widths in both themes. Desktop and phone screenshots go in `target/showcase/`.

@@ -78,6 +78,20 @@ fn starters(dir: &Path) -> Result<Vec<PathBuf>, hound::Error> {
         sample_format: hound::SampleFormat::Int,
     };
     let mut paths = Vec::new();
+    for (name, samples) in starter_samples() {
+        let path = dir.join(format!("{name}.wav"));
+        let peak = samples.iter().map(|x| x.abs()).fold(0.0_f32, f32::max);
+        let mut writer = hound::WavWriter::create(&path, spec)?;
+        for x in samples {
+            writer.write_sample((x * 15000.0 / peak) as i16)?;
+        }
+        writer.finalize()?;
+        paths.push(path);
+    }
+    Ok(paths)
+}
+
+pub(crate) fn starter_samples() -> [(&'static str, Vec<f32>); 3] {
     let mut seed = 7105_u32;
     let mut random = || {
         seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
@@ -110,17 +124,7 @@ fn starters(dir: &Path) -> Result<Vec<PathBuf>, hound::Error> {
             (TAU * (170.0 * t + 2100.0 * t * t)).sin() * (-32.0 * t).exp()
         })
         .collect();
-    for (name, samples) in [("Applause", applause), ("Chime", chime), ("Pop", pop)] {
-        let path = dir.join(format!("{name}.wav"));
-        let peak = samples.iter().map(|x| x.abs()).fold(0.0_f32, f32::max);
-        let mut writer = hound::WavWriter::create(&path, spec)?;
-        for x in samples {
-            writer.write_sample((x * 15000.0 / peak) as i16)?;
-        }
-        writer.finalize()?;
-        paths.push(path);
-    }
-    Ok(paths)
+    [("Applause", applause), ("Chime", chime), ("Pop", pop)]
 }
 
 #[test]

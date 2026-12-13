@@ -52,10 +52,7 @@ pub(crate) fn open_external(target: &str) -> std::io::Result<()> {
 
 #[cfg(feature = "showcase")]
 impl MicoApp {
-    pub fn showcase_playbacks(&mut self, playing: Vec<mico_ipc::PlaybackInfo>, peaks: &[u8]) {
+    pub fn showcase_playbacks(&mut self, playing: Vec<mico_ipc::PlaybackInfo>) {
         self.now_playing.frame(playing);
-        for clip in &self.clips {
-            self.now_playing.waveform(clip.id.clone(), peaks.to_vec());
-        }
     }
 }

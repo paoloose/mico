@@ -2616,6 +2616,7 @@ dependencies = [
  "mico-graph",
  "mico-gui",
  "mico-ipc",
+ "mico-registry",
  "serde_json",
 ]
 

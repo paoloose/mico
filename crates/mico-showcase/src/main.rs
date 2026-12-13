@@ -1,5 +1,7 @@
 //! Headless Linux film renderer. The shipped application needs no EGL context here.
 #[cfg(target_os = "linux")]
+mod audio;
+#[cfg(target_os = "linux")]
 mod film;
 #[cfg(target_os = "linux")]
 mod render;

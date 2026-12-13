@@ -8,7 +8,8 @@ import subprocess as sp
 import tempfile
 
 # Poster frames are chosen after the patch settles.
-SCENES = dict(hero=400, voice=251, board=200, apps=220, creative=238)
+SCENES = dict(hero=254, voice=176, board=155, apps=220, creative=238, drop=61, lfo=103, library=2)
+DURATIONS = dict(hero=8, drop=4, lfo=4)
 EXTRAS = dict(record=170, meter=120, window=120)
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", "target"))
 BIN = TARGET / "debug/mico-showcase"
@@ -31,14 +32,19 @@ def build(scene, size, dest, args):
     factor = 1 if args.preview else 1.25
     x, y = int(w * factor), int(h * factor)
     cmd = [BIN, scene, str(x), str(y)]
-    if args.frame is not None:
+    still = scene == "library"
+    if still:
+        cmd += ["--transparent", "--frame", str(SCENES[scene] if args.frame is None else args.frame)]
+    elif args.frame is not None:
         cmd += ["--frame", str(args.frame)]
     filters = f"vflip,scale={w}:{h}:flags=lanczos"
     encoder = ["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-s", f"{x}x{y}",
                "-pix_fmt", "rgba", "-framerate", "60", "-i", "-", "-vf", filters]
-    if args.frame is None:
+    if args.frame is None and not still:
         encoder += ["-an", "-c:v", "libx264", "-threads", "6", "-preset", "veryfast",
                     "-crf", "16", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
+    if still and dest.suffix == ".webp":
+        encoder += ["-lossless", "1"]
     with tempfile.TemporaryDirectory(dir=dest.parent) as folder:
         tmp = Path(folder) / dest.name
         with sp.Popen(cmd, stdout=sp.PIPE) as render:
@@ -48,8 +54,8 @@ def build(scene, size, dest, args):
                 render.stdout.close()
             if render.wait():
                 raise RuntimeError(f"Render failed for {scene}")
-        if args.frame is None:
-            inspect(tmp, size, 12 if scene == "hero" else 7)
+        if args.frame is None and not still:
+            inspect(tmp, size, DURATIONS.get(scene, 7))
             frame = (SCENES | EXTRAS)[scene]
             poster = tmp.with_suffix(".webp")
             sp.run(["ffmpeg", "-loglevel", "error", "-ss", str(frame/60), "-i", tmp,
@@ -76,11 +82,16 @@ def main():
     for scene in [args.scene] if args.scene else SCENES:
         for suffix, size in ([("", (960, 540))] if sample else
                              [("", (1920, 1080)), ("-mobile", (864, 1080))]):
+            if scene == "library" and suffix:
+                continue
             key = scene + suffix
             dest = root / (key + (".mp4" if args.frame is None else f"-{args.frame}.png"))
+            if scene == "library" and args.frame is None:
+                dest = dest.with_suffix(".webp")
             print(dest, flush=True)
             if not sample and entries.get(key) == digest.hexdigest() and dest.exists() and dest.with_suffix(".webp").exists():
-                inspect(dest, size, 12 if scene == "hero" else 7)
+                if scene != "library":
+                    inspect(dest, size, DURATIONS.get(scene, 7))
                 continue
             build(scene, size, dest, args)
             if not sample:
