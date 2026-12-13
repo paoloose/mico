@@ -77,6 +77,7 @@ pub enum Retrigger {
 
 /// Control → real-time messages. Payloads are moved, never dropped, on the real-time side.
 pub enum Command {
+    Recorder(Option<Box<super::recorder::Recorder>>),
     Play {
         key: VoiceKey,
         /// The instance this starts (reported in events and playheads).
@@ -122,6 +123,7 @@ pub enum Command {
 impl std::fmt::Debug for Command {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Command::Recorder(_) => f.write_str("Recorder"),
             Command::Play {
                 key,
                 playback,
@@ -194,6 +196,7 @@ pub enum Event {
 
 /// Values the real-time thread hands back so the control thread can free them.
 pub enum Garbage {
+    Recorder(Box<super::recorder::Recorder>),
     Clip(Arc<ClipData>),
     Stream(Box<StreamSource>),
     Processor(Box<dyn Processor>),
@@ -212,6 +215,7 @@ impl From<Source> for Garbage {
 impl std::fmt::Debug for Garbage {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Garbage::Recorder(_) => f.write_str("Recorder"),
             Garbage::Clip(c) => f.debug_tuple("Clip").field(&c.id).finish(),
             Garbage::Stream(s) => f.debug_tuple("Stream").field(&s.id).finish(),
             Garbage::Processor(p) => f

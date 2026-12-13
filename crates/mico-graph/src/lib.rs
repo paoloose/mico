@@ -626,6 +626,12 @@ impl NodeKind {
         self.inputs().iter().any(|p| p.channels > 0)
     }
 
+    /// Audio outputs, including the two final, limited device buses.
+    pub fn recordable(&self) -> bool {
+        matches!(self, Self::MicoMic { .. } | Self::Output { .. })
+            || self.outputs().iter().any(|p| p.channels > 0)
+    }
+
     /// Output ports. Every output feeds any number of cables.
     pub fn outputs(&self) -> &'static [PortSpec] {
         const OUT: PortSpec = PortSpec {

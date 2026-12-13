@@ -51,6 +51,11 @@ pub struct LanePlan {
 /// plugin into the next while the cable between them is the only one leaving the first and
 /// carries no gain or bound level.
 pub fn lanes(g: &Graph) -> Vec<Vec<String>> {
+    lanes_with_tap(g, None)
+}
+
+/// End a lane at the selected plugin so its intermediate output is accessible.
+pub fn lanes_with_tap(g: &Graph, tap: Option<&str>) -> Vec<Vec<String>> {
     let g = &*mico_graph::summed(g);
     let Ok(order) = g.order() else {
         return Vec::new();
@@ -61,6 +66,9 @@ pub fn lanes(g: &Graph) -> Vec<Vec<String>> {
     };
     // the plugin that continues the run of `id`, if any
     let next_in_run = |id: &str| -> Option<String> {
+        if Some(id) == tap {
+            return None;
+        }
         let out: Vec<&Link> = g.links_from(id).collect();
         match out.as_slice() {
             [l] if l.to.port == "in"
@@ -364,6 +372,7 @@ pub struct CompiledGraph {
     vocoders: Vec<Vocoder>,
     call_buf: Option<usize>,
     headphones_buf: Option<usize>,
+    outputs: BTreeMap<String, usize>,
     bufs: Vec<[Vec<f32>; 2]>,
     /// Latency of each buffer this block (frames).
     lat: Vec<u32>,
@@ -403,6 +412,16 @@ fn gain_of(l: &Link) -> f32 {
 /// entry of [`lanes`]; a lane without a plan is a wire) and `slots` for its levels and
 /// boards.
 pub fn compile(g: &Graph, plans: &[LanePlan], slots: &Slots) -> Result<CompiledGraph, String> {
+    compile_with_tap(g, plans, slots, None)
+}
+
+/// Compile against the same lane boundaries as [`lanes_with_tap`].
+pub fn compile_with_tap(
+    g: &Graph,
+    plans: &[LanePlan],
+    slots: &Slots,
+    tap: Option<&str>,
+) -> Result<CompiledGraph, String> {
     if let Some(p) = mico_graph::validate(g)
         .into_iter()
         .find(|p| p.severity == mico_graph::Severity::Error)
@@ -412,7 +431,7 @@ pub fn compile(g: &Graph, plans: &[LanePlan], slots: &Slots) -> Result<CompiledG
     // inputs with several cables that do not sum by themselves get a Mixer in front
     let g = &*mico_graph::summed(g);
     let order = g.order().map_err(|p| p.to_string())?;
-    let runs = lanes(g);
+    let runs = lanes_with_tap(g, tap);
 
     // the buffer each node's output lands in
     let mut out_buf: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
@@ -692,6 +711,10 @@ pub fn compile(g: &Graph, plans: &[LanePlan], slots: &Slots) -> Result<CompiledG
     }
     let buf = || [vec![0.0f32; MAX_BLOCK], vec![0.0f32; MAX_BLOCK]];
     Ok(CompiledGraph {
+        outputs: out_buf
+            .into_iter()
+            .map(|(id, b)| (id.to_owned(), b))
+            .collect(),
         revision: g.revision,
         steps,
         applications,
@@ -751,6 +774,9 @@ fn apply_gain(gains: &[[SmoothedGain; 2]], gain: Option<usize>, buf: &mut [Vec<f
 }
 
 impl CompiledGraph {
+    pub(super) fn output(&self, node: &str) -> Option<&[Vec<f32>; 2]> {
+        self.outputs.get(node).map(|&b| &self.bufs[b])
+    }
     /// Revision of the graph this was compiled from.
     pub fn revision(&self) -> u64 {
         self.revision

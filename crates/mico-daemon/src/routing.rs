@@ -58,6 +58,7 @@ pub struct Routing {
     /// The engine has its lane processors.
     lanes_installed: bool,
     sync_pending: bool,
+    tap: Option<String>,
     /// Gain and board slots of the nodes.
     node_slots: Slots,
     /// The gains the engine was last given, per gain slot.
@@ -257,6 +258,7 @@ impl Routing {
             running: 0,
             lanes_installed: false,
             sync_pending: false,
+            tap: None,
             node_slots: Slots::default(),
             sent: HashMap::new(),
             mod_phase: HashMap::new(),
@@ -428,10 +430,35 @@ impl Routing {
         true
     }
 
+    /// A tap inside a serial chain requires a temporary lane boundary. Validate
+    /// the extra latency budget before changing the running effects host.
+    pub fn set_tap(
+        &mut self,
+        tap: Option<String>,
+        engine: &mut EngineController,
+        fx: Option<&mut Fx>,
+    ) -> Result<(), String> {
+        if tap == self.tap {
+            return Ok(());
+        }
+        let old = std::mem::replace(&mut self.tap, tap);
+        let slots = self.slots.clone();
+        let plans = self.plan(fx.as_deref());
+        self.slots = slots;
+        if let Err(e) =
+            graph::compile_with_tap(&self.graph, &plans, &self.node_slots, self.tap.as_deref())
+        {
+            self.tap = old;
+            return Err(e);
+        }
+        self.sync(engine, fx);
+        Ok(())
+    }
+
     /// Lane plans for the active graph: slots kept per run, new runs on free slots (avoiding
     /// the ones the engine is still playing).
     fn plan(&mut self, fx: Option<&Fx>) -> Vec<LanePlan> {
-        let runs = graph::lanes(&self.graph);
+        let runs = graph::lanes_with_tap(&self.graph, self.tap.as_deref());
         let mut slots: Vec<(Vec<String>, u8)> = Vec::new();
         let mut fresh = Vec::new();
         for run in &runs {
@@ -505,7 +532,7 @@ impl Routing {
         {
             return;
         }
-        match graph::compile(&self.graph, &plans, &self.node_slots) {
+        match graph::compile_with_tap(&self.graph, &plans, &self.node_slots, self.tap.as_deref()) {
             Ok(c) => {
                 let mask = c.lane_mask();
                 match engine.set_graph(c) {
@@ -679,7 +706,12 @@ impl Routing {
         let probe = self.slots.clone();
         let old = std::mem::replace(&mut self.graph, g);
         let plans = self.plan(fx.as_deref());
-        if let Err(e) = graph::compile(&self.graph, &plans, &Slots::for_graph(&self.graph)) {
+        if let Err(e) = graph::compile_with_tap(
+            &self.graph,
+            &plans,
+            &Slots::for_graph(&self.graph),
+            self.tap.as_deref(),
+        ) {
             self.graph = old;
             self.slots = probe;
             return Err(refuse(ErrorCode::InvalidGraph, e));

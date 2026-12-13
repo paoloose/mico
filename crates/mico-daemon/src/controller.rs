@@ -4,6 +4,8 @@
 mod playback;
 #[path = "player.rs"]
 mod player;
+#[path = "recording.rs"]
+mod recording;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -108,6 +110,7 @@ pub struct Controller {
     /// Playback instances (Now Playing).
     playbacks: playback::Playbacks,
     players: player::Players,
+    take: Option<recording::Take>,
 }
 
 /// Exposes Cargo's development libraries as CLAP bundles for the scanner.
@@ -341,6 +344,7 @@ impl Controller {
             mic_holders: HashSet::new(),
             playbacks: playback::Playbacks::default(),
             players: player::Players::default(),
+            take: None,
         };
         c.start_scan();
         c.routing.engine_started(&mut c.engine, c.fx.as_mut());
@@ -429,6 +433,7 @@ impl Controller {
             }
             Msg::Disconnected(client) => {
                 self.clients.remove(&client);
+                self.recording_tick();
                 if self.gui_clients.remove(&client) && self.gui_clients.is_empty() {
                     self.gui_deadline = Some(Instant::now() + Duration::from_secs(2));
                 }
@@ -483,6 +488,7 @@ impl Controller {
         for e in events {
             self.engine_event(e);
         }
+        self.recording_tick();
         self.playback_tick();
         self.player_tick();
         if self
@@ -679,6 +685,7 @@ impl Controller {
     fn request(&mut self, client: ClientId, rid: u64, req: Request) -> Option<ServerEnvelope> {
         let ok = |r| Some(ServerEnvelope::ok(rid, r));
         match req {
+            Request::Record { action } => Some(self.record_request(client, rid, action)),
             Request::Hello {
                 proto,
                 client: name,
@@ -1170,7 +1177,7 @@ impl Controller {
                 .routing
                 .graph()
                 .audible(&Endpoint::new(MIC, "out"), HEADPHONES);
-        if !self.mic_holders.is_empty() || monitor_needs_mic {
+        if !self.mic_holders.is_empty() || monitor_needs_mic || self.recording_needs_mic() {
             MicOpen::Always
         } else {
             mic_open(&self.config.audio.mic_open)

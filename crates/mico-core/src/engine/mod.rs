@@ -14,6 +14,7 @@
 
 mod command;
 pub mod graph;
+pub mod recorder;
 mod voice;
 
 use std::sync::Arc;
@@ -127,6 +128,7 @@ pub fn new_engine(cfg: EngineConfig) -> (EngineController, EngineRt) {
         .expect("the initial patch compiles");
     let graph_meters = default.meters.clone();
     let rt = EngineRt {
+        recorder: None,
         cmd_rx,
         ev_tx,
         garbage_tx,
@@ -321,6 +323,7 @@ impl EngineController {
 
 /// Real-time half of the engine. Owned by the audio callback.
 pub struct EngineRt {
+    recorder: Option<Box<recorder::Recorder>>,
     cmd_rx: rtrb::Consumer<Command>,
     ev_tx: rtrb::Producer<Event>,
     garbage_tx: rtrb::Producer<Garbage>,
@@ -498,6 +501,11 @@ impl EngineRt {
         for _ in 0..MAX_COMMANDS_PER_BLOCK {
             let Ok(cmd) = self.cmd_rx.pop() else { break };
             match cmd {
+                Command::Recorder(next) => {
+                    if let Some(old) = std::mem::replace(&mut self.recorder, next) {
+                        self.garbage(Garbage::Recorder(old));
+                    }
+                }
                 Command::Play {
                     key,
                     playback,
@@ -798,6 +806,10 @@ impl EngineRt {
         oml.copy_from_slice(&self.bus[0][..n]);
         omr.copy_from_slice(&self.bus[1][..n]);
 
+        // Local preview enters only the monitor limiter, never the patch or call bus.
+        if let Some(recorder) = &self.recorder {
+            recorder.preview(&mut self.mon, n);
+        }
         // 5. headphones: limiter
         {
             let [l, r] = &mut self.mon;
@@ -810,6 +822,9 @@ impl EngineRt {
             &self.mon[0][..n],
             &self.mon[1][..n],
         );
+        if let Some(recorder) = &mut self.recorder {
+            recorder.record(&self.graph, &self.bus, &self.mon, n);
+        }
         let [onl, onr] = out_mon;
         onl.copy_from_slice(&self.mon[0][..n]);
         onr.copy_from_slice(&self.mon[1][..n]);

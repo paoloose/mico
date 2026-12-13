@@ -18,6 +18,7 @@ rt-check = ["mico-core/rt-check", "mico-backend-pipewire?/rt-check", "mico-backe
 
 [dependencies]
 mico-core.workspace = true
+hound.workspace = true
 mico-clip.workspace = true
 mico-config.workspace = true
 mico-ipc.workspace = true

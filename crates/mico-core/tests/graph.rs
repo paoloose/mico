@@ -176,6 +176,10 @@ fn lanes_are_maximal_serial_runs() {
     mico_graph::chain_insert(&mut g, 1, plugin("b")).unwrap();
     assert_eq!(lanes(&g), vec![vec!["a".to_string(), "b".to_string()]]);
 
+    assert_eq!(
+        mico_core::engine::graph::lanes_with_tap(&g, Some("a")),
+        vec![vec!["a".to_owned()], vec!["b".to_owned()]]
+    );
     // a split after `a` ends its run; a cable with a gain does too
     g.links.push(Link::new("x", ("a", "out"), (CALL, "in")));
     mico_graph::insert_on_link(&mut g, "x", plugin("c")).unwrap();

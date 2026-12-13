@@ -48,7 +48,7 @@ pub use settings::{Settings, SettingsPatch};
 /// Envelope version (`"v"`).
 pub const ENVELOPE_VERSION: u32 = 1;
 /// Protocol version spoken by this crate.
-pub const PROTO: Proto = Proto { major: 2, minor: 3 };
+pub const PROTO: Proto = Proto { major: 2, minor: 4 };
 /// Longest line the daemon accepts from a client (a request).
 pub const MAX_LINE: usize = 1 << 20;
 /// Longest line a client accepts from the daemon. Replies can be large: one effect from a
@@ -219,10 +219,39 @@ mod double_option {
     }
 }
 
+/// One private take per daemon. Only its originating connection can control it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum RecordAction {
+    Start { node: String },
+    Stop,
+    Play,
+    Pause,
+    Seek { seconds: f64 },
+    Save { name: String },
+    Discard,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Recording {
+    pub node: String,
+    pub recording: bool,
+    pub duration: f64,
+    pub playing: bool,
+    pub position: f64,
+    pub peaks: Vec<u8>,
+    pub notice: Option<String>,
+    pub saving: bool,
+    pub saved: Option<String>,
+}
+
 /// Client → daemon.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Request {
+    Record {
+        action: RecordAction,
+    },
     Hello {
         proto: Proto,
         client: String,
@@ -711,6 +740,10 @@ pub struct PluginProblem {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Event {
+    /// Private progress and review state, only sent to the recording client.
+    Recording {
+        take: Option<Recording>,
+    },
     /// Explicit shutdown. Windows must not immediately restart the service.
     TurningOff,
     Banks {

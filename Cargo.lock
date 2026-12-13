@@ -2445,6 +2445,7 @@ name = "mico-daemon"
 version = "0.3.1"
 dependencies = [
  "assert_no_alloc",
+ "hound",
  "libc",
  "mico-backend",
  "mico-backend-coreaudio",

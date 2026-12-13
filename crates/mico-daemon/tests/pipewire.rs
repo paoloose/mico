@@ -2180,3 +2180,61 @@ fn managed_mic_follows_the_last_window_even_after_an_abrupt_disconnect() {
     assert_eq!(d.wait_exit(Duration::from_secs(6)), Some(0));
     assert!(stack.wait_no_node("mico_mic", Duration::from_secs(3)));
 }
+
+#[test]
+fn recording_call_opens_on_demand_and_saves_stereo() {
+    use mico_ipc::{Event, RecordAction as A};
+    let Some(stack) = stack() else { return };
+    let _mic = stack.fake_mic("test_mic", &mic_signal()).unwrap();
+    let d = stack.spawn_micod(&micod_bin(), &config("")).unwrap();
+    assert!(stack.wait_node("mico_mic", Duration::from_secs(10)));
+    let mut c = connect(&d.socket);
+    let req = |action| Request::Record { action };
+    c.request(req(A::Start {
+        node: mico_graph::CALL.into(),
+    }))
+    .unwrap();
+    assert!(stack.wait_node("mico_capture", Duration::from_secs(5)));
+    let mut other = connect(&d.socket);
+    assert!(other.request(req(A::Stop)).is_err());
+    std::thread::sleep(Duration::from_millis(1500));
+    c.request(req(A::Stop)).unwrap();
+    assert!(stack.wait_no_node("mico_capture", Duration::from_secs(5)));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("take.wav");
+    c.request(req(A::Save {
+        name: path.to_string_lossy().into_owned(),
+    }))
+    .unwrap();
+    loop {
+        let event = c
+            .next_event(Some(Duration::from_secs(5)))
+            .unwrap()
+            .expect("save result");
+        if let Event::Recording { take: Some(t) } = event {
+            assert!(t.notice.is_none(), "{:?}", t.notice);
+            if t.saved.is_some() {
+                assert!(!t.peaks.is_empty());
+                break;
+            }
+        }
+    }
+    let mut wav = hound::WavReader::open(path).unwrap();
+    assert_eq!(wav.spec().channels, 2);
+    assert_eq!(wav.spec().sample_rate, 48000);
+    let l: Vec<_> = wav
+        .samples::<f32>()
+        .step_by(2)
+        .map(Result::unwrap)
+        .collect();
+    assert!(l.len() > 48000);
+    assert!(tone_db(&l[l.len() - 24000..], MIC_HZ) > -20.0);
+    c.request(req(A::Discard)).unwrap();
+    c.request(req(A::Start {
+        node: mico_graph::MIC.into(),
+    }))
+    .unwrap();
+    assert!(stack.wait_node("mico_capture", Duration::from_secs(5)));
+    drop(c);
+    assert!(stack.wait_no_node("mico_capture", Duration::from_secs(5)));
+}
