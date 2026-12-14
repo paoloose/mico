@@ -806,6 +806,8 @@ pub struct PortSpec {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Node {
+    #[serde(default, with = "db_or_null", skip_serializing_if = "unity")]
+    pub source_gain_db: f32,
     /// Stable id: letters, digits, `-` and `_`. Plugin nodes use the effect's id.
     pub id: String,
     #[serde(flatten)]
@@ -819,11 +821,33 @@ pub struct Node {
     pub enabled: bool,
 }
 
+fn unity(db: &f32) -> bool {
+    *db == 0.
+}
 impl Node {
+    fn has_source_trim(&self) -> bool {
+        self.kind.is_plugin_source() || matches!(self.kind, NodeKind::Application { .. })
+    }
+    pub fn gain_db(&self) -> Option<f32> {
+        if self.has_source_trim() {
+            Some(self.source_gain_db)
+        } else {
+            self.kind.gain_db()
+        }
+    }
+    pub fn set_gain_db(&mut self, db: f32) -> bool {
+        if self.has_source_trim() {
+            self.source_gain_db = db;
+            true
+        } else {
+            self.kind.set_gain_db(db)
+        }
+    }
     pub fn new(id: impl Into<String>, kind: NodeKind) -> Self {
         Self {
             id: id.into(),
             kind,
+            source_gain_db: 0.,
             label: None,
             enabled: true,
         }
@@ -1127,7 +1151,7 @@ impl Graph {
         for n in &mut s.nodes {
             n.enabled = true;
             n.label = None;
-            n.kind.set_gain_db(0.0);
+            n.set_gain_db(0.0);
             match &mut n.kind {
                 NodeKind::Plugin { params, .. } => params.clear(),
                 NodeKind::Pan { pan } => *pan = 0.0,
@@ -1247,7 +1271,7 @@ impl Graph {
         let open = |id: &str, port: &str| {
             self.node(id).is_some_and(|n| {
                 if n.enabled {
-                    n.kind.gain_db().is_none_or(f32::is_finite)
+                    n.gain_db().is_none_or(f32::is_finite)
                 } else {
                     // an off Vocoder passes its voice, not its carrier
                     n.kind.bypasses() && port != "carrier"
@@ -1449,7 +1473,7 @@ pub fn validate(g: &Graph) -> Vec<Problem> {
                 ));
             }
         }
-        if n.kind.gain_db().is_some_and(bad_gain) {
+        if n.gain_db().is_some_and(bad_gain) {
             out.push(err(
                 C::BadGain,
                 Some(&n.id),

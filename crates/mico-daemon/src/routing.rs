@@ -1011,7 +1011,7 @@ impl Routing {
                 db.min(mico_graph::MAX_GAIN_DB)
             };
             let db = if db <= -120.0 { f32::NEG_INFINITY } else { db };
-            if !node.kind.set_gain_db(db) {
+            if !node.set_gain_db(db) {
                 return Err(refuse(
                     ErrorCode::BadRequest,
                     format!("'{}' has no level", node.title()),

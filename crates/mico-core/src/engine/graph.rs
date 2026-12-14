@@ -66,7 +66,7 @@ pub fn lanes_with_tap(g: &Graph, tap: Option<&str>) -> Vec<Vec<String>> {
     };
     // the plugin that continues the run of `id`, if any
     let next_in_run = |id: &str| -> Option<String> {
-        if Some(id) == tap {
+        if Some(id) == tap || g.node(id).is_some_and(|n| n.kind.is_plugin_source()) {
             return None;
         }
         let out: Vec<&Link> = g.links_from(id).collect();
@@ -131,13 +131,14 @@ pub const MAX_GAIN_SLOTS: usize = 128;
 pub fn node_gain(node: &Node) -> Option<[f32; 2]> {
     let lin = |db: f32| if db.is_finite() { db_to_lin(db) } else { 0.0 };
     let g = match node.kind {
+        NodeKind::Plugin { .. } if node.kind.is_plugin_source() => [lin(node.source_gain_db); 2],
         NodeKind::Plugin { .. } | NodeKind::Meter { .. } | NodeKind::Note { .. } => return None,
         NodeKind::Pan { pan } => {
             // balance: the far side keeps unity, the near side fades out
             let p = pan.clamp(-1.0, 1.0);
             [(1.0 - p).min(1.0), (1.0 + p).min(1.0)]
         }
-        ref kind @ (NodeKind::Microphone { .. }
+        NodeKind::Microphone { .. }
         | NodeKind::Soundboard { .. }
         | NodeKind::Player { .. }
         | NodeKind::Application { .. }
@@ -149,7 +150,7 @@ pub fn node_gain(node: &Node) -> Option<[f32; 2]> {
         | NodeKind::Lfo { .. }
         | NodeKind::Follower { .. }
         | NodeKind::MicoMic { .. }
-        | NodeKind::Output { .. }) => [lin(kind.gain_db().unwrap_or(0.0)); 2],
+        | NodeKind::Output { .. } => [lin(node.gain_db().unwrap_or(0.0)); 2],
     };
     Some(match node.kind {
         _ if node.enabled => g,
@@ -279,6 +280,7 @@ struct Input {
 enum Step {
     /// One lane of plugins (`slot` None: a wire).
     Lane {
+        gain: Option<usize>,
         slot: Option<usize>,
         input: Option<Input>,
         sidechain: Option<Input>,
@@ -659,6 +661,7 @@ pub fn compile_with_tap(
                 max_lat.push(maximum + lane_lat);
                 out_buf.insert(run.last().expect("non-empty run"), out);
                 steps.push(Step::Lane {
+                    gain: gain_slot(node),
                     slot,
                     input,
                     sidechain,
@@ -916,6 +919,7 @@ impl CompiledGraph {
                     self.lat[out] = lat;
                 }
                 Step::Lane {
+                    gain,
                     slot,
                     input,
                     sidechain,
@@ -969,6 +973,7 @@ impl CompiledGraph {
                             0
                         }
                     };
+                    apply_gain(src.gains, gain, &mut self.bufs[out], n);
                     self.lat[out] = target + lane_lat;
                 }
                 Step::Vocoder {

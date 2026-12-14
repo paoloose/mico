@@ -443,8 +443,8 @@ fn restore(
         if was.enabled != n.enabled {
             patch.enabled = Some(n.enabled);
         }
-        if was.kind.gain_db() != n.kind.gain_db() {
-            patch.gain_db = n.kind.gain_db();
+        if was.gain_db() != n.gain_db() {
+            patch.gain_db = n.gain_db();
         }
         if let (NodeKind::Pan { pan: a }, NodeKind::Pan { pan: b }) = (&was.kind, &n.kind)
             && a != b
@@ -475,7 +475,7 @@ pub(crate) fn apply_patch(node: &mut Node, patch: &NodePatch) {
         node.enabled = on;
     }
     if let Some(db) = patch.gain_db {
-        node.kind.set_gain_db(db);
+        node.set_gain_db(db);
     }
     if let (NodeKind::Pan { pan }, Some(p)) = (&mut node.kind, patch.pan) {
         *pan = p.clamp(-1.0, 1.0);

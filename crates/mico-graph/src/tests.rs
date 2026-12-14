@@ -547,3 +547,19 @@ fn modulators_target_plugins_and_lose_targets_that_go_away() {
     assert_eq!(LfoShape::Triangle.at(0.5), 1.0);
     assert_eq!(LfoShape::Sine.at(0.0), 0.0);
 }
+
+#[test]
+fn instrument_trim_is_live_and_independent_of_cables() {
+    let mut g = default_graph();
+    let mut n = plugin("keys");
+    if let NodeKind::Plugin { source, .. } = &mut n.kind {
+        *source = Some(true);
+    }
+    assert_eq!(n.gain_db(), Some(0.));
+    g.nodes.push(n);
+    let old = g.clone();
+    assert!(g.node_mut("keys").unwrap().set_gain_db(-9.));
+    assert_eq!(g.node("keys").unwrap().gain_db(), Some(-9.));
+    assert_eq!(g.structure(), old.structure());
+    assert_eq!(g.links, old.links);
+}
