@@ -1,0 +1,18 @@
+schema = 2
+id = "mico-voice"
+name = "Voice Tweaker"
+reference = "clap:site.paoloose.apps.mico.voice"
+publisher = "Mico the Micophone"
+summary = "Shift pitch and formants, tune notes, add a harmony or sing through a synth."
+category = "pitch"
+version = "0.1.0"
+license = "GPL-3.0-or-later"
+homepage = "https://github.com/paoloose/mico-the-micophone/tree/main/plugins/mico-voice"
+tags = ["pitch", "voice", "harmony", "vocoder", "autotune"]
+featured = false
+bundled = true
+
+[source]
+kind = "crate"
+crate = "mico-voice"
+platforms = ["linux-x86_64", "macos", "windows-x86_64", "windows-arm64"]

@@ -30,7 +30,7 @@ done
 first=$(echo "$targets" | cut -d' ' -f1)
 bin=$stage/bin
 mkdir -p "$bin/plugins"
-for f in mico mico-gui micod micod-coreaudio mico-fx-host MicoMic plugins/mico-input-sensitivity.clap plugins/mico-delay.clap plugins/mico-compressor.clap; do
+for f in mico mico-gui micod micod-coreaudio mico-fx-host MicoMic plugins/mico-input-sensitivity.clap plugins/mico-delay.clap plugins/mico-compressor.clap plugins/mico-voice.clap; do
     set --
     for t in $targets; do set -- "$@" "$stage/build-$t/$f"; done
     if [ $# -gt 1 ]; then lipo -create "$@" -output "$bin/$f"; else cp "$1" "$bin/$f"; fi
@@ -46,7 +46,7 @@ app_root=$stage/app-root
 app=$app_root/Applications/Mico.app
 mkdir -p "$app/Contents/MacOS/plugins" "$app/Contents/Resources" "$app/Contents/Frameworks"
 sed "s/@VERSION@/$version/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
-for f in mico mico-gui micod micod-coreaudio mico-fx-host plugins/mico-input-sensitivity.clap plugins/mico-delay.clap plugins/mico-compressor.clap; do
+for f in mico mico-gui micod micod-coreaudio mico-fx-host plugins/mico-input-sensitivity.clap plugins/mico-delay.clap plugins/mico-compressor.clap plugins/mico-voice.clap; do
     cp "$bin/$f" "$app/Contents/MacOS/$f"
 done
 iconset=$stage/mico.iconset
@@ -155,7 +155,7 @@ macos=$stage/expanded/app.pkg/Payload/Applications/Mico.app/Contents/MacOS
 "$macos/mico" --version
 "$macos/micod" --print-backend
 codesign --verify --deep --strict "$macos/../.."
-for p in mico-input-sensitivity mico-delay mico-compressor; do
+for p in mico-input-sensitivity mico-delay mico-compressor mico-voice; do
     "$macos/mico-fx-host" --scan-file clap "$macos/plugins/$p.clap" |
         grep -q "clap:site.paoloose.apps.mico" ||
         { echo "bundled plugin $p does not scan" >&2; exit 1; }

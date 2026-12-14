@@ -1,0 +1,19 @@
+[package]
+name = "mico-voice"
+description = "Mico Voice Tweaker for CLAP"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+mico-clap.workspace = true
+mico-core.workspace = true
+
+[lints]
+workspace = true

@@ -4,6 +4,7 @@ use std::process::Command;
 
 /// (package, library stem, installed name)
 const PLUGINS: &[(&str, &str, &str)] = &[
+    ("mico-voice", "libmico_voice", "mico-voice.clap"),
     (
         "mico-input-sensitivity",
         "libmico_input_sensitivity",

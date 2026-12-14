@@ -126,12 +126,17 @@ fn dev_plugin_dir(cache_dir: &Path) -> Option<PathBuf> {
         ),
         ("libmico_delay.so", "mico-delay.clap"),
         ("libmico_compressor.so", "mico-compressor.clap"),
+        #[cfg(not(target_os = "macos"))]
+        ("libmico_voice.so", "mico-voice.clap"),
+        #[cfg(target_os = "macos")]
+        ("libmico_voice.dylib", "mico-voice.clap"),
     ];
     #[cfg(windows)]
     let libs = [
         ("mico_input_sensitivity.dll", "mico-input-sensitivity.clap"),
         ("mico_delay.dll", "mico-delay.clap"),
         ("mico_compressor.dll", "mico-compressor.clap"),
+        ("mico_voice.dll", "mico-voice.clap"),
     ];
     for (lib, name) in libs {
         let lib = bin.join(lib);

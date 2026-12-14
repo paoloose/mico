@@ -32,6 +32,8 @@ pub fn mico_bin_dir() -> PathBuf {
                 "mico-delay",
                 "-p",
                 "mico-compressor",
+                "-p",
+                "mico-voice",
             ])
             .current_dir(workspace())
             .status()
