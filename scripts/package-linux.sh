@@ -27,9 +27,10 @@ MICO_GLIBC=$(readelf -V "$app"/mico "$app"/mico-gui "$app"/micod "$app"/micod-pi
 : "${MICO_GLIBC:?no glibc symbols found}"
 export MICO_GLIBC
 cp LICENSE "$app/LICENSE"
+cp packaging/linux/mico.desktop packaging/linux/mico.png scripts/install/install.sh "$app/"
 mkdir -p "$app/licenses"
 cp crates/mico-gui/assets/emoji/Noto-LICENSE crates/mico-gui/assets/emoji/Unicode-LICENSE "$app/licenses/"
-(cd "$app" && sha256sum mico mico-gui micod micod-pipewire mico-fx-host plugins/*.clap LICENSE licenses/* > SHA256SUMS)
+(cd "$app" && sha256sum mico.desktop mico.png install.sh mico mico-gui micod micod-pipewire mico-fx-host plugins/*.clap LICENSE licenses/* > SHA256SUMS)
 find "$app" -exec touch -d "@$SOURCE_DATE_EPOCH" {} +
 
 assets=$MICO_STAGE/assets
@@ -62,6 +63,9 @@ for format in deb rpm tar; do
     if [ "$format" = tar ]; then
         bin=$extracted/mico
         cli=$bin/mico
+        HOME="$extracted/home" XDG_DATA_HOME="$extracted/data" MICO_PREFIX="$extracted/my prefix" sh "$bin/install.sh" --local
+        desktop-file-validate "$extracted/data/applications/mico.desktop"
+        test -x "$extracted/my prefix/bin/mico-gui"
     else
         bin=$extracted/usr/lib/mico
         cli=$extracted/usr/bin/mico

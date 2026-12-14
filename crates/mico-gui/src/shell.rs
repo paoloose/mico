@@ -21,12 +21,16 @@ pub enum View {
     Settings,
 }
 
-pub const APP_ID: &str = "site.paoloose.apps.mico";
+pub const APP_ID: &str = "mico";
 pub const STATUS_TIP: &str = "Select Mico Mic in your call app";
 
 /// The decorated, resizable main window used by the app and preview.
 pub fn main_viewport(title: &str) -> egui::ViewportBuilder {
     egui::ViewportBuilder::default()
+        .with_icon(
+            eframe::icon_data::from_png_bytes(include_bytes!("../../../packaging/linux/mico.png"))
+                .expect("valid Mico window icon"),
+        )
         .with_title(title)
         .with_app_id(APP_ID)
         .with_inner_size(if cfg!(windows) {

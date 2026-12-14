@@ -28,6 +28,7 @@ MinVersion=10.0.20348
 LicenseFile={#Stage}\Mico\LICENSE
 OutputDir={#Out}
 OutputBaseFilename={#OutputStem}
+SetupIconFile=mico.ico
 UninstallDisplayIcon={app}\mico-gui.exe
 Compression=lzma2
 SolidCompression=yes

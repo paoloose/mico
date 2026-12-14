@@ -28,6 +28,7 @@ for size in 1024 256 180 64 32; do
         -extent "${size}x${size}" -strip "PNG32:$tmp/$size.png"
 done
 
+magick "$tmp/1024.png" -define icon:auto-resize=256,128,64,48,32,24,16 "$tmp/mico.ico"
 # Finish all conversions before touching the previous set.
 cp "$tmp/source.png" site/src/assets/brand/mico.png
 cp "$tmp/trim.png" site/src/assets/brand/mico-trim.png
@@ -36,3 +37,4 @@ cp "$tmp/256.png" packaging/linux/mico.png
 cp "$tmp/180.png" site/public/apple-touch-icon.png
 cp "$tmp/64.png" site/public/favicon.png
 cp "$tmp/32.png" site/public/favicon-32.png
+cp "$tmp/mico.ico" packaging/windows/mico.ico

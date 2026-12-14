@@ -48,13 +48,67 @@ as_root() {
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
+# Also shipped inside the archive. Both the GUI and the one-line installer use
+# this path. Never unpack a new version over a running executable.
+install_tree() {
+    src=$1
+    prefix=${MICO_PREFIX:-$HOME/.local}
+    dest=${2:-$prefix/lib/mico}
+    case "$dest" in /*) ;; *) die "use an absolute install path" ;; esac
+    if [ "$#" = 1 ]; then
+        for binary in mico mico-gui; do
+            path=$prefix/bin/$binary
+            [ ! -e "$path" ] || [ "$(readlink "$path" || true)" = "$dest/$binary" ] ||
+                die "refusing to overwrite $path"
+        done
+        case "$dest" in *['"\$`%|&']*) die "unsupported character in launcher path" ;; esac
+    fi
+    [ ! -L "$dest" ] || die "refusing to replace a symlink"
+    [ ! -e "$dest" ] || { [ -f "$dest/SHA256SUMS" ] && [ -x "$dest/mico-gui" ]; } ||
+        die "$dest is not a Mico installation"
+    (cd "$src" && sha256sum -c --quiet SHA256SUMS) || die "damaged Mico archive"
+    parent=$(dirname "$dest")
+    mkdir -p "$parent"
+    work=$(mktemp -d "$parent/.mico-upgrade.XXXXXXXX")
+    cp -a "$src" "$work/new"
+    if [ -e "$dest" ]; then
+        mv -T "$dest" "$work/previous"
+    fi
+    if ! mv -T "$work/new" "$dest"; then
+        if [ -d "$work/previous" ]; then mv -T "$work/previous" "$dest"; fi
+        die "could not replace Mico"
+    fi
+    # Preserve files added locally. Never recursively delete an install folder.
+    if [ -d "$work/previous" ]; then
+        say "previous installation saved in $work/previous"
+    else
+        rmdir "$work"
+    fi
+    [ "$#" = 1 ] || return 0
+    mkdir -p "$prefix/bin"
+    for binary in mico mico-gui; do
+        ln -sfnT "$dest/$binary" "$prefix/bin/$binary"
+    done
+    if [ -f "$dest/mico.desktop" ]; then
+        share=${XDG_DATA_HOME:-$HOME/.local/share}
+        mkdir -p "$share/applications" "$share/icons/hicolor/256x256/apps"
+        cp "$dest/mico.png" "$share/icons/hicolor/256x256/apps/mico.png"
+        # Desktop launchers don't inherit a shell's PATH.
+        sed "s|^Exec=.*|Exec=\"$dest/mico-gui\"|" "$dest/mico.desktop" > "$share/applications/mico.desktop"
+    fi
+    case ":$PATH:" in *":$prefix/bin:"*) ;; *) say "add $prefix/bin to your PATH" ;; esac
+}
+
 install_linux() {
     [ "$(uname -m)" = x86_64 ] || die "Mico's Linux builds are for x86-64; build from source: $REPO#building"
     have pipewire || have pw-cli || say "Mico needs PipeWire; your desktop may not be running it."
     fetch "$BASE/SHA256SUMS" "$tmp/SHA256SUMS"
     kind=${MICO_INSTALL:-}
     if [ -z "$kind" ]; then
-        if have apt-get && (have sudo || [ "$(id -u)" = 0 ]); then kind=deb
+        if [ -f "${MICO_PREFIX:-$HOME/.local}/lib/mico/SHA256SUMS" ]; then kind=tarball
+        elif [ -x /usr/lib/mico/mico-gui ] && have rpm && rpm -qf /usr/lib/mico/mico-gui >/dev/null 2>&1; then kind=rpm
+        elif [ -x /usr/lib/mico/mico-gui ] && have dpkg-query && dpkg-query -S /usr/lib/mico/mico-gui >/dev/null 2>&1; then kind=deb
+        elif have apt-get && (have sudo || [ "$(id -u)" = 0 ]); then kind=deb
         elif (have dnf || have zypper) && (have sudo || [ "$(id -u)" = 0 ]); then kind=rpm
         else kind=tarball
         fi
@@ -63,29 +117,24 @@ install_linux() {
     deb)
         f=mico-linux-amd64.deb
         say "downloading $f"
-        fetch "$BASE/$f" "$tmp/$f" && verify "$tmp/$f" "$f" "$tmp/SHA256SUMS"
+        fetch "$BASE/$f" "$tmp/$f"
+        verify "$tmp/$f" "$f" "$tmp/SHA256SUMS"
         as_root apt-get install -y "$tmp/$f"
         ;;
     rpm)
         f=mico-linux-x86_64.rpm
         say "downloading $f"
-        fetch "$BASE/$f" "$tmp/$f" && verify "$tmp/$f" "$f" "$tmp/SHA256SUMS"
+        fetch "$BASE/$f" "$tmp/$f"
+        verify "$tmp/$f" "$f" "$tmp/SHA256SUMS"
         if have dnf; then as_root dnf install -y "$tmp/$f"; else as_root zypper --non-interactive install "$tmp/$f"; fi
         ;;
     tarball)
         f=mico-linux-x86_64.tar.gz
-        prefix=${MICO_PREFIX:-$HOME/.local}
         say "downloading $f"
-        fetch "$BASE/$f" "$tmp/$f" && verify "$tmp/$f" "$f" "$tmp/SHA256SUMS"
-        mkdir -p "$prefix/lib" "$prefix/bin"
-        rm -rf "$prefix/lib/mico.new"
-        mkdir "$prefix/lib/mico.new"
-        tar -xzf "$tmp/$f" -C "$prefix/lib/mico.new" --strip-components=1
-        rm -rf "$prefix/lib/mico"
-        mv "$prefix/lib/mico.new" "$prefix/lib/mico"
-        ln -sf "$prefix/lib/mico/mico" "$prefix/bin/mico"
-        ln -sf "$prefix/lib/mico/mico-gui" "$prefix/bin/mico-gui"
-        case ":$PATH:" in *":$prefix/bin:"*) ;; *) say "add $prefix/bin to your PATH" ;; esac
+        fetch "$BASE/$f" "$tmp/$f"
+        verify "$tmp/$f" "$f" "$tmp/SHA256SUMS"
+        tar -xzf "$tmp/$f" -C "$tmp"
+        install_tree "$tmp/mico"
         ;;
     *) die "MICO_INSTALL must be deb, rpm or tarball" ;;
     esac
@@ -107,6 +156,12 @@ install_macos() {
     hdiutil detach -quiet "$mnt"
     say "installed. Mico is in your Applications folder."
 }
+
+if [ "${1:-}" = --local ]; then
+    shift
+    install_tree "$(cd "$(dirname "$0")" && pwd)" "$@"
+    exit 0
+fi
 
 case $(uname -s) in
 Linux) install_linux ;;

@@ -13,6 +13,9 @@ name = "mico-gui"
 path = "src/main.rs"
 
 [dependencies]
+semver = "1"
+sha2.workspace = true
+tempfile.workspace = true
 mico-ipc.workspace = true
 mico-config.workspace = true
 serde_json.workspace = true
@@ -37,11 +40,12 @@ egui_kittest = "0.38.0"
 mico-fx.workspace = true
 mico-testkit.workspace = true
 mico-registry.workspace = true
-sha2.workspace = true
-tempfile.workspace = true
 
 [lints]
 workspace = true
 
 [features]
 showcase = []
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
