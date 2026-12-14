@@ -89,7 +89,10 @@ pub fn native_window(
 
 impl MicoApp {
     pub(crate) fn toolbar(&mut self, ui: &mut Ui) {
-        let compact = ui.available_width() < 840.;
+        let compact = ui.available_width() < 870.
+            && (matches!(self.view, View::Patch | View::Settings)
+                || self.cue.is_some()
+                || self.recorder.take.is_some());
         ui.horizontal(|ui| {
             ui.set_height(32.);
             if ui.available_width() > 570. {
@@ -121,7 +124,12 @@ impl MicoApp {
     }
 
     fn workspace_actions(&mut self, ui: &mut Ui) {
-        if self.running() {
+        if self.cue.is_some() && ui.button("Stop preview").clicked() {
+            self.link.send(mico_ipc::Request::Record {
+                action: mico_ipc::RecordAction::StopPreview,
+            });
+        }
+        if self.running() && self.cue.is_none() {
             self.record_button(ui);
         }
         if self.view != View::Patch && self.view != View::Settings {

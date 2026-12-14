@@ -25,7 +25,7 @@ pub struct Desktop {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recording_folder: Option<std::path::PathBuf>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub workspace: Option<crate::shell::View>,
+    pub last_view: Option<crate::shell::View>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_board: Option<String>,
     pub theme: crate::theme::Palette,
@@ -49,7 +49,7 @@ impl Default for Desktop {
     fn default() -> Self {
         Self {
             desktop_version: DESKTOP_VERSION,
-            workspace: None,
+            last_view: None,
             last_board: None,
             theme: Default::default(),
             recording_folder: None,

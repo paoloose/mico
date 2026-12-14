@@ -37,6 +37,16 @@ const TILE: Vec2 = Vec2::new(132.0, 52.0);
 
 /// A bank as a large tile: its name and how many pads it holds.
 fn tile(ui: &mut Ui, active: bool, name: &str, count: usize) -> egui::Response {
+    if ui.max_rect().width() < 620. {
+        let r = ui.add(
+            egui::Button::new(name)
+                .selected(active)
+                .sense(egui::Sense::click_and_drag())
+                .min_size(Vec2::new(0., 30.)),
+        );
+        r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, active, name));
+        return r;
+    }
     let (rect, r) = ui.allocate_exact_size(TILE, egui::Sense::click_and_drag());
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, active, name));
     let hover = r.hovered() || r.dragged();
@@ -171,7 +181,11 @@ impl Board {
             }
             if ui
                 .add_sized(
-                    TILE,
+                    if ui.max_rect().width() < 620. {
+                        Vec2::new(92., 30.)
+                    } else {
+                        TILE
+                    },
                     egui::Button::new("New bank…").corner_radius(theme::RADIUS),
                 )
                 .clicked()

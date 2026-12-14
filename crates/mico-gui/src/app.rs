@@ -75,6 +75,7 @@ pub struct MicoApp {
     pub link: Box<dyn DaemonLink>,
     pub status: Option<Status>,
     pub clips: Vec<ClipInfo>,
+    pub(crate) cue: Option<String>,
     pub(crate) board: crate::board::Board,
     pub(crate) now_playing: crate::now_playing::NowPlaying,
     pub(crate) patch: crate::patch::Patch,
@@ -235,6 +236,7 @@ impl MicoApp {
             link,
             status: None,
             clips: Vec::new(),
+            cue: None,
             board: Default::default(),
             now_playing: Default::default(),
             patch: Default::default(),
@@ -279,7 +281,7 @@ impl MicoApp {
     pub fn with_desktop_file(mut self, path: PathBuf) -> Self {
         let first = !path.exists();
         self.desktop = crate::desktop::Desktop::load(&path);
-        self.view = self.desktop.workspace.clone().unwrap_or(if first {
+        self.view = self.desktop.last_view.clone().unwrap_or(if first {
             crate::shell::View::Mix
         } else {
             crate::shell::View::Patch
@@ -445,6 +447,7 @@ impl MicoApp {
         let incoming = self.link.poll();
         if !self.running() {
             self.patch.clear();
+            self.cue = None;
             self.status = None;
             self.mix = Default::default();
             self.confirm_power = false;
@@ -456,6 +459,12 @@ impl MicoApp {
         }
         for inc in incoming {
             match inc {
+                Incoming::Event(Event::ClipPreview { clip, error }) => {
+                    self.cue = clip;
+                    if let Some(error) = error {
+                        self.toast(error);
+                    }
+                }
                 Incoming::Event(Event::Recording { take }) => {
                     if let Some(path) = take.as_ref().and_then(|t| t.saved.as_ref())
                         && let Some(dir) = std::path::Path::new(path).parent()
@@ -1040,12 +1049,12 @@ impl MicoApp {
         if running
             && self.patch.graph().is_some()
             && self.view != crate::shell::View::Settings
-            && self.desktop.workspace.as_ref() != Some(&self.view)
+            && self.desktop.last_view.as_ref() != Some(&self.view)
         {
             if let crate::shell::View::Board(id) = &self.view {
                 self.desktop.last_board = Some(id.clone());
             }
-            self.desktop.workspace = Some(self.view.clone());
+            self.desktop.last_view = Some(self.view.clone());
             self.save_desktop();
         }
         self.review_recording(&ctx);

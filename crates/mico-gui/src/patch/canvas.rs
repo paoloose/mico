@@ -154,6 +154,9 @@ impl MicoApp {
             self.patch.rects.is_empty() && !graph.nodes.is_empty() && self.patch.view == Rect::ZERO;
         let mut view = self.patch.view;
         let space = ui.input(|i| i.key_down(egui::Key::Space)) && !ui.ctx().text_edit_focused();
+        if ui.available_width() < 740. {
+            ui.small("Space + drag to pan · Ctrl + scroll to zoom · Home to fit");
+        }
         let canvas_rect = ui.available_rect_before_wrap();
         ui.painter().rect_filled(canvas_rect, 0.0, theme::CANVAS);
         let middle = egui::PointerButton::Middle;
@@ -344,6 +347,10 @@ impl MicoApp {
                 .filter_map(|(id, r)| Some(Rect::from_min_size(*arranged.get(id)?, r.size())))
                 .fold(Rect::NOTHING, Rect::union)
                 .expand(52.);
+            // Keep controls readable on a narrow first visit. Home still fits all nodes.
+            if canvas_rect.width() < 740. && view.width() > canvas_rect.width() / 0.8 {
+                view = Rect::from_min_size(view.min + Vec2::splat(28.), canvas_rect.size() / 0.9);
+            }
             ui.ctx().request_discard("Fit measured patch");
         }
         if let Some(id) = focus
@@ -386,8 +393,11 @@ impl MicoApp {
             .iter()
             .fold(view, |acc, (r, _)| acc.union(*r))
             .expand(40.0);
-        let size =
-            vec2(180.0, 180.0 * world.height() / world.width().max(1.0)).min(vec2(180.0, 120.0));
+        let width = (canvas.width() * 0.24).min(180.);
+        let size = vec2(
+            width,
+            (width * world.height() / world.width().max(1.)).min(120.),
+        );
         let scale = (size.x / world.width()).min(size.y / world.height());
         let map = Rect::from_min_size(
             canvas.right_bottom() - size - vec2(12.0, 12.0),
@@ -433,6 +443,9 @@ impl MicoApp {
     }
 
     fn patch_help(&self, ui: &Ui, canvas: Rect) {
+        if canvas.width() < 740. {
+            return;
+        }
         let text = "Right-click or type to add · Drag from a port to connect · Middle mouse or \
                     Space + drag to pan · Ctrl + scroll to zoom · Home to see everything";
         ui.painter().text(

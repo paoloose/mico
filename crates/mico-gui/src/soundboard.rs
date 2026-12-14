@@ -20,6 +20,9 @@ impl MicoApp {
     pub(crate) fn board_view(&mut self, ui: &mut Ui, board: &str) {
         let graph = self.patch.graph().cloned();
         self.board_strip(ui, graph.as_ref(), board);
+        if let Some(g) = &graph {
+            self.destinations(ui, g, board);
+        }
         ui.add_space(8.0);
         if ui.available_width() < NARROW {
             egui::ScrollArea::vertical().show(ui, |ui| {
@@ -170,6 +173,56 @@ impl MicoApp {
         }
     }
 
+    fn preview_button(&mut self, ui: &mut Ui, clip: &ClipInfo, width: f32) {
+        use mico_ipc::RecordAction;
+        let previewing = self.cue.as_ref() == Some(&clip.id);
+        let monitor = self.status.as_ref().and_then(|s| s.monitor.as_ref());
+        let available = self
+            .patch
+            .live
+            .as_ref()
+            .and_then(|i| i.graph.node(mico_graph::HEADPHONES))
+            .is_some_and(|n| n.enabled && n.kind.gain_db().is_some_and(f32::is_finite));
+        let enabled = previewing
+            || (clip.loaded && self.recorder.take.is_none() && monitor.is_some() && available);
+        let label = if previewing {
+            "Stop preview"
+        } else {
+            "Preview locally"
+        };
+        let preview = ui.add_enabled(
+            enabled,
+            egui::Button::new(label).min_size(Vec2::new(width, 25.)),
+        );
+        preview.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Button,
+                enabled,
+                format!("{label} · {}", clip.name),
+            )
+        });
+        let device = monitor.map_or("local output", |m| m.description.as_str());
+        if preview
+            .on_disabled_hover_text(
+                "Load this clip, finish recording and choose an unmuted local output in Mix.",
+            )
+            .on_hover_text(format!("First 5 seconds on {device}. Bypasses Mico Mic."))
+            .clicked()
+        {
+            let action = if previewing {
+                RecordAction::StopPreview
+            } else if let Some(dev) = monitor {
+                RecordAction::PreviewClip {
+                    clip: clip.id.clone(),
+                    monitor: dev.name.clone(),
+                }
+            } else {
+                return;
+            };
+            self.link.send(Request::Record { action });
+        }
+    }
+
     pub(crate) fn pads(&mut self, ui: &mut Ui, board: &str) {
         let clips: Vec<ClipInfo> = self.board_clips(board).cloned().collect();
         let mut actions = Vec::new();
@@ -215,7 +268,19 @@ impl MicoApp {
             for c in visible {
                 let progress = self.now_playing.progress(&c.id);
                 let r = ui
-                    .push_id(&c.id, |ui| pad(ui, c, pad_width, progress))
+                    .allocate_ui_with_layout(
+                        Vec2::new(pad_width, 124.),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            ui.set_width(pad_width);
+                            ui.spacing_mut().item_spacing.y = 3.;
+                            let r = ui
+                                .push_id(&c.id, |ui| pad(ui, c, pad_width, progress))
+                                .inner;
+                            self.preview_button(ui, c, pad_width);
+                            r
+                        },
+                    )
                     .inner;
                 self.board.configure_pad(ui, &r, c, &mut actions);
                 if let Some(on) = star_button(ui, r.rect, c) {

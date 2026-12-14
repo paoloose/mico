@@ -164,12 +164,10 @@ impl MicoApp {
                 ui.set_width(width);
                 ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new("Mix").size(23.).strong());
-                    if self.clips.iter().any(|c| c.playing)
-                        || g.boards().any(|b| !self.now_playing.ids(&b.id).is_empty())
-                    {
-                        if ui.button("Stop all playback").clicked() {
-                            self.link.send(Request::StopAll);
-                        }
+                    let playing = self.clips.iter().any(|c| c.playing)
+                        || g.boards().any(|b| !self.now_playing.ids(&b.id).is_empty());
+                    if playing && ui.button("Stop all playback").clicked() {
+                        self.link.send(Request::StopAll);
                     }
                 });
                 if let Some(warning) = self
@@ -424,6 +422,7 @@ impl MicoApp {
         });
     }
     pub(crate) fn destinations(&self, ui: &mut Ui, g: &Graph, id: &str) {
+        let g = self.patch.live.as_ref().map_or(g, |info| &info.graph);
         let mut names = Vec::new();
         for (dest, label) in [(CALL, "Mico Mic"), (HEADPHONES, "Local playback")] {
             match route(g, id, dest) {

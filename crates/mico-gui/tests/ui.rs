@@ -620,6 +620,8 @@ fn a_collapsed_module_is_remembered() {
     with_gates(&mock);
     let app = MicoApp::new(Box::new(mock.clone())).with_desktop_file(path.clone());
     let mut h = harness_with(app, LAPTOP);
+    h.get_by_label("Check level");
+    tab(&mut h, "Patch");
     h.get_by_label("Collapse Gate").click_accesskit();
     h.run_steps(2);
     assert_eq!(
@@ -648,6 +650,28 @@ fn a_refused_edit_shows_the_daemon_patch_again() {
 }
 
 // ------------------------------------------------------------------ soundboards
+
+#[test]
+fn preview_only_requests_local_playback() {
+    let mock = Mock::default();
+    let mut h = loaded(&mock, 0);
+    tab(&mut h, "Sounds");
+    h.get_by_label("Preview locally · airhorn")
+        .click_accesskit();
+    h.run_steps(3);
+    assert!(mock.sent().contains(&Request::Record {
+        action: mico_ipc::RecordAction::PreviewClip {
+            clip: "A1".into(),
+            monitor: "bluez_output.q30".into()
+        }
+    }));
+    assert!(
+        !mock
+            .sent()
+            .iter()
+            .any(|r| matches!(r, Request::Play { .. }))
+    );
+}
 
 #[test]
 fn favorites_are_starred_on_pads_and_played_from_the_module() {

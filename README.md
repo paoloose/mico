@@ -63,19 +63,19 @@ before installing the first update.
 
 ### Your first call
 
-1. Open Mico. In your call app, choose **Mico Mic** as the input. On **Patch**, select your physical microphone in the Microphone box and use **Test mic** to check the level.
-2. A **soundboard** is a set of buttons that play sounds. Choose **Add 3 starter sounds** in the welcome guide to get Applause, Chime and Pop offline. Nothing plays automatically.
-3. Click a pad to play it. By default you hear the clip and it goes to the call with your voice. Drop your own audio files onto the Soundboard tab to add pads.
+1. Open **Mix**, choose your microphone under **My voice** and press **Check level**. Speak for up to six seconds. The check ends when you leave Mix. It does not record, play back or mute your voice. If a call is already using Mico Mic, it can still hear you.
+2. In your call app, select the input named on the **Mico Mic** card. **In use** means an app has opened the device. Watch the output meter to see whether audio is reaching it. The other app can still apply its own mute or noise suppression.
+3. Open **Sounds**. You can add three offline starter clips from an empty board or drop in audio files. **Preview locally** plays up to five seconds through your selected playback device, outside the patch. Use headphones to avoid speaker bleed. Clicking the pad itself plays through the destinations shown on the board. The default board goes to both you and the call.
 
-You can reopen the guide from **Settings → Getting started**.
+Find the guide under **Settings → Getting started**.
 
 ### The window (`mico-gui`)
 
-Opening the window turns Mico on: **Mico Mic** appears in your apps' microphone lists. The
-status at the bottom left shows *Ready* or *On air*. Click it for **Session details**, which
-shows the devices, connection, latency, active consumer count, warnings and diagnostics.
+Opening the window turns Mico on. Click the status at the bottom left for **Session details**, including devices, connection, latency, listeners and warnings.
 
-The window has three tabs: **Patch**, one tab per open **Soundboard**, and **Settings**.
+**Mix** and **Patch** edit the same audio graph. Mix puts the source and output controls together. Choose **Show in Patch** to find a module and change its wiring. **Mute voice** affects the microphone source. **Mute Mico Mic** silences the entire virtual output, including pads, while local playback can continue. **Sounds** groups boards and players. **Settings** holds device and application preferences.
+
+New profiles open in Mix. Existing desktop profiles start in Patch on upgrade. Mico remembers the last workspace and board. Closing Settings does not change the saved workspace.
 
 If you upgrade while Mico is running, the window checks the daemon’s protocol before
 showing controls. Choose **Restart audio server** when you are ready to interrupt audio.

@@ -20,9 +20,9 @@ impl MicoApp {
             ui.label("Mix your voice and sound effects into one microphone.");
             ui.add_space(12.0);
             for (title, body) in [
-                ("1   Choose Mico Mic", "In your call app, select Mico Mic as the microphone. On Patch, pick your physical mic and use Test mic to check its level."),
-                ("2   Play a sound", "A soundboard is a set of buttons called pads. Click a pad to play a clip. By default, you and everyone in the call hear it."),
-                ("3   Control who hears you", "Follow the cables on Patch. Mico Mic goes to the call. Headphones is what you hear."),
+                ("1   Check your voice", "Open Mix, choose your microphone and press Check level. Speak for a few seconds and watch the meter."),
+                ("2   Connect your call", "Choose Mico Mic in your call app. In use means an app has opened it. Check the output meter for signal."),
+                ("3   Try a sound", "In Sounds, Preview locally plays up to five seconds on your device. A pad follows the destinations shown above it. Change those connections in Patch."),
             ] {
                 ui.label(RichText::new(title).strong().color(theme::accent()));
                 ui.label(body);
@@ -40,12 +40,13 @@ impl MicoApp {
                         done = true;
                     }
                 }
+                if ui.button("Open Mix").clicked() { self.view = crate::shell::View::Mix; done = true; }
                 if ui.button("Explore Patch").clicked() {
                     self.view = crate::shell::View::Patch;
                     done = true;
                 }
             });
-            ui.label(theme::caption("Nothing plays until you click a pad. Find this guide in Settings."));
+            ui.label(theme::caption("Mute Mico Mic stops the whole mix from reaching your call."));
         });
         if done || modal.should_close() {
             self.show_guide = false;
