@@ -165,7 +165,9 @@ pub struct Voice {
     input: Line,
     filtered: Line,
     echo: Line,
-    room: [Line; 4],
+    reverb: [Line; 4],
+    damping: [f32; 4],
+    diffusion: [Line; 3],
     heads: [Head; 4],
     held: Option<i32>,
     correction: f32,
@@ -217,7 +219,9 @@ impl Plugin for Voice {
             input: Line::new((rate * 0.09) as usize),
             filtered: Line::new((rate * 0.05) as usize),
             echo: Line::new((rate * 0.25) as usize),
-            room: std::array::from_fn(|_| Line::new((rate * 0.05) as usize)),
+            damping: [0.; 4],
+            diffusion: std::array::from_fn(|_| Line::new((rate * 0.009) as usize)),
+            reverb: std::array::from_fn(|_| Line::new((rate * 0.05) as usize)),
             heads: Default::default(),
             held: None,
             correction: 0.,
@@ -250,11 +254,13 @@ impl Plugin for Voice {
     fn reset(&mut self) {
         for line in [&mut self.input, &mut self.filtered, &mut self.echo]
             .into_iter()
-            .chain(&mut self.room)
+            .chain(&mut self.reverb)
+            .chain(&mut self.diffusion)
         {
             line.data.fill(0.);
             line.at = 0;
         }
+        self.damping = [0.; 4];
         self.heads = Default::default();
         self.held = None;
         self.correction = 0.;
@@ -347,13 +353,27 @@ impl Plugin for Voice {
             let echo = self.echo.get((self.rate * 0.24) as usize - 1);
             self.echo.push(voice + echo * 0.36);
             voice += echo * self.smooth[7] * 0.007;
-            let mut room = 0.;
-            for (line, d) in self.room.iter_mut().zip([0.0297, 0.0331, 0.0371, 0.0411]) {
+            // Parallel damped combs followed by all-pass diffusion. Keep
+            // the dry lead outside this path so consonants stay distinct.
+            let mut wet = 0.;
+            for ((line, lp), d) in self
+                .reverb
+                .iter_mut()
+                .zip(&mut self.damping)
+                .zip([0.0297, 0.0331, 0.0371, 0.0411])
+            {
                 let tap = line.get((self.rate * d) as usize - 1);
-                line.push(voice + tap * 0.72);
-                room += tap;
+                *lp += low * (tap - *lp);
+                line.push(voice + *lp * 0.72);
+                wet += tap;
             }
-            voice += room * self.smooth[8] * 0.0015;
+            for (line, d) in self.diffusion.iter_mut().zip([0.0083, 0.0051, 0.0017]) {
+                let tap = line.get((self.rate * d) as usize - 1);
+                let diffused = tap - 0.55 * wet;
+                line.push(wet + 0.55 * diffused);
+                wet = diffused;
+            }
+            voice += wet * self.smooth[8] * 0.0015;
             *y = dry + (voice - dry) * self.smooth[9] * 0.01;
         }
     }
@@ -416,6 +436,20 @@ mod tests {
             assert!(amplitude(&out, f) > 0.12);
         }
     }
+    #[test]
+    fn tuning_rejects_silence_and_unvoiced_noise() {
+        for rate in [8000., 11999., 44100., 48000., 96000., 192000.] {
+            let mut line = Line::new((rate * 0.05) as usize);
+            assert_eq!(line.period(rate), None);
+            let mut x = 7u32;
+            for _ in 0..line.data.len() {
+                x = x.wrapping_mul(1664525).wrapping_add(1013904223);
+                line.push(x as f32 / u32::MAX as f32 - 0.5);
+            }
+            assert_eq!(line.period(rate), None);
+        }
+    }
+
     #[test]
     fn neutral_latency_reset_and_tail() {
         let mut v = Voice::new(48000., 4096);
