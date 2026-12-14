@@ -20,7 +20,7 @@ impl MicoApp {
             ui.label("Mix your voice and sound effects into one microphone.");
             ui.add_space(12.0);
             for (title, body) in [
-                ("1   Check your voice", "Open Mix, choose your microphone and press Check level. Speak for a few seconds and watch the meter."),
+                ("1   Check your voice", "In Patch, choose your microphone and press Check level. Speak for a few seconds and watch the meter."),
                 ("2   Connect your call", "Choose Mico Mic in your call app. In use means an app has opened it. Check the output meter for signal."),
                 ("3   Try a sound", "In Sounds, Preview locally plays up to five seconds on your device. A pad follows the destinations shown above it. Change those connections in Patch."),
             ] {
@@ -40,7 +40,6 @@ impl MicoApp {
                         done = true;
                     }
                 }
-                if ui.button("Open Mix").clicked() { self.view = crate::shell::View::Mix; done = true; }
                 if ui.button("Explore Patch").clicked() {
                     self.view = crate::shell::View::Patch;
                     done = true;

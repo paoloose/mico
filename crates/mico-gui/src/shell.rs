@@ -89,7 +89,7 @@ pub fn native_window(
 
 impl MicoApp {
     pub(crate) fn toolbar(&mut self, ui: &mut Ui) {
-        let compact = ui.available_width() < 870.
+        let compact = ui.available_width() < 1020.
             && (matches!(self.view, View::Patch | View::Settings)
                 || self.cue.is_some()
                 || self.recorder.take.is_some());
@@ -137,6 +137,28 @@ impl MicoApp {
         }
         ui.separator();
         if self.view == View::Patch && self.running() {
+            if ui.available_width() > 600. {
+                ui.menu_button("Jump to", |ui| {
+                    let recording = self
+                        .recorder
+                        .take
+                        .as_ref()
+                        .map(|t| t.node.clone())
+                        .unwrap_or_default();
+                    for (id, name) in [
+                        (mico_graph::MIC, "Microphone"),
+                        (mico_graph::CALL, "Mico Mic"),
+                        (&recording, "Recording"),
+                    ] {
+                        if self.patch.graph().is_some_and(|g| g.node(id).is_some())
+                            && ui.button(name).clicked()
+                        {
+                            self.jump_to(id);
+                            ui.close();
+                        }
+                    }
+                });
+            }
             let redo = ui
                 .add_enabled_ui(self.patch.can_redo(), |ui| Icon::Redo.button(ui, "Redo"))
                 .inner;
@@ -153,7 +175,11 @@ impl MicoApp {
                     self.link.send(r);
                 }
             }
-            if Icon::Fit.button(ui, "Show everything").clicked() {
+            if Icon::Fit
+                .button(ui, "Show everything")
+                .on_hover_text("Home to fit · Ctrl + scroll to zoom · Space + drag to pan")
+                .clicked()
+            {
                 self.fit_patch();
             }
             ui.separator();
@@ -286,9 +312,9 @@ impl MicoApp {
             .unwrap_or_else(|| mico_graph::BOARD.into());
         let color = theme::accent();
         for (view, label) in [
+            (View::Patch, "Patch"),
             (View::Mix, "Mix"),
             (View::Board(board), "Sounds"),
-            (View::Patch, "Patch"),
             (View::Settings, "Settings"),
         ] {
             let on = self.view == view

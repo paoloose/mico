@@ -399,7 +399,12 @@ fn star_button(ui: &mut Ui, pad: egui::Rect, clip: &ClipInfo) -> Option<bool> {
 
 /// A pad: the clip's color, a large emoji, its name and length; while playing, a lighter fill
 /// shows how far it got.
-fn pad(ui: &mut Ui, clip: &ClipInfo, width: f32, progress: Option<f32>) -> egui::Response {
+pub(crate) fn pad(
+    ui: &mut Ui,
+    clip: &ClipInfo,
+    width: f32,
+    progress: Option<f32>,
+) -> egui::Response {
     let color = clip
         .color
         .as_deref()

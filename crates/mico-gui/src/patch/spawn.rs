@@ -27,6 +27,7 @@ pub(crate) struct Spawn {
     pub(crate) highlighted: usize,
     /// The highlight moved by keyboard: bring it into view once.
     reveal: bool,
+    category: &'static str,
 }
 
 impl Spawn {
@@ -40,6 +41,7 @@ impl Spawn {
             focus: true,
             highlighted: 0,
             reveal: false,
+            category: "Quick access",
         }
     }
 }
@@ -62,20 +64,75 @@ enum Entry {
         params: std::collections::BTreeMap<String, f32>,
         pick: bool,
     },
-    Install {
-        name: String,
-        url: String,
-        /// The pick's id, when Mico can download it for this computer.
-        pick: Option<String>,
-    },
     Application(Application),
 }
 
 impl Entry {
+    fn key(&self) -> String {
+        match self {
+            Self::Plugin { reference, .. } => reference.clone(),
+            Self::Application(a) => format!("app:{}", a.display_name()),
+            _ => self.name(),
+        }
+    }
+    fn category(&self) -> &'static str {
+        match self {
+            Self::Application(_) => "Inputs",
+            Self::Plugin {
+                instrument: true, ..
+            } => "Instruments",
+            Self::Plugin { name, .. } => {
+                let lower = name.to_lowercase();
+                if [
+                    "voice",
+                    "rnnoise",
+                    "noise suppression",
+                    "compressor",
+                    "sensitivity",
+                    "de-esser",
+                    "pitch",
+                ]
+                .iter()
+                .any(|k| lower.contains(k))
+                {
+                    "Voice"
+                } else {
+                    "Effects"
+                }
+            }
+            Self::Kind { kind, .. } => match kind {
+                NodeKind::Microphone { .. } => "Inputs",
+                NodeKind::Keyboard => "Instruments",
+                NodeKind::Player { .. } | NodeKind::Soundboard { .. } => "Sounds",
+                NodeKind::Vocoder { .. } => "Voice",
+                NodeKind::Meter { .. } => "Analysis",
+                NodeKind::Lfo { .. } | NodeKind::Follower { .. } => "Modulation",
+                NodeKind::Note { .. } => "Utilities",
+                NodeKind::Output { .. } => "Outputs",
+                _ => "Routing",
+            },
+        }
+    }
+    fn aliases(&self) -> &'static str {
+        let name = self.name().to_lowercase();
+        if name.contains("rnnoise") || name.contains("noise suppression") {
+            "clean voice noise removal"
+        } else if name.contains("compressor") {
+            "level voice volume dynamics"
+        } else if name.contains("delay") {
+            "echo"
+        } else {
+            match name.as_str() {
+                "meter" => "visualizer spectrum waveform spectrogram",
+                "gain" | "mixer" => "volume loudness",
+                _ => "",
+            }
+        }
+    }
     fn name(&self) -> String {
         match self {
             Entry::Kind { name, .. } => (*name).into(),
-            Entry::Plugin { name, .. } | Entry::Install { name, .. } => name.clone(),
+            Entry::Plugin { name, .. } => name.clone(),
             Entry::Application(a) => a.display_name(),
         }
     }
@@ -84,7 +141,7 @@ impl Entry {
         match self {
             Entry::Kind { kind, .. } => kind.group(),
             Entry::Plugin { instrument, .. } if *instrument => Group::Sources,
-            Entry::Plugin { .. } | Entry::Install { .. } => Group::Effects,
+            Entry::Plugin { .. } => Group::Effects,
             Entry::Application(_) => Group::Inputs,
         }
     }
@@ -94,8 +151,6 @@ impl Entry {
             Entry::Kind { hint, .. } => (*hint).into(),
             Entry::Plugin { vendor, pick, .. } if *pick => format!("Mico Pick · {vendor}"),
             Entry::Plugin { vendor, .. } => vendor.clone(),
-            Entry::Install { pick: Some(_), .. } => "not installed · click to install".into(),
-            Entry::Install { .. } => "not installed · how to install".into(),
             Entry::Application(_) if cfg!(windows) => "app audio, including its tabs".into(),
             Entry::Application(_) => "application audio".into(),
         }
@@ -226,19 +281,7 @@ impl MicoApp {
                         out.push(entry(p, Default::default(), true));
                     }
                     Some(_) => {}
-                    None => {
-                        if (!pick.downloads.is_empty() && pick.download().is_none()) || pick.bundled
-                        {
-                            continue;
-                        }
-                        if let Some(url) = pick.install_sources().find_map(|s| s.https_url()) {
-                            out.push(Entry::Install {
-                                name: pick.name.clone(),
-                                url: url.to_string(),
-                                pick: pick.download().map(|_| pick.id.clone()),
-                            });
-                        }
-                    }
+                    None => {}
                 }
             }
             for p in &list.plugins {
@@ -267,6 +310,8 @@ impl MicoApp {
             .filter(|e| {
                 q.is_empty()
                     || e.name().to_lowercase().contains(&q)
+                    || e.aliases().contains(&q)
+                    || e.category().to_lowercase().contains(&q)
                     || e.detail().to_lowercase().contains(&q)
                     || group_label(e.group()).to_lowercase().contains(&q)
             })
@@ -293,25 +338,79 @@ impl MicoApp {
             })
             .collect::<Vec<_>>();
         let mut entries = entries;
-        entries.sort_by_key(Entry::group);
+        let sections = [
+            "Quick access",
+            "Inputs",
+            "Sounds",
+            "Voice",
+            "Effects",
+            "Instruments",
+            "Routing",
+            "Analysis",
+            "Modulation",
+            "Outputs",
+            "Utilities",
+        ];
+        let available: Vec<_> = sections
+            .into_iter()
+            .filter(|c| *c == "Quick access" || entries.iter().any(|e| e.category() == *c))
+            .collect();
+        if !available.contains(&spawn.category) {
+            spawn.category = "Quick access";
+        }
+        let voice = spawn
+            .on_cable
+            .as_ref()
+            .and_then(|id| self.patch.graph()?.link(id))
+            .is_some_and(|l| l.from.node == mico_graph::MIC);
+        if q.is_empty() && spawn.category != "Quick access" {
+            entries.retain(|e| e.category() == spawn.category);
+        }
+        entries.sort_by_key(|e| {
+            let key = e.key();
+            if !q.is_empty() {
+                return if e.name().to_lowercase().starts_with(&q) {
+                    0
+                } else {
+                    1
+                };
+            }
+            if self.desktop.favorite_modules.contains(&key) {
+                return 0;
+            }
+            if let Some(i) = self.desktop.recent_modules.iter().position(|k| k == &key) {
+                return 1 + i;
+            }
+            match e.category() {
+                "Voice" if voice => 10,
+                "Routing" | "Analysis" if spawn.on_cable.is_some() => 11,
+                "Sounds" | "Instruments" => 12,
+                "Voice" => 13,
+                "Routing" | "Analysis" => 14,
+                "Inputs" => 15,
+                _ => 16,
+            }
+        });
         spawn.highlighted = spawn.highlighted.min(entries.len().saturating_sub(1));
         let mut chosen = None;
         let mut close = false;
         // A fixed size that fits the window: the list never shrinks to what an earlier search
         // or a spot near the bottom left it (the area remembers its last size).
         let screen = ctx.content_rect();
-        const HEAD: f32 = 70.0;
-        let list_h = (screen.height() - HEAD - 16.0).clamp(120.0, 420.0);
+        let width = (screen.width() - 26.).min(570.);
+        let narrow = width < 490.;
+        let head = if narrow { 144. } else { 115. };
+        let list_h = (screen.height() - head - 16.0).clamp(120.0, 420.0);
         let at = egui::pos2(
             spawn
                 .screen
                 .x
-                .min(screen.right() - 316.0)
+                .min(screen.right() - width - 18.)
                 .max(screen.left()),
             spawn
                 .screen
                 .y
-                .min(screen.bottom() - list_h - HEAD - 8.0)
+                .min(screen.bottom() - list_h - head - 8.0)
                 .max(screen.top()),
         );
         egui::Area::new(egui::Id::unique("patch-spawn"))
@@ -324,7 +423,7 @@ impl MicoApp {
                     .stroke(egui::Stroke::new(1.0, theme::LINE))
                     .inner_margin(6)
                     .show(ui, |ui| {
-                        ui.set_width(300.0);
+                        ui.set_width(width);
                         let title = match (&spawn.wire, &spawn.on_cable) {
                             (Some(_), _) => "Add and connect",
                             (_, Some(_)) => "Insert on cable",
@@ -366,38 +465,151 @@ impl MicoApp {
                         if self.fx.plugins.as_ref().is_some_and(|l| l.scanning) {
                             ui.label(RichText::new("Looking for plugins…").color(theme::DIM));
                         }
-                        egui::ScrollArea::vertical()
-                            .min_scrolled_height(list_h)
-                            .max_height(list_h)
-                            .auto_shrink([false, false])
-                            .show(ui, |ui| {
-                                let mut last = None;
-                                let reveal = std::mem::take(&mut spawn.reveal);
-                                for (i, e) in entries.iter().enumerate() {
-                                    let group = e.group();
-                                    if last != Some(group) {
-                                        ui.add_space(3.0);
-                                        ui.label(
-                                            RichText::new(group_label(group))
-                                                .size(11.0)
-                                                .color(group_color(group)),
-                                        );
-                                        last = Some(group);
+                        if narrow {
+                            egui::ComboBox::from_id_salt("sections")
+                                .selected_text(spawn.category)
+                                .show_ui(ui, |ui| {
+                                    for c in &available {
+                                        if ui
+                                            .selectable_value(&mut spawn.category, *c, *c)
+                                            .clicked()
+                                        {
+                                            spawn.query.clear();
+                                            spawn.highlighted = 0;
+                                            spawn.focus = true;
+                                        }
                                     }
-                                    let highlighted = i == spawn.highlighted;
-                                    let row = entry_row(ui, e, highlighted);
-                                    if highlighted && reveal {
-                                        // only when the keyboard moved it: the wheel scrolls freely
-                                        row.scroll_to_me(None);
-                                    }
-                                    if row.clicked() {
-                                        chosen = Some(i);
-                                    }
-                                }
-                                if entries.is_empty() {
-                                    ui.label(RichText::new("Nothing matches.").color(theme::DIM));
-                                }
+                                });
+                        }
+                        ui.horizontal_top(|ui| {
+                            if !narrow {
+                                ui.allocate_ui_with_layout(
+                                    egui::vec2(130., list_h),
+                                    egui::Layout::top_down(egui::Align::Min),
+                                    |ui| {
+                                        egui::ScrollArea::vertical()
+                                            .id_salt("categories")
+                                            .max_height(list_h)
+                                            .show(ui, |ui| {
+                                                for c in &available {
+                                                    if ui
+                                                        .add_sized(
+                                                            [124., 27.],
+                                                            egui::Button::selectable(
+                                                                spawn.category == *c
+                                                                    && q.is_empty(),
+                                                                *c,
+                                                            ),
+                                                        )
+                                                        .clicked()
+                                                    {
+                                                        spawn.category = c;
+                                                        spawn.query.clear();
+                                                        spawn.highlighted = 0;
+                                                        spawn.focus = true;
+                                                    }
+                                                }
+                                            });
+                                    },
+                                );
+                            }
+                            ui.vertical(|ui| {
+                                ui.set_width(ui.available_width());
+                                egui::ScrollArea::vertical()
+                                    .id_salt(("results", spawn.category, &q))
+                                    .min_scrolled_height(list_h)
+                                    .max_height(list_h)
+                                    .auto_shrink([false, false])
+                                    .show(ui, |ui| {
+                                        let reveal = std::mem::take(&mut spawn.reveal);
+                                        for (i, e) in entries.iter().enumerate() {
+                                            let highlighted = i == spawn.highlighted;
+                                            let row = ui
+                                                .push_id(e.key(), |ui| {
+                                                    ui.horizontal(|ui| {
+                                                        let key = e.key();
+                                                        let fav = self
+                                                            .desktop
+                                                            .favorite_modules
+                                                            .contains(&key);
+                                                        let (rect, star) = ui.allocate_exact_size(
+                                                            egui::vec2(21., 26.),
+                                                            egui::Sense::click(),
+                                                        );
+                                                        crate::soundboard::paint_star(
+                                                            ui.painter(),
+                                                            rect.center(),
+                                                            7.,
+                                                            if fav {
+                                                                theme::FOCUS
+                                                            } else {
+                                                                egui::Color32::TRANSPARENT
+                                                            },
+                                                            if star.hovered() || fav {
+                                                                theme::FOCUS
+                                                            } else {
+                                                                theme::DIM
+                                                            },
+                                                        );
+                                                        star.widget_info(|| {
+                                                            egui::WidgetInfo::labeled(
+                                                                egui::Role::Button,
+                                                                true,
+                                                                format!("Favorite {}", e.name()),
+                                                            )
+                                                        });
+                                                        if star
+                                                            .on_hover_text("Favorite module")
+                                                            .clicked()
+                                                        {
+                                                            if fav {
+                                                                self.desktop
+                                                                    .favorite_modules
+                                                                    .remove(&key);
+                                                            } else {
+                                                                self.desktop
+                                                                    .favorite_modules
+                                                                    .insert(key);
+                                                            }
+                                                            self.save_desktop();
+                                                        }
+                                                        if let Entry::Application(a) = e {
+                                                            self.app_icons.show(ui, a);
+                                                        } else {
+                                                            ui.add(
+                                                                crate::icons::Icon::Signal.image(
+                                                                    ui,
+                                                                    group_color(e.group()),
+                                                                    15.,
+                                                                ),
+                                                            );
+                                                        }
+                                                        entry_row(ui, e, highlighted)
+                                                    })
+                                                    .inner
+                                                })
+                                                .inner;
+                                            if highlighted && reveal {
+                                                // only when the keyboard moved it: the wheel scrolls freely
+                                                row.scroll_to_me(None);
+                                            }
+                                            if row.clicked() {
+                                                chosen = Some(i);
+                                            }
+                                        }
+                                        if entries.is_empty() {
+                                            ui.label(
+                                                RichText::new("Nothing matches.").color(theme::DIM),
+                                            );
+                                        }
+                                    });
                             });
+                        });
+                        ui.separator();
+                        if ui.button("Browse plugin library…").clicked() {
+                            self.open_library(ctx);
+                            close = true;
+                        }
                     });
             });
         let clicked_away = ctx.input(|i| i.pointer.any_pressed())
@@ -405,14 +617,12 @@ impl MicoApp {
                 .layer_id_at(ctx.input(|i| i.pointer.interact_pos().unwrap_or_default()))
                 .is_some_and(|l| l.id == egui::Id::unique("patch-spawn"));
         if let Some(i) = chosen {
-            match &entries[i] {
-                Entry::Install {
-                    pick: Some(id),
-                    name,
-                    ..
-                } => self.install_pick(id, name, ctx),
-                e => self.spawn_entry(&spawn, e.clone()),
-            }
+            let key = entries[i].key();
+            self.spawn_entry(&spawn, entries[i].clone());
+            self.desktop.recent_modules.retain(|k| k != &key);
+            self.desktop.recent_modules.insert(0, key);
+            self.desktop.recent_modules.truncate(6);
+            self.save_desktop();
         } else if !close && !clicked_away {
             self.patch.spawn = Some(spawn);
         }
@@ -431,12 +641,6 @@ impl MicoApp {
                 },
                 None,
             ),
-            Entry::Install { url, .. } => {
-                if let Err(e) = crate::open_external(&url) {
-                    self.toast(format!("Could not open {url}: {e}"));
-                }
-                return;
-            }
             Entry::Plugin {
                 reference,
                 name,
@@ -488,35 +692,58 @@ impl MicoApp {
                 .map(|p| p.name)
         };
         let (first_in, first_out) = (pick(node.kind.inputs()), pick(node.kind.outputs()));
-        self.pin_layout();
-        self.desktop.routing.insert(
-            id.clone(),
-            NodePos {
-                x: spawn.at.x,
-                y: spawn.at.y,
-            },
-        );
-        self.save_desktop();
-        let wire = spawn.wire.clone();
-        let on_cable = spawn.on_cable.clone();
-        let request = self.patch.edit(|g| match (&wire, &on_cable) {
-            (_, Some(cable)) => {
-                let _ = mico_graph::insert_on_link(g, cable, node);
+        let mut candidate = graph.clone();
+        if let Some(cable) = &spawn.on_cable {
+            if let Err(e) = mico_graph::insert_on_link(&mut candidate, cable, node) {
+                self.toast(e.to_string());
+                return;
             }
-            (Some(w), _) => {
-                g.nodes.push(node);
+        } else {
+            candidate.nodes.push(node);
+            if let Some(w) = &spawn.wire {
                 match (w.reversed, first_in, first_out) {
                     (false, Some(port), _) => {
-                        g.connect(&w.from, &Endpoint::new(&id, port));
+                        candidate.connect(&w.from, &Endpoint::new(&id, port));
                     }
                     (true, _, Some(port)) => {
-                        g.connect(&Endpoint::new(&id, port), &w.from);
+                        candidate.connect(&Endpoint::new(&id, port), &w.from);
                     }
-                    _ => {}
+                    _ => return,
                 }
             }
-            _ => g.nodes.push(node),
-        });
+        }
+        if !mico_graph::validate(&candidate).is_empty() {
+            self.toast("Cannot connect this module here");
+            return;
+        }
+        let mut pos = spawn.at;
+        let size = egui::vec2(260., 210.);
+        if spawn.on_cable.is_some() {
+            pos -= size * 0.5;
+        }
+        let origin = pos;
+        'placement: for radius in 0i32..80 {
+            for x in -radius..=radius {
+                for y in [-1, 1] {
+                    let p = origin + egui::vec2(x as f32, (y * (radius - x.abs())) as f32) * 40.;
+                    if !self
+                        .patch
+                        .rects
+                        .values()
+                        .any(|r| r.expand(16.).intersects(egui::Rect::from_min_size(p, size)))
+                    {
+                        pos = p;
+                        break 'placement;
+                    }
+                }
+            }
+        }
+        self.pin_layout();
+        self.desktop
+            .routing
+            .insert(id.clone(), NodePos { x: pos.x, y: pos.y });
+        self.save_desktop();
+        let request = self.patch.edit(|g| *g = candidate);
         if let Some(r) = request {
             self.link.send(r);
         }
@@ -552,7 +779,8 @@ fn entry_row(ui: &mut Ui, e: &Entry, highlighted: bool) -> egui::Response {
             } else {
                 egui::Color32::TRANSPARENT
             })
+            .truncate()
             .frame_when_inactive(highlighted)
-            .min_size(egui::vec2(ui.available_width(), 22.0)),
+            .min_size(egui::vec2(ui.available_width(), 32.0)),
     )
 }

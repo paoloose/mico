@@ -620,8 +620,7 @@ fn a_collapsed_module_is_remembered() {
     with_gates(&mock);
     let app = MicoApp::new(Box::new(mock.clone())).with_desktop_file(path.clone());
     let mut h = harness_with(app, LAPTOP);
-    h.get_by_label("Check level");
-    tab(&mut h, "Patch");
+
     h.get_by_label("Collapse Gate").click_accesskit();
     h.run_steps(2);
     assert_eq!(
@@ -1355,10 +1354,10 @@ fn copying_a_plugin_uses_its_live_values_and_bypass_state() {
 fn mix_holds_only_during_check_and_mutes_the_selected_scope() {
     let mock = Mock::default();
     let mut h = loaded(&mock, 1);
-    tab(&mut h, "Mix");
-    h.get_by_label("Check level").click();
+    h.get_by_label("Check level").click_accesskit();
     h.run_steps(2);
     assert!(mock.sent().contains(&Request::HoldMic { on: true }));
+    tab(&mut h, "Mix");
     h.get_by_label("Mute voice").click();
     h.run_steps(2);
     assert!(mock.sent().iter().any(|r|matches!(r,Request::SetNode{node,patch} if node==mico_graph::MIC && patch.enabled==Some(false))));
@@ -1374,7 +1373,7 @@ fn mix_holds_only_during_check_and_mutes_the_selected_scope() {
 }
 
 #[test]
-fn fresh_profile_starts_in_mix_and_restores_workspace() {
+fn fresh_profile_starts_in_patch_and_restores_workspace() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("desktop.toml");
     let mock = Mock::default();
@@ -1382,7 +1381,28 @@ fn fresh_profile_starts_in_mix_and_restores_workspace() {
     mock.push(Incoming::Event(Event::Status(status(0, vec![]))));
     mock.push(Incoming::Event(Event::Graph(graph_info(patch()))));
     let mut h = harness_with(app(), egui::vec2(480., 420.));
-    assert_eq!(h.state().view, mico_gui::shell::View::Mix);
-    tab(&mut h, "Patch");
-    assert_eq!(app().view, mico_gui::shell::View::Patch);
+    assert_eq!(h.state().view, mico_gui::shell::View::Patch);
+    tab(&mut h, "Mix");
+    assert_eq!(app().view, mico_gui::shell::View::Mix);
+}
+
+#[test]
+fn module_picker_searches_by_purpose_and_remembers_favorites() {
+    let mock = Mock::default();
+    let mut h = loaded(&mock, 0);
+    h.get_by_label("Add").click();
+    h.run_steps(3);
+    h.get_by_label("Search modules").type_text("visualizer");
+    h.run_steps(3);
+    h.get_by_label("Favorite Meter").click_accesskit();
+    h.run_steps(2);
+    assert!(h.state().desktop.favorite_modules.contains("Meter"));
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert!(
+        applied(&mock)
+            .nodes
+            .iter()
+            .any(|n| matches!(n.kind, NodeKind::Meter { .. }))
+    );
 }

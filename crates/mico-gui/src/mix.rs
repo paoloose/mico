@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub(crate) struct MixState {
+    expanded: std::collections::BTreeSet<String>,
     pub focus: Option<String>,
     check: Option<Instant>,
     detected: Option<bool>,
@@ -49,7 +50,7 @@ fn route(g: &Graph, id: &str, dest: &str) -> Route {
     }
     let open = |node: &Node, port: &str| {
         if node.enabled {
-            node.kind.gain_db().is_none_or(f32::is_finite)
+            node.gain_db().is_none_or(f32::is_finite)
         } else {
             node.kind.bypasses() && port != "carrier"
         }
@@ -76,7 +77,7 @@ impl MicoApp {
     pub(crate) fn tick_mix(&mut self) {
         if let Some(start) = self.mix.check
             && (start.elapsed() >= Duration::from_secs(6)
-                || self.view != View::Mix
+                || !matches!(self.view, View::Mix | View::Patch)
                 || !self.fx.testing)
         {
             self.end_check();
@@ -156,272 +157,307 @@ impl MicoApp {
             ui.spinner();
             return;
         };
-        let width = ui.available_width().min(1060.);
-        ui.vertical_centered(|ui| {
-            ui.set_width(width);
-            ui.spacing_mut().item_spacing.y = 10.;
-            ui.vertical(|ui| {
-                ui.set_width(width);
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("Mix").size(23.).strong());
-                    let playing = self.clips.iter().any(|c| c.playing)
-                        || g.boards().any(|b| !self.now_playing.ids(&b.id).is_empty());
-                    if playing && ui.button("Stop all playback").clicked() {
-                        self.link.send(Request::StopAll);
-                    }
+        let compact = ui.available_width() < 730.;
+        let outputs = g
+            .nodes
+            .iter()
+            .filter(|n| matches!(n.id.as_str(), CALL | HEADPHONES))
+            .count();
+        let reserve = outputs as f32 * if compact { 82. } else { 70. } + 22.;
+        let height = (ui.available_height() - reserve).max(44.);
+        egui::ScrollArea::vertical()
+            .id_salt("live-sources")
+            .max_height(height)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(theme::caption("SOURCES"));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if g.boards().any(|b| !self.now_playing.ids(&b.id).is_empty())
+                            && ui.button("Stop all playback").clicked()
+                        {
+                            self.link.send(Request::StopAll);
+                        }
+                    });
                 });
-                if let Some(warning) = self
+                if let Some(w) = self
                     .status
                     .as_ref()
                     .and_then(|s| s.warnings.first())
                     .cloned()
                     .or_else(|| self.echo_warning())
+                    && ui.button(RichText::new(w).color(theme::WARN)).clicked()
                 {
+                    self.session_open = true;
+                }
+                for n in g.nodes.iter().filter(|n| source(n)) {
+                    ui.separator();
+                    ui.push_id(&n.id, |ui| self.channel(ui, &g, n, compact));
+                }
+                if !g.nodes.iter().any(source) && ui.button("Add sources in Patch").clicked() {
+                    self.view = View::Patch;
+                }
+                for b in g
+                    .boards()
+                    .filter(|b| self.board_clips(&b.id).any(|c| c.favorite.is_some()))
+                    .collect::<Vec<_>>()
+                {
+                    ui.add_space(14.);
+                    ui.label(theme::caption(&format!("FAVORITES  /  {}", self.title(b))));
+                    let mut pads: Vec<_> = self
+                        .board_clips(&b.id)
+                        .filter(|c| c.favorite.is_some())
+                        .cloned()
+                        .collect();
+                    pads.sort_by_key(|c| c.favorite);
                     ui.horizontal_wrapped(|ui| {
-                        ui.colored_label(theme::WARN, warning);
-                        if ui.button("Session details").clicked() {
-                            self.session_open = true;
+                        for c in pads {
+                            let r = crate::soundboard::pad(
+                                ui,
+                                &c,
+                                138.,
+                                self.now_playing.progress(&c.id),
+                            );
+                            if r.clicked() && c.loaded {
+                                self.link.send(Request::Play {
+                                    clip: c.id,
+                                    gain_db: None,
+                                    board: None,
+                                });
+                            }
                         }
                     });
                 }
-                egui::ScrollArea::vertical()
-                    .id_salt("mix-rows")
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        if ui.available_width() >= 720. {
-                            ui.columns(2, |cols| {
-                                self.mix_sources(&mut cols[0], &g);
-                                self.mix_outputs(&mut cols[1], &g);
-                            });
-                        } else {
-                            self.mix_sources(ui, &g);
-                            self.mix_outputs(ui, &g);
-                        }
-                    });
             });
-        });
-    }
-    fn mix_sources(&mut self, ui: &mut Ui, g: &Graph) {
-        ui.label(theme::caption("SOURCES"));
-        for n in g.nodes.iter().filter(|n| source(n)) {
-            ui.push_id(&n.id, |ui| self.mix_row(ui, g, n));
-        }
-        if !g.nodes.iter().any(source) {
-            ui.label("No sources connected. Add a microphone, board or app in Patch.");
-        }
-        if ui.button("Add a source or effect…").clicked() {
-            self.view = View::Patch;
-            self.open_add_menu(ui.ctx().content_rect().center() - egui::vec2(170., 140.));
-        }
-    }
-    fn mix_outputs(&mut self, ui: &mut Ui, g: &Graph) {
-        ui.label(theme::caption("DESTINATIONS"));
-        for id in [CALL, HEADPHONES] {
-            if let Some(n) = g.node(id) {
-                ui.push_id(id, |ui| self.mix_row(ui, g, n));
-            }
-        }
-        let effects: Vec<_> = g
-            .nodes
-            .iter()
-            .filter(|n| n.kind.group() == Group::Effects)
-            .collect();
-        if !effects.is_empty() {
-            ui.label(theme::caption("EFFECTS"));
-            for n in effects {
-                ui.push_id(&n.id, |ui| {
-                    theme::card(ui, "", |ui| {
-                        let name = self.title(n);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.strong(&name);
-                            if ui.button("Show in Patch").clicked() {
-                                self.frame_node(n);
-                            }
-                            self.toggle_mix(ui, n, "effect");
-                        });
-                        if g.links_to(&n.id).count() > 1 {
-                            ui.label("Multiple inputs · Changes may affect other sources.");
+        egui::Frame::new()
+            .fill(theme::CARD)
+            .inner_margin(8)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                for id in [CALL, HEADPHONES] {
+                    if let Some(n) = g.node(id) {
+                        if id == HEADPHONES {
+                            ui.separator();
                         }
-                        if !n.enabled && matches!(n.kind, NodeKind::Vocoder { .. }) {
-                            ui.label("Bypassed · Voice passes through without the carrier.");
-                        }
-                        if let NodeKind::Plugin { .. } = n.kind {
-                            ui.collapsing("Adjust effect", |ui| self.plugin_controls(ui, &n.id));
-                        }
-                    });
-                });
-            }
-        }
+                        ui.push_id(id, |ui| self.channel(ui, &g, n, compact));
+                    }
+                }
+            });
     }
-    fn frame_node(&mut self, n: &Node) {
-        self.patch.selected = [n.id.clone()].into();
-        self.patch.cable = None;
-        self.mix.focus = Some(n.id.clone());
-        self.view = View::Patch;
-    }
-    fn mix_row(&mut self, ui: &mut Ui, g: &Graph, n: &Node) {
-        let tint = theme::node_color(&n.kind);
+    fn channel(&mut self, ui: &mut Ui, g: &Graph, n: &Node, compact: bool) {
         let id = n.id.as_str();
+        let output = matches!(id, CALL | HEADPHONES);
+        let tint = theme::node_color(&n.kind);
         let name = match id {
-            MIC => "My voice".into(),
-            HEADPHONES => "Local playback".into(),
-            CALL => self
-                .status
-                .as_ref()
-                .map_or("Mico Mic".into(), |s| s.virtual_mic.clone()),
+            MIC => "My microphone".into(),
+            CALL => "Mico Mic".into(),
             _ => self.title(n),
         };
-        theme::card(ui, "", |ui| {
-            ui.spacing_mut().item_spacing.y = 8.;
-            ui.horizontal_wrapped(|ui| {
-                if let NodeKind::Application { application, .. } = &n.kind {
-                    self.app_icons.show(ui, application);
-                }
-                ui.label(RichText::new(&name).color(tint).strong().size(17.));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if id != CALL {
-                        self.toggle_mix(
-                            ui,
-                            n,
-                            match id {
-                                MIC => "voice",
-                                HEADPHONES => "playback",
-                                _ => "source",
-                            },
-                        );
-                    }
-                    if ui.button("Show in Patch").clicked() {
-                        self.frame_node(n);
-                    }
-                });
-            });
-            if id == MIC || id == HEADPHONES {
-                let mic = id == MIC;
-                let dev = self.status.as_ref().and_then(|s| {
-                    if mic {
-                        s.mic.as_ref()
+        let status = self.status.as_ref();
+        let mut sub = match id {
+            CALL if self.virtual_mic_unavailable() => "Device unavailable".into(),
+            CALL => status.map_or_else(
+                || "Connecting…".into(),
+                |s| {
+                    if s.consumers == 0 {
+                        "Ready".into()
+                    } else if s.mic_listeners.is_empty() {
+                        "In use".into()
                     } else {
-                        s.monitor.as_ref()
+                        s.mic_listeners.join(", ")
                     }
-                });
-                let current = dev.map_or_else(|| "none".into(), |d| d.name.clone());
-                if let Some(choice) = self.device_combo(
-                    ui,
-                    "mix-device",
-                    if mic { "source" } else { "sink" },
-                    &current,
-                    if mic {
-                        "Microphone device"
-                    } else {
-                        "Local playback device"
-                    },
-                ) {
-                    if mic {
-                        self.end_check();
-                        self.mix.detected = None;
-                    }
-                    self.link.send(if mic {
-                        Request::SetMic { device: choice }
-                    } else {
-                        Request::SetMonitor { device: choice }
-                    });
-                }
-                if current == "none" && self.status.is_some() {
-                    ui.colored_label(
-                        theme::WARN,
-                        if mic {
-                            "Choose an input to use your voice."
-                        } else {
-                            "Choose a playback device to listen locally."
-                        },
-                    );
-                }
-            }
-            if id == CALL {
-                let msg = match &self.status {
-                    None => "Checking the device…".into(),
-                    Some(_) if self.virtual_mic_unavailable() => {
-                        "Device unavailable · Open Session details".into()
-                    }
-                    Some(s) if s.consumers == 0 => {
-                        format!("Choose {name} as the microphone in your call app.")
-                    }
-                    Some(s) if !s.mic_listeners.is_empty() => {
-                        format!("In use by {}", s.mic_listeners.join(", "))
-                    }
-                    Some(_) => "In use · App name unavailable".into(),
-                };
-                ui.label(msg);
-            }
-            self.gain_bar(ui, n, "Level", if id == MIC { 24. } else { 12. });
-            let level = match id {
+                },
+            ),
+            HEADPHONES => status
+                .and_then(|s| s.monitor.as_ref())
+                .map_or("No device".into(), |m| m.description.clone()),
+            _ => self.route_text(g, id),
+        };
+        let level = if !self.mix.fresh() {
+            Default::default()
+        } else {
+            match id {
                 CALL => self.meters.output,
                 HEADPHONES => self.meters.monitor,
                 _ => self
                     .port_level(g, &Endpoint::new(id, "out"), true)
                     .unwrap_or_default(),
-            };
-            let level = if self.mix.fresh() {
-                level
-            } else {
-                Default::default()
-            };
-            meter(ui, level.peak, level.rms, &format!("{name} signal"), 7.);
-            if id == CALL {
-                ui.label(if !self.mix.fresh() {
-                    "Waiting for meter data"
-                } else if self
-                    .mix
-                    .output_activity
-                    .is_some_and(|t| t.elapsed() < Duration::from_millis(850))
-                {
-                    "Output active"
-                } else {
-                    "No recent signal"
-                });
             }
-            if source(n) {
-                self.destinations(ui, g, id);
-            }
-            if id == MIC {
-                self.check_input(ui);
-            }
-            if n.kind.is_board() {
-                ui.horizontal_wrapped(|ui| {
-                    if ui
-                        .button(if self.is_player(id) {
-                            "Open player"
+        };
+        if level.peak >= 0. {
+            sub = format!("Clipping · {sub}");
+        }
+        if id == MIC
+            && let Some(device) = status.and_then(|s| s.mic.as_ref())
+        {
+            sub = format!("{}  ·  {sub}", device.description);
+        }
+        let width = ui.available_width();
+        let controls = |app: &mut Self, ui: &mut Ui, w: f32| {
+            ui.allocate_ui(egui::vec2(w * 0.40, 22.), |ui| {
+                meter(ui, level.peak, level.rms, &format!("{name} signal"), 8.);
+            });
+            ui.allocate_ui(egui::vec2(w * 0.60 - 12., 22.), |ui| {
+                app.gain_bar(ui, n, "Level", if id == MIC { 24. } else { 12. })
+            });
+        };
+        ui.add_space(5.);
+        ui.horizontal(|ui| {
+            ui.set_height(42.);
+            let label_w = if compact { width - 168. } else { width * 0.30 };
+            ui.allocate_ui_with_layout(
+                egui::vec2(label_w, 42.),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_width(label_w);
+                    ui.horizontal(|ui| {
+                        if let NodeKind::Application { application, .. } = &n.kind {
+                            self.app_icons.show(ui, application);
+                        }
+                        if self.capturing(id) {
+                            ui.colored_label(theme::LIVE, "● REC");
+                        }
+                        if matches!(id, MIC | CALL) {
+                            self.mic_icon(ui, n, g, &name);
+                        }
+                        let open = self.mix.expanded.contains(id);
+                        let prefix = if output {
+                            ""
+                        } else if open {
+                            "−  "
                         } else {
-                            "Open sounds"
-                        })
-                        .clicked()
+                            "+  "
+                        };
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new(format!("{prefix}{name}"))
+                                        .size(15.)
+                                        .strong()
+                                        .color(tint),
+                                )
+                                .frame(false)
+                                .truncate(),
+                            )
+                            .clicked()
+                        {
+                            if output {
+                                self.jump_to(id);
+                            } else if !self.mix.expanded.remove(id) {
+                                self.mix.expanded.insert(id.into());
+                            }
+                        }
+                    });
+                    ui.add(
+                        egui::Label::new(RichText::new(&sub).size(11.).color(
+                            if level.peak >= 0. {
+                                theme::WARN
+                            } else {
+                                theme::DIM
+                            },
+                        ))
+                        .truncate(),
+                    )
+                    .on_hover_text(&sub);
+                },
+            );
+            if !compact {
+                controls(self, ui, width - label_w - 182.);
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.menu_button("•••", |ui| {
+                    if ui.button("Show in Patch").clicked() {
+                        self.jump_to(id);
+                        ui.close();
+                    }
+                    if ui.button("Reset level").clicked() {
+                        let req = self.patch.set_node(
+                            id,
+                            NodePatch {
+                                gain_db: Some(0.),
+                                ..Default::default()
+                            },
+                        );
+                        self.send(req);
+                        self.patch.end_gesture();
+                        ui.close();
+                    }
+                    if n.kind.recordable()
+                        && ui
+                            .add_enabled(
+                                self.recorder.take.is_none(),
+                                egui::Button::new("Record output"),
+                            )
+                            .clicked()
                     {
+                        self.start_take(id);
+                        ui.close();
+                    }
+                });
+                self.toggle_mix(
+                    ui,
+                    n,
+                    match id {
+                        MIC => "voice",
+                        CALL => "output",
+                        HEADPHONES => "local",
+                        _ => "source",
+                    },
+                );
+            });
+        });
+        if compact {
+            ui.horizontal(|ui| controls(self, ui, width));
+        }
+        if !output && self.mix.expanded.contains(id) {
+            ui.indent("chain", |ui| {
+                if id == MIC {
+                    self.check_input(ui);
+                }
+                if n.kind.is_board() {
+                    if ui.button("Open sounds").clicked() {
                         self.open_board(id);
                     }
-                    let count = self.board_clips(id).count();
-                    ui.label(format!("{count} clips"));
-                    if count == 0
-                        && !self.is_player(id)
-                        && ui.button("Add starter sounds").clicked()
-                    {
-                        self.add_starters(id);
+                    for r in self.now_playing.compact(ui, &self.clips, id) {
+                        self.link.send(r);
                     }
-                });
-                self.favorites_strip(ui, id);
-                for req in self.now_playing.compact(ui, &self.clips, id) {
-                    self.link.send(req);
                 }
-            }
-            if let NodeKind::Application { exclusive, .. } = n.kind {
-                ui.label(if exclusive {
-                    "Normal app playback redirected to Mico"
-                } else {
-                    "Also plays through its usual device"
-                });
-            }
-        });
+                let from = Endpoint::new(id, "out");
+                for idx in g.order().unwrap_or_default() {
+                    let fx = &g.nodes[idx];
+                    if fx.kind.group() != Group::Effects || !g.reaches(&from, &fx.id) {
+                        continue;
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(self.title(fx));
+                        if g.nodes
+                            .iter()
+                            .filter(|s| {
+                                source(s) && g.reaches(&Endpoint::new(&s.id, "out"), &fx.id)
+                            })
+                            .count()
+                            > 1
+                        {
+                            ui.label("Shared");
+                        }
+                        self.toggle_mix(ui, fx, "effect");
+                    });
+                }
+            });
+        }
+        ui.add_space(4.);
+    }
+    pub(crate) fn jump_to(&mut self, id: &str) {
+        self.patch.selected = [id.to_owned()].into();
+        self.patch.cable = None;
+        self.mix.focus = Some(id.to_owned());
+        self.view = View::Patch;
     }
     pub(crate) fn destinations(&self, ui: &mut Ui, g: &Graph, id: &str) {
+        ui.label(self.route_text(g, id));
+    }
+    fn route_text(&self, g: &Graph, id: &str) -> String {
         let g = self.patch.live.as_ref().map_or(g, |info| &info.graph);
         let mut names = Vec::new();
         for (dest, label) in [(CALL, "Mico Mic"), (HEADPHONES, "Local playback")] {
@@ -432,13 +468,13 @@ impl MicoApp {
                 Route::None => {}
             }
         }
-        ui.label(if names.is_empty() {
+        if names.is_empty() {
             "No output connected".into()
         } else {
             format!("To  {}", names.join("  ·  "))
-        });
+        }
     }
-    fn check_input(&mut self, ui: &mut Ui) {
+    pub(crate) fn check_input(&mut self, ui: &mut Ui) {
         let testing = self.mix.check.is_some();
         if self.consumers() > 0 && !testing {
             ui.label("An app is using Mico Mic. This check does not mute it.");

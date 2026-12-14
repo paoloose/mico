@@ -262,27 +262,6 @@ impl MicoApp {
         }
     }
 
-    /// Keep the input active while tuning plugins before a call.
-    pub(crate) fn mic_test_button(&mut self, ui: &mut Ui) {
-        let label = if self.fx.testing {
-            "Stop test"
-        } else {
-            "Test mic"
-        };
-        if ui
-            .add(egui::Button::new(label).selected(self.fx.testing))
-            .on_hover_text(
-                "Keep the microphone open while you check its level and tune your plugins.",
-            )
-            .clicked()
-        {
-            self.fx.testing = !self.fx.testing;
-            self.link.send(Request::HoldMic {
-                on: self.fx.testing,
-            });
-        }
-    }
-
     pub(crate) fn plugin_controls(&mut self, ui: &mut Ui, effect: &str) {
         let Some(i) = self.fx.effects.iter().position(|e| e.id == effect) else {
             ui.label(RichText::new("This plugin was removed.").color(theme::DIM));

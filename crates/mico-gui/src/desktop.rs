@@ -21,6 +21,8 @@ pub struct NodePos {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Desktop {
+    pub favorite_modules: BTreeSet<String>,
+    pub recent_modules: Vec<String>,
     pub desktop_version: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recording_folder: Option<std::path::PathBuf>,
@@ -48,6 +50,8 @@ pub struct Desktop {
 impl Default for Desktop {
     fn default() -> Self {
         Self {
+            favorite_modules: Default::default(),
+            recent_modules: vec![],
             desktop_version: DESKTOP_VERSION,
             last_view: None,
             last_board: None,

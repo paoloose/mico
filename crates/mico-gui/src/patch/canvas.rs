@@ -154,9 +154,6 @@ impl MicoApp {
             self.patch.rects.is_empty() && !graph.nodes.is_empty() && self.patch.view == Rect::ZERO;
         let mut view = self.patch.view;
         let space = ui.input(|i| i.key_down(egui::Key::Space)) && !ui.ctx().text_edit_focused();
-        if ui.available_width() < 740. {
-            ui.small("Space + drag to pan · Ctrl + scroll to zoom · Home to fit");
-        }
         let canvas_rect = ui.available_rect_before_wrap();
         ui.painter().rect_filled(canvas_rect, 0.0, theme::CANVAS);
         let middle = egui::PointerButton::Middle;
@@ -234,6 +231,45 @@ impl MicoApp {
             self.paint_hint(ui);
 
             self.selected_cable_controls(ui, &graph, &ports);
+            if !panning
+                && self.patch.spawn.is_none()
+                && self.patch.moving.is_none()
+                && let Some(id) = self
+                    .patch
+                    .hover_cable
+                    .clone()
+                    .or_else(|| self.patch.cable.clone())
+                && let Some(l) = graph.link(&id)
+                && l.to.port != "notes"
+                && let Some(a) = ports.iter().find(|p| p.output && p.end == l.from)
+                && let Some(b) = ports.iter().find(|p| !p.output && p.end == l.to)
+            {
+                let mid = bezier_point(&bezier(a.center, b.center), 0.5);
+                let pos = if self.patch.cable.as_ref() == Some(&id) {
+                    mid - vec2(0., 37.)
+                } else {
+                    mid
+                };
+                let rect = Rect::from_center_size(
+                    pos,
+                    Vec2::splat(26. / to_screen.scaling.clamp(0.5, 1.)),
+                );
+                if !self.patch.rects.values().any(|r| r.intersects(rect)) {
+                    let plus = ui.put(
+                        rect,
+                        egui::Button::new(
+                            egui::RichText::new("+").size(18.).color(theme::ON_ACCENT),
+                        )
+                        .corner_radius(30)
+                        .fill(theme::accent()),
+                    );
+                    if plus.on_hover_text("Insert module on this cable").clicked() {
+                        let mut spawn = Spawn::new(mid, to_screen * pos);
+                        spawn.on_cable = Some(id);
+                        self.open_spawn(spawn);
+                    }
+                }
+            }
             self.paint_wire(ui, &ports);
             if let Some((a, b)) = self.patch.lasso {
                 let r = Rect::from_two_pos(a, b);
@@ -371,7 +407,6 @@ impl MicoApp {
         }
         // keep the module rectangles of nodes that still exist
         self.patch.rects.retain(|id, _| graph.node(id).is_some());
-        self.patch_help(ui, canvas_rect);
     }
 
     /// A map of the whole patch in the corner, shown while some module is out of view.
@@ -440,21 +475,6 @@ impl MicoApp {
                     .map(|at| world.min + (at - map.min) / scale)
             })
             .inner
-    }
-
-    fn patch_help(&self, ui: &Ui, canvas: Rect) {
-        if canvas.width() < 740. {
-            return;
-        }
-        let text = "Right-click or type to add · Drag from a port to connect · Middle mouse or \
-                    Space + drag to pan · Ctrl + scroll to zoom · Home to see everything";
-        ui.painter().text(
-            canvas.left_bottom() + vec2(10.0, -8.0),
-            egui::Align2::LEFT_BOTTOM,
-            text,
-            egui::FontId::proportional(10.5),
-            theme::DIM.gamma_multiply(0.8),
-        );
     }
 
     fn paint_grid(&self, ui: &Ui) {
@@ -543,6 +563,11 @@ impl MicoApp {
         replaced: Option<&str>,
     ) {
         let painter = ui.painter();
+        let focus = self
+            .patch
+            .hover_cable
+            .as_deref()
+            .and_then(|id| graph.link(id));
         for (index, l) in graph.links.iter().enumerate() {
             if Some(l.id.as_str()) == replaced {
                 continue;
@@ -578,12 +603,29 @@ impl MicoApp {
             } else {
                 1.8 + 1.6 * lively + if hovered { 1.5 } else { 0.0 }
             };
+            let color = if focus.is_some_and(|f| {
+                f.id != l.id
+                    && !graph.reaches(&l.from, &f.from.node)
+                    && !graph.reaches(&f.from, &l.to.node)
+            }) {
+                color.gamma_multiply(0.36)
+            } else {
+                color
+            };
             let color = if hovered && !selected {
                 theme::mix(color, Color32::WHITE, 0.3)
             } else {
                 color
             };
             let mut pts = bezier(a.center, b.center);
+            if progress.is_empty()
+                && lively > 0.1
+                && ui.style().animation_time > 0.
+                && (hovered || selected)
+            {
+                let t = ui.input(|i| (i.time * 0.7).fract() as f32);
+                painter.circle_filled(bezier_point(&pts, t), 2.5 + lively, theme::TEXT);
+            }
             if let Some(&t) = progress.get(index) {
                 if t <= 0.0 {
                     continue;

@@ -593,6 +593,44 @@ impl MicoApp {
                 }
             });
         }
+        if node
+            .kind
+            .outputs()
+            .iter()
+            .any(|p| p.name == "out" && p.channels > 0)
+        {
+            ui.menu_button("Connect to…", |ui| {
+                let mut count = 0;
+                for other in &graph.nodes {
+                    for input in other.kind.inputs().iter().filter(|p| p.channels > 0) {
+                        let from = mico_graph::Endpoint::new(&id, "out");
+                        let to = mico_graph::Endpoint::new(&other.id, input.name);
+                        if graph.links.iter().any(|l| l.from == from && l.to == to) {
+                            continue;
+                        }
+                        let mut next = graph.clone();
+                        next.connect(&from, &to);
+                        if !mico_graph::validate(&next).is_empty() {
+                            continue;
+                        }
+                        count += 1;
+                        if ui
+                            .button(format!("{} · {}", self.title(other), input.name))
+                            .clicked()
+                        {
+                            self.pin_layout();
+                            let req = self.patch.edit(|g| *g = next);
+                            self.send(req);
+                            ui.close();
+                            return;
+                        }
+                    }
+                }
+                if count == 0 {
+                    ui.label("No available inputs");
+                }
+            });
+        }
         if !unconnected && ui.button("Disconnect").clicked() {
             let r = self
                 .patch
@@ -637,6 +675,16 @@ impl MicoApp {
     }
 
     fn reset_controls(&mut self, node: &Node) {
+        if node.source_gain_db != 0. {
+            self.live(
+                &node.id,
+                NodePatch {
+                    gain_db: Some(0.),
+                    ..Default::default()
+                },
+                true,
+            );
+        }
         let mut kind = node.kind.clone();
         match &mut kind {
             NodeKind::Plugin { .. } => {
@@ -695,7 +743,7 @@ impl MicoApp {
 
     /// A node's own level as a value bar.
     pub(crate) fn gain_bar(&mut self, ui: &mut Ui, node: &Node, label: &str, max: f32) {
-        let Some(mut db) = node.kind.gain_db() else {
+        let Some(mut db) = node.gain_db() else {
             return;
         };
         let color = theme::node_color(&node.kind);
@@ -738,7 +786,7 @@ impl MicoApp {
         );
     }
 
-    fn mic_icon(&mut self, ui: &mut Ui, node: &Node, graph: &Graph, tip: &str) {
+    pub(crate) fn mic_icon(&mut self, ui: &mut Ui, node: &Node, graph: &Graph, tip: &str) {
         let (bounds, r) = ui.allocate_exact_size(Vec2::splat(22.), Sense::hover());
         r.on_hover_text(tip);
         if matches!(node.kind, NodeKind::MicoMic { .. }) {
@@ -803,7 +851,7 @@ impl MicoApp {
                 }
                 self.gain_bar(ui, node, "Level", 24.0);
                 self.port_meter(ui, graph, node, "out", true, "level");
-                self.mic_test_button(ui);
+                self.check_input(ui);
             }
             NodeKind::Soundboard { .. } => {
                 self.gain_bar(ui, node, "Level", 12.0);
@@ -847,6 +895,7 @@ impl MicoApp {
                 application,
                 exclusive,
             } => {
+                self.gain_bar(ui, node, "Level", 12.);
                 ui.label(
                     RichText::new(application.display_name())
                         .size(11.0)
@@ -874,6 +923,7 @@ impl MicoApp {
                 }
             }
             NodeKind::Plugin { .. } => {
+                self.gain_bar(ui, node, "Level", 12.);
                 if self.fx.effects.iter().any(|e| e.id == node.id) {
                     ui.spacing_mut().slider_width = (ui.available_width() - 90.0).max(60.0);
                     self.plugin_controls(ui, &node.id);

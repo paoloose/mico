@@ -63,7 +63,7 @@ before installing the first update.
 
 ### Your first call
 
-1. Open **Mix**, choose your microphone under **My voice** and press **Check level**. Speak for up to six seconds. The check ends when you leave Mix. It does not record, play back or mute your voice. If a call is already using Mico Mic, it can still hear you.
+1. Open **Patch**, choose your microphone on the **Microphone** module and press **Check level**. Speak for up to six seconds. The check ends automatically or when you open Sounds or Settings. It does not record, play back or mute your voice. If a call is already using Mico Mic, it can still hear you.
 2. In your call app, select the input named on the **Mico Mic** card. **In use** means an app has opened the device. Watch the output meter to see whether audio is reaching it. The other app can still apply its own mute or noise suppression.
 3. Open **Sounds**. You can add three offline starter clips from an empty board or drop in audio files. **Preview locally** plays up to five seconds through your selected playback device, outside the patch. Use headphones to avoid speaker bleed. Clicking the pad itself plays through the destinations shown on the board. The default board goes to both you and the call.
 
@@ -73,9 +73,11 @@ Find the guide under **Settings → Getting started**.
 
 Opening the window turns Mico on. Click the status at the bottom left for **Session details**, including devices, connection, latency, listeners and warnings.
 
-**Mix** and **Patch** edit the same audio graph. Mix puts the source and output controls together. Choose **Show in Patch** to find a module and change its wiring. **Mute voice** affects the microphone source. **Mute Mico Mic** silences the entire virtual output, including pads, while local playback can continue. **Sounds** groups boards and players. **Settings** holds device and application preferences.
+**Patch** is the starting workspace. Use **Add** to browse installed modules, star favorites or search for a sound by purpose. Hover an audio cable and choose **+** to insert an effect. A module’s **Connect to…** menu offers compatible destinations.
 
-New profiles open in Mix. Existing desktop profiles start in Patch on upgrade. Mico remembers the last workspace and board. Closing Settings does not change the saved workspace.
+**Mix** controls that same patch during a call. The outputs stay in view as you scroll. Expand a source to see its effects or playback controls. Use **••• → Show in Patch** to change its wiring. **Mute voice** affects the microphone source. **Mute Mico Mic** silences the entire virtual output, including pads, while local playback can continue. **Sounds** groups boards and players. **Settings** holds device and application preferences.
+
+New profiles open in Patch. Mico remembers the last workspace and board. Closing Settings does not change the saved workspace.
 
 If you upgrade while Mico is running, the window checks the daemon’s protocol before
 showing controls. Choose **Restart audio server** when you are ready to interrupt audio.

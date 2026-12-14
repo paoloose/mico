@@ -279,13 +279,8 @@ impl MicoApp {
     /// Loads and saves module positions in `desktop.toml` at `path` (without one, they live
     /// in memory only).
     pub fn with_desktop_file(mut self, path: PathBuf) -> Self {
-        let first = !path.exists();
         self.desktop = crate::desktop::Desktop::load(&path);
-        self.view = self.desktop.last_view.clone().unwrap_or(if first {
-            crate::shell::View::Mix
-        } else {
-            crate::shell::View::Patch
-        });
+        self.view = self.desktop.last_view.clone().unwrap_or_default();
         self.patch.collapsed = self.desktop.collapsed.clone();
         if let Some([a, b, c, d]) = self.desktop.patch_view {
             self.patch.view = egui::Rect::from_min_max(egui::pos2(a, b), egui::pos2(c, d));
