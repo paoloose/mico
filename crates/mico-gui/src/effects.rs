@@ -317,20 +317,9 @@ impl MicoApp {
             ui.label(RichText::new("This plugin has no controls.").color(theme::DIM));
         }
         ui.push_id(("fx-controls", &e.id), |ui| {
-            // Keep performance controls reachable without unfolding 200+ parameters.
-            // Match stable CLAP ids, not display order, which can change with an update.
-            let quick: &[&str] = match e.plugin.as_str() {
-                "clap:com.duckdsp.quackapella" => &["200", "202", "300", "605", "606", "2"],
-                _ => &[],
-            };
-            for key in quick {
-                if let Some(k) = e.params.iter().position(|p| p.key == *key) {
-                    self.param_row(ui, i, k);
-                }
-            }
             let mut rows = |ui: &mut Ui| {
                 for k in 0..e.params.len() {
-                    if i < self.fx.effects.len() && !quick.contains(&e.params[k].key.as_str()) {
+                    if i < self.fx.effects.len() {
                         self.param_row(ui, i, k);
                     }
                 }
@@ -338,12 +327,7 @@ impl MicoApp {
             // a plugin with hundreds of controls (Vital) keeps them folded; the rest show
             // them in the module
             if e.params.len() > MANY_PARAMS {
-                let label = if quick.is_empty() {
-                    format!("Plugin parameters ({})", e.params.len())
-                } else {
-                    "More parameters".to_string()
-                };
-                ui.collapsing(label, rows);
+                ui.collapsing(format!("Plugin parameters ({})", e.params.len()), rows);
             } else {
                 rows(ui);
             }
