@@ -7,18 +7,31 @@ use crate::{
 use egui::{Align2, Color32, FontId, Sense, Stroke, Ui, vec2};
 use mico_ipc::EffectInfo;
 
-const PRESETS: &[(&str, [f32; 10])] = &[
-    ("Clean", [0., 0., 0., 7., 0., 0., 0., 0., 0., 100.]),
-    ("Deep", [-4., -2., 0., 7., 0., 0., 0., 0., 12., 100.]),
-    ("Choir", [0., 0., 85., 7., 54., 0., 0., 12., 33., 100.]),
-    ("Droid", [0., 2., 100., 12., 15., 32., 58., 17., 7., 100.]),
+// Indexed by stable CLAP id. 5 and 6 were removed.
+const PRESETS: &[(&str, [f32; 14])] = &[
+    (
+        "Clean",
+        [0., 0., 0., 7., 0., 0., 0., 0., 0., 100., 0., 0., 0., 35.],
+    ),
+    (
+        "Deep",
+        [-4., -2., 0., 7., 0., 0., 0., 0., 12., 100., 0., 0., 0., 35.],
+    ),
+    (
+        "Choir",
+        [
+            0., 0., 85., 7., 54., 0., 0., 12., 33., 100., 0., 1., 3., 35.,
+        ],
+    ),
+    (
+        "Hard tune",
+        [0., 0., 100., 7., 0., 0., 0., 9., 15., 100., 0., 0., 0., 0.],
+    ),
 ];
 
 impl MicoApp {
     pub(super) fn voice_panel(&mut self, ui: &mut Ui, i: usize, e: &EffectInfo) {
-        let amber = theme::ACCENT;
-        let teal = Category::Effects.color();
-        let lilac = Category::Utilities.color();
+        let tint = Category::Effects.color();
         ui.horizontal_wrapped(|ui| {
             for &(label, values) in PRESETS {
                 let selected = e.params.iter().zip(&e.values).all(|(p, v)| {
@@ -40,17 +53,39 @@ impl MicoApp {
             }
         });
         ui.add_space(2.);
-        for key in ["0", "1", "3"] {
-            self.voice_control(ui, i, e, key, amber, false);
+        for key in ["0", "1"] {
+            self.voice_control(ui, i, e, key, tint, false);
         }
-        for (keys, tint) in [(["2", "4", "5"], teal), (["6", "7", "8"], lilac)] {
-            ui.columns(3, |cols| {
-                for (col, key) in cols.iter_mut().zip(keys) {
-                    self.voice_control(col, i, e, key, tint, true);
-                }
-            });
+        ui.separator();
+        ui.horizontal(|ui| {
+            ui.spacing_mut().combo_width = 52.;
+            self.voice_control(ui, i, e, "10", tint, false);
+            ui.spacing_mut().combo_width = 108.;
+            self.voice_control(ui, i, e, "11", tint, false);
+        });
+        self.voice_control(ui, i, e, "2", tint, false);
+        self.voice_control(ui, i, e, "13", tint, false);
+        ui.separator();
+        ui.horizontal(|ui| {
+            ui.label("Harmony");
+            self.voice_control(ui, i, e, "12", tint, false);
+        });
+        if e.params
+            .iter()
+            .position(|p| p.key == "12")
+            .and_then(|k| e.values.get(k))
+            .copied()
+            .unwrap_or_default()
+            == 0.
+        {
+            self.voice_control(ui, i, e, "3", tint, false);
         }
-        self.voice_control(ui, i, e, "9", Category::Outputs.color(), false);
+        ui.columns(3, |cols| {
+            for (col, key) in cols.iter_mut().zip(["4", "7", "8"]) {
+                self.voice_control(col, i, e, key, tint, true);
+            }
+        });
+        self.voice_control(ui, i, e, "9", tint, false);
     }
 
     fn voice_control(
@@ -76,11 +111,55 @@ impl MicoApp {
         let r = ui
             .push_id(key, |ui| {
                 ui.add_enabled_ui(owner.is_none(), |ui| {
+                    let choices: &[&str] = match key {
+                        "10" => &[
+                            "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+                        ],
+                        "11" => &["Chromatic", "Major", "Minor"],
+                        "12" => &[
+                            "Custom",
+                            "Third",
+                            "Perfect fifth",
+                            "Triad",
+                            "Open triad",
+                            "Seventh",
+                            "Open seventh",
+                            "Octave up",
+                            "Octave down",
+                            "Octaves",
+                            "Octaves + fifth",
+                        ],
+                        _ => &[],
+                    };
+                    if !choices.is_empty() {
+                        let mut index = (v.round() as usize).min(choices.len() - 1);
+                        let response = egui::ComboBox::from_id_salt(key).show_index(
+                            ui,
+                            &mut index,
+                            choices.len(),
+                            |n| choices[n],
+                        );
+                        response.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::Role::ComboBox,
+                                ui.is_enabled(),
+                                &p.name,
+                            )
+                        });
+                        if response.changed() {
+                            v = index as f32;
+                        }
+                        return response.on_hover_text(&p.name);
+                    }
                     if dial {
                         return knob(ui, &p.name, &mut v, tint);
                     }
                     let bar = ValueBar::new(&p.name, &mut v, p.min, p.max)
-                        .unit(if key == "9" { "%" } else { "st" })
+                        .unit(match key {
+                            "9" | "2" => "%",
+                            "13" => "ms",
+                            _ => "st",
+                        })
                         .default_value(p.default)
                         .color(tint);
                     if key == "3" {

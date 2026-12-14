@@ -297,7 +297,7 @@ impl MicoApp {
             .iter()
             .filter_map(|(id, r)| {
                 let node = graph.node(id)?;
-                Some((*r, theme::Category::from(node.kind.group()).color()))
+                Some((*r, theme::node_color(&node.kind)))
             })
             .collect();
         if modules.iter().all(|(r, _)| view.contains_rect(*r)) {
@@ -555,7 +555,7 @@ impl MicoApp {
             let r = ui.interact(rect, id, Sense::click_and_drag());
             let name = port_name(&self.title(node), &p.end.port, p.output);
             r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
-            let color = crate::theme::Category::from(p.kind).color();
+            let color = theme::node_color(&node.kind);
             let wired = graph.links.iter().any(|l| {
                 if p.output {
                     l.from == p.end

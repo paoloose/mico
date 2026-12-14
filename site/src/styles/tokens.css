@@ -37,15 +37,15 @@
   --app-dim: #a2a2aa;
 
   /* signals */
-  --signal: #eec485;
-  --on-signal: #1e1612;
+  --signal: #c6a6f5;
+  --on-signal: #20172d;
   --live: #ee5f56;
   --ok: #5ad07e;
   --led-off: #2a2b30;
 
   /* cable colours, by module kind; each chapter of the page is drawn in one */
-  --cable-inputs: #e6a468;
-  --cable-sources: #d2a073;
+  --cable-inputs: #81c8f5;
+  --cable-sources: #899ff0;
   --cable-effects: #5fbcb5;
   --cable-utilities: #a089d6;
   --cable-outputs: #78c27e;

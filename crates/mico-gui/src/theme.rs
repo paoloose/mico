@@ -1,7 +1,7 @@
 //! Design tokens and the global style (ADR 0002, *Visual system*).
 //!
 //! Flat and dark: Bespoke's modules on GarageBand's charcoal. No gradients or shadows,
-//! soft corners, 1 px lines. One warm accent for selection and focus, green meters, and one
+//! soft corners, 1 px lines. One lavender accent for selection and focus, green meters, and one
 //! hue per node category, used only on module title bars, outlines and cables.
 
 use egui::{Color32, CornerRadius, Margin, Shadow, Stroke, Theme, Vec2};
@@ -23,9 +23,9 @@ pub const LINE: Color32 = Color32::from_rgb(0x3e, 0x3e, 0x46);
 pub const TEXT: Color32 = Color32::from_rgb(0xec, 0xea, 0xea);
 pub const DIM: Color32 = Color32::from_rgb(0xa2, 0xa2, 0xaa);
 /// Selection, focus and the value fill of controls.
-pub const ACCENT: Color32 = Color32::from_rgb(0xee, 0xc4, 0x85);
+pub const ACCENT: Color32 = Color32::from_rgb(0xc6, 0xa6, 0xf5);
 /// Text drawn on the accent.
-pub const ON_ACCENT: Color32 = Color32::from_rgb(0x1e, 0x16, 0x12);
+pub const ON_ACCENT: Color32 = Color32::from_rgb(0x20, 0x17, 0x2d);
 /// Tally light: something is recording Mico Mic.
 pub const LIVE: Color32 = Color32::from_rgb(0xee, 0x5f, 0x56);
 /// Meters and healthy state.
@@ -56,8 +56,8 @@ impl Category {
     /// Title bar, outline and cable color.
     pub fn color(self) -> Color32 {
         match self {
-            Category::Inputs => Color32::from_rgb(0xe6, 0xa4, 0x68),
-            Category::Sources => Color32::from_rgb(0xd2, 0xa0, 0x73),
+            Category::Inputs => Color32::from_rgb(0x81, 0xc8, 0xf5),
+            Category::Sources => Color32::from_rgb(0x89, 0x9f, 0xf0),
             Category::Effects => Color32::from_rgb(0x5f, 0xbc, 0xb5),
             Category::Utilities => Color32::from_rgb(0xa0, 0x89, 0xd6),
             Category::Outputs => Color32::from_rgb(0x78, 0xc2, 0x7e),
@@ -89,6 +89,15 @@ impl From<mico_graph::Group> for Category {
             mico_graph::Group::Utilities => Category::Utilities,
             mico_graph::Group::Outputs => Category::Outputs,
         }
+    }
+}
+
+/// Only the virtual mic uses the brand color. Other sinks keep their output hue.
+pub fn node_color(kind: &mico_graph::NodeKind) -> Color32 {
+    if matches!(kind, mico_graph::NodeKind::MicoMic { .. }) {
+        ACCENT
+    } else {
+        Category::from(kind.group()).color()
     }
 }
 

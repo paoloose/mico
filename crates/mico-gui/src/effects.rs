@@ -319,10 +319,11 @@ impl MicoApp {
             ui.label(RichText::new("This plugin has no controls.").color(theme::DIM));
         }
         ui.push_id(("fx-controls", &e.id), |ui| {
-            if e.plugin == "clap:site.paoloose.apps.mico.voice" && e.params.len() == 10 {
+            if e.plugin == "clap:site.paoloose.apps.mico.voice" && e.params.len() == 12 {
                 self.voice_panel(ui, i, &e);
                 return;
             }
+            ui.visuals_mut().selection.bg_fill = theme::Category::Effects.color();
             let mut rows = |ui: &mut Ui| {
                 for k in 0..e.params.len() {
                     if i < self.fx.effects.len() {

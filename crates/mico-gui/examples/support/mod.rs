@@ -342,28 +342,23 @@ fn effects(voice: bool) -> Vec<EffectInfo> {
         e.name = "Voice Tweaker".into();
         e.plugin = "clap:site.paoloose.apps.mico.voice".into();
         e.params = [
-            "Pitch", "Formant", "Tune", "Interval", "Harmony", "Robot", "Vocoder", "Echo", "Room",
-            "Mix",
+            (0, "Pitch", -12., 12.),
+            (1, "Formant", -7., 7.),
+            (2, "Auto Pitch", 0., 100.),
+            (3, "Interval", -12., 12.),
+            (4, "Harmony", 0., 100.),
+            (7, "Delay", 0., 100.),
+            (8, "Reverb", 0., 100.),
+            (9, "Mix", 0., 100.),
+            (10, "Key", 0., 11.),
+            (11, "Scale", 0., 2.),
+            (12, "Voicing", 0., 10.),
+            (13, "Retune", 0., 200.),
         ]
         .iter()
-        .enumerate()
-        .map(|(i, name)| {
-            let span = match i {
-                0 | 3 => 12.,
-                1 => 7.,
-                _ => 0.,
-            };
-            param(
-                &i.to_string(),
-                name,
-                -span,
-                if span > 0. { span } else { 100. },
-                "",
-                ParamKind::Float,
-            )
-        })
+        .map(|(i, name, min, max)| param(&i.to_string(), name, *min, *max, "", ParamKind::Float))
         .collect();
-        e.values = vec![-2., 1., 75., 7., 42., 0., 18., 22., 35., 85.];
+        e.values = vec![0., 0., 85., 7., 54., 12., 33., 100., 0., 1., 3., 35.];
         return vec![e];
     }
     vec![

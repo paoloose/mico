@@ -1265,7 +1265,8 @@ fn voice_presets_address_clap_ids_even_if_the_host_sorts_controls() {
     let mut voice = gate("B", 0., true);
     voice.plugin = "clap:site.paoloose.apps.mico.voice".into();
     voice.name = "Voice Tweaker".into();
-    voice.params = (0..10)
+    voice.params = (0..14)
+        .filter(|i| !matches!(i, 5 | 6))
         .rev()
         .map(|i| {
             let mut p = voice.params[0].clone();
@@ -1276,14 +1277,21 @@ fn voice_presets_address_clap_ids_even_if_the_host_sorts_controls() {
             p
         })
         .collect();
-    voice.values = vec![0.; 10];
+    voice.values = vec![0.; 12];
     mock.push(Incoming::Event(Event::Effects {
         effects: vec![voice],
     }));
     h.run_steps(4);
     h.get_by_label("Choir").click_accesskit();
     h.run_steps(3);
-    for (key, value) in [("2", 85.), ("3", 7.), ("4", 54.), ("9", 100.)] {
+    for (key, value) in [
+        ("2", 85.),
+        ("3", 7.),
+        ("4", 54.),
+        ("9", 100.),
+        ("11", 1.),
+        ("12", 3.),
+    ] {
         assert!(mock.sent().contains(&Request::SetEffectParam {
             effect: "B".into(),
             key: key.into(),

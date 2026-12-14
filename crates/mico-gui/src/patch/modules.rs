@@ -201,7 +201,7 @@ impl MicoApp {
         r.widget_info(|| {
             egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{name} module"))
         });
-        let cat = Category::from(node.kind.group());
+        let tint = theme::node_color(&node.kind);
         let selected = self.patch.selected.contains(&node.id);
         let level = self
             .meters
@@ -213,11 +213,7 @@ impl MicoApp {
         let p = ui.painter();
         let c = rect.center();
         let radius = super::ELEMENT / 2.0;
-        p.circle_filled(
-            c,
-            radius,
-            theme::mix(theme::CARD, cat.color(), 0.15 + 0.35 * lit),
-        );
+        p.circle_filled(c, radius, theme::mix(theme::CARD, tint, 0.15 + 0.35 * lit));
         let ring = if self.capturing(&node.id) {
             Stroke::new(2., theme::LIVE)
         } else if selected {
@@ -225,7 +221,7 @@ impl MicoApp {
         } else if r.hovered() {
             Stroke::new(1.0, theme::TEXT)
         } else {
-            Stroke::new(1.0, cat.color())
+            Stroke::new(1.0, tint)
         };
         p.circle_stroke(c, radius - 0.5, ring);
         let ink = if node.enabled {
@@ -264,7 +260,7 @@ impl MicoApp {
         let w = width_of(&self.desktop.widths, node);
         let preferred = self.desktop.heights.get(&node.id).copied();
         let mut body_height = 0.0;
-        let cat = Category::from(node.kind.group());
+        let tint = theme::node_color(&node.kind);
         let selected = self.patch.selected.contains(&node.id);
         let collapsed = self.patch.collapsed.contains(&node.id);
         let endpoint = mic_role(&node.kind).is_some();
@@ -273,9 +269,9 @@ impl MicoApp {
         } else if selected {
             theme::ACCENT
         } else if endpoint {
-            theme::mix(theme::LINE, cat.color(), 0.85)
+            theme::mix(theme::LINE, tint, 0.85)
         } else {
-            theme::mix(theme::LINE, cat.color(), 0.45)
+            theme::mix(theme::LINE, tint, 0.45)
         };
         let max = Rect::from_min_size(at, vec2(w, 4000.0));
         let id = node.id.clone();
@@ -293,7 +289,7 @@ impl MicoApp {
                     .show(ui, |ui| {
                         ui.set_width(w);
                         ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-                        let title = self.title_bar(ui, graph, node, cat, collapsed);
+                        let title = self.title_bar(ui, graph, node, tint, collapsed);
                         if !collapsed {
                             let min_h = Self::ports_height(&node.kind) - TITLE_H;
                             egui::Frame::new()
@@ -386,7 +382,7 @@ impl MicoApp {
         ui: &mut Ui,
         graph: &Graph,
         node: &Node,
-        cat: Category,
+        tint: egui::Color32,
         collapsed: bool,
     ) -> egui::Response {
         let w = ui.available_width();
@@ -407,9 +403,9 @@ impl MicoApp {
                 se: 0,
             },
             if role.is_some() {
-                theme::mix(theme::CARD, cat.color(), 0.32)
+                theme::mix(theme::CARD, tint, 0.32)
             } else {
-                cat.title_fill()
+                theme::mix(theme::CARD, tint, 0.28)
             },
         );
         let mut row = ui.new_child(
@@ -419,7 +415,7 @@ impl MicoApp {
         );
         let label = format!("{name} on");
         let on = node.enabled;
-        if enable_light(&mut row, on, cat.color(), &label).clicked() {
+        if enable_light(&mut row, on, tint, &label).clicked() {
             self.live(
                 &node.id,
                 NodePatch {
@@ -621,7 +617,7 @@ impl MicoApp {
         let Some(mut db) = node.kind.gain_db() else {
             return;
         };
-        let color = Category::from(node.kind.group()).color();
+        let color = theme::node_color(&node.kind);
         let r = ValueBar::db(label, &mut db, -60.0, max)
             .color(color)
             .show(ui);
