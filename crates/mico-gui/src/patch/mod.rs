@@ -96,7 +96,7 @@ pub(crate) fn module_width(kind: &NodeKind) -> f32 {
     }
 }
 /// Height of a module's title bar.
-pub(crate) const TITLE_H: f32 = 22.0;
+pub(crate) const TITLE_H: f32 = 28.0;
 /// First port row below the title, then one row every `PORT_STEP`.
 pub(crate) const PORT_TOP: f32 = TITLE_H + 12.0;
 pub(crate) const PORT_STEP: f32 = 18.0;

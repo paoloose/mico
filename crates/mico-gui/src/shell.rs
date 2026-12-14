@@ -96,10 +96,46 @@ impl MicoApp {
                 ui.add(egui::Image::from_texture(logo).fit_to_exact_size(size));
                 ui.label(RichText::new("Mico").size(16.0).strong());
                 ui.add_space(14.0);
-                self.tabs(ui);
+                egui::Frame::new()
+                    .fill(theme::CARD)
+                    .corner_radius(8)
+                    .inner_margin(3)
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 2.;
+                            self.tabs(ui);
+                        });
+                    });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if self.running() {
                         self.record_button(ui);
+                    }
+                    ui.separator();
+                    if self.view == View::Patch && self.running() {
+                        let redo = ui
+                            .add_enabled_ui(self.patch.can_redo(), |ui| {
+                                Icon::Redo.button(ui, "Redo")
+                            })
+                            .inner;
+                        if redo.clicked() {
+                            for r in self.patch.step(false) {
+                                self.link.send(r);
+                            }
+                        }
+                        let undo = ui
+                            .add_enabled_ui(self.patch.can_undo(), |ui| {
+                                Icon::Undo.button(ui, "Undo")
+                            })
+                            .inner;
+                        if undo.clicked() {
+                            for r in self.patch.step(true) {
+                                self.link.send(r);
+                            }
+                        }
+                        if Icon::Fit.button(ui, "Show everything").clicked() {
+                            self.fit_patch();
+                        }
+                        ui.separator();
                     }
                     let library =
                         ui.add(egui::Button::new("Plugin library").min_size(Vec2::new(0.0, 26.0)));
@@ -112,25 +148,6 @@ impl MicoApp {
                     }
                     if self.view != View::Patch || !self.running() {
                         return;
-                    }
-                    let redo = ui
-                        .add_enabled_ui(self.patch.can_redo(), |ui| Icon::Redo.button(ui, "Redo"))
-                        .inner;
-                    if redo.clicked() {
-                        for r in self.patch.step(false) {
-                            self.link.send(r);
-                        }
-                    }
-                    let undo = ui
-                        .add_enabled_ui(self.patch.can_undo(), |ui| Icon::Undo.button(ui, "Undo"))
-                        .inner;
-                    if undo.clicked() {
-                        for r in self.patch.step(true) {
-                            self.link.send(r);
-                        }
-                    }
-                    if Icon::Fit.button(ui, "Show everything").clicked() {
-                        self.fit_patch();
                     }
                     let add = ui.add(
                         egui::Button::new(RichText::new("+  Add").color(theme::ON_ACCENT).strong())
@@ -255,36 +272,22 @@ impl MicoApp {
         for (view, label, color) in tabs {
             let on = self.view == view;
             let r = ui.add(
-                egui::Button::new(RichText::new(&label).color(if on {
-                    theme::TEXT
-                } else {
-                    theme::DIM
-                }))
-                .fill(if on {
-                    theme::CARD
-                } else {
-                    egui::Color32::TRANSPARENT
-                })
-                .stroke(egui::Stroke::new(
-                    1.0,
-                    if on {
-                        theme::LINE
+                egui::Button::new(RichText::new(&label).color(if on { color } else { theme::DIM }))
+                    .fill(if on {
+                        theme::mix(theme::CARD, color, 0.23)
                     } else {
                         egui::Color32::TRANSPARENT
-                    },
-                ))
-                .min_size(Vec2::new(0.0, 26.0)),
+                    })
+                    .stroke(egui::Stroke::new(
+                        1.0,
+                        if on {
+                            theme::LINE
+                        } else {
+                            egui::Color32::TRANSPARENT
+                        },
+                    ))
+                    .min_size(Vec2::new(0.0, 26.0)),
             );
-            if on {
-                let b = r.rect;
-                ui.painter().line_segment(
-                    [
-                        b.left_bottom() + Vec2::new(4.0, -1.0),
-                        b.right_bottom() + Vec2::new(-4.0, -1.0),
-                    ],
-                    egui::Stroke::new(2.0, color),
-                );
-            }
             r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, &label));
             if r.clicked() {
                 self.view = view;

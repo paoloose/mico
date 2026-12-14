@@ -28,16 +28,16 @@
   /* the app, in every theme */
   --stage: #0b0c0b;
   --app-bg: #111114;
-  --app-canvas: #17181b;
+  --app-canvas: #141419;
   --app-dot: #27272e;
-  --app-card: #212126;
-  --app-control: #2c2b32;
-  --app-line: #393840;
+  --app-card: #23232a;
+  --app-control: #32313b;
+  --app-line: #474652;
   --app-text: #f2eeef;
-  --app-dim: #a4a1ac;
+  --app-dim: #b9b6c1;
 
   /* signals */
-  --signal: #d6b6ca;
+  --signal: #ebc5da;
   --on-signal: #211820;
   --live: #f37470;
   --ok: #77d1a1;
@@ -46,9 +46,9 @@
   /* cable colours, by module kind; each chapter of the page is drawn in one */
   --cable-inputs: #f2bd96;
   --cable-sources: #da96ac;
-  --cable-effects: #76bdbb;
+  --cable-effects: #84d1ca;
   --cable-utilities: #b6a3dc;
-  --cable-outputs: #8ac693;
+  --cable-outputs: #96dcad;
 
   /* type */
   --rose: light-dark(#78445e, #d6b6ca);

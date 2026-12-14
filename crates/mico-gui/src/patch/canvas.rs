@@ -559,7 +559,8 @@ impl MicoApp {
                 painter.rect_filled(sq, 1.0, fill);
                 painter.rect_stroke(sq, 1.0, stroke, egui::StrokeKind::Middle);
             } else {
-                painter.circle_filled(p.center, PORT_R, fill);
+                painter.circle_filled(p.center, PORT_R + 2., theme::BG);
+                painter.circle_filled(p.center, PORT_R - 2., fill);
                 painter.circle_stroke(p.center, PORT_R, stroke);
             }
             if r.hovered() {

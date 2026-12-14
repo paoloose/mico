@@ -1,7 +1,7 @@
 //! Design tokens and the global style (ADR 0002, *Visual system*).
 //!
 //! Flat and dark: Bespoke's modules on GarageBand's charcoal. No gradients or shadows,
-//! 3 px corners, 1 px lines. One warm accent for selection and focus, green meters, and one
+//! soft corners, 1 px lines. One warm accent for selection and focus, green meters, and one
 //! hue per node category, used only on module title bars, outlines and cables.
 
 use egui::{Color32, CornerRadius, Margin, Shadow, Stroke, Theme, Vec2};
@@ -9,21 +9,21 @@ use egui::{Color32, CornerRadius, Margin, Shadow, Stroke, Theme, Vec2};
 /// Window background and bars.
 pub const BG: Color32 = Color32::from_rgb(0x11, 0x11, 0x14);
 /// The patch canvas behind the modules.
-pub const CANVAS: Color32 = Color32::from_rgb(0x17, 0x18, 0x1b);
+pub const CANVAS: Color32 = Color32::from_rgb(0x14, 0x14, 0x19);
 /// Dots of the canvas grid.
 pub const CANVAS_DOT: Color32 = Color32::from_rgb(0x27, 0x27, 0x2e);
 /// Module bodies, panels and windows.
-pub const CARD: Color32 = Color32::from_rgb(0x21, 0x21, 0x26);
+pub const CARD: Color32 = Color32::from_rgb(0x23, 0x23, 0x2a);
 /// Controls at rest.
-pub const CONTROL: Color32 = Color32::from_rgb(0x2c, 0x2b, 0x32);
+pub const CONTROL: Color32 = Color32::from_rgb(0x32, 0x31, 0x3b);
 /// Controls under the pointer.
 pub const CONTROL_HOVER: Color32 = Color32::from_rgb(0x3b, 0x39, 0x42);
 /// Hairlines between things.
-pub const LINE: Color32 = Color32::from_rgb(0x39, 0x38, 0x40);
+pub const LINE: Color32 = Color32::from_rgb(0x47, 0x46, 0x52);
 pub const TEXT: Color32 = Color32::from_rgb(0xf2, 0xee, 0xef);
-pub const DIM: Color32 = Color32::from_rgb(0xa4, 0xa1, 0xac);
+pub const DIM: Color32 = Color32::from_rgb(0xb9, 0xb6, 0xc1);
 /// Selection, focus and the value fill of controls.
-pub const ACCENT: Color32 = Color32::from_rgb(0xd6, 0xb6, 0xca);
+pub const ACCENT: Color32 = Color32::from_rgb(0xeb, 0xc5, 0xda);
 /// Text drawn on the accent.
 pub const ON_ACCENT: Color32 = Color32::from_rgb(0x21, 0x18, 0x20);
 /// Tally light: something is recording Mico Mic.
@@ -58,15 +58,15 @@ impl Category {
         match self {
             Category::Inputs => Color32::from_rgb(0xf2, 0xbd, 0x96),
             Category::Sources => Color32::from_rgb(0xda, 0x96, 0xac),
-            Category::Effects => Color32::from_rgb(0x76, 0xbd, 0xbb),
+            Category::Effects => Color32::from_rgb(0x84, 0xd1, 0xca),
             Category::Utilities => Color32::from_rgb(0xb6, 0xa3, 0xdc),
-            Category::Outputs => Color32::from_rgb(0x8a, 0xc6, 0x93),
+            Category::Outputs => Color32::from_rgb(0x96, 0xdc, 0xad),
         }
     }
 
     /// The color darkened for a title bar background.
     pub fn title_fill(self) -> Color32 {
-        mix(CARD, self.color(), 0.35)
+        mix(CARD, self.color(), 0.22)
     }
 
     pub fn label(self) -> &'static str {
@@ -99,7 +99,7 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
 }
 
 /// Corner radius of controls and modules.
-pub const RADIUS: u8 = 3;
+pub const RADIUS: u8 = 5;
 
 /// Installs the dark style for every theme the platform may ask for.
 pub fn apply(ctx: &egui::Context) {
