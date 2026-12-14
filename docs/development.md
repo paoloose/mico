@@ -233,3 +233,27 @@ repository secret `CLOUDFLARE_API_TOKEN`. The movie renderer and required tools 
   in memory. Screenshots in a private session
   from `scripts/desktop-session.sh` (`MICO_SCREEN=1280x800` for the laptop size) with
   `import -window root`.
+
+### Desktop updates
+
+Build and run the Linux upgrade smoke test in a disposable X11 display.
+It requires Xvfb, xauth, xdotool, xprop, ImageMagick and desktop-file-utils. No
+system package is installed. The debug GUI runs against a fake release,
+CLI and daemon in a temporary home. The test checks a bad checksum, command
+reinstallation and the in-app button. The replacement executable records
+its launch. See `target/update-offer.png` for the actual offer.
+
+```sh
+cargo build -p mico-gui
+xvfb-run -a -s '-screen 0 1360x900x24' sh scripts/test-updates.sh
+```
+
+The updater queries the public GitHub latest-release endpoint once per desktop
+launch. A stable tag must have the form `vX.Y.Z` and include an asset with a
+SHA-256 digest for the detected installation. Downloads use the selected tag,
+never a moving latest URL. A digest from the same release protects against
+corrupt downloads but cannot authenticate a compromised publisher.
+Linux system installs use pkexec with apt-get, dnf or zypper. Without a
+working graphical authorization agent, use the normal command-line installer.
+Test Windows Setup and the macOS package on their native systems with a
+previous release running, both idle and with an unsaved recording.
