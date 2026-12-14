@@ -1,50 +1,27 @@
 ---
 import peaks from '~/assets/speech-peaks.json';
 
-// A skyline cut from the same recorded phrase as the cleanup demo. Leave a
-// quiet stretch behind the buttons, with louder syllables near either bank.
+// A waveform sampled from the same recorded phrase as the cleanup demo. Leave a
+// quiet stretch behind the buttons, with louder syllables towards the edges.
 const bars = peaks.map((_, i) => {
   const x = (i + 0.5) * 1600 / peaks.length;
   const db = peaks[(i + 13) % peaks.length]!;
   const height = 5 + 182 * 10 ** (db / 20) * Math.min(1, Math.abs(x - 800) / 430) ** 3;
   return `M${x.toFixed(1)} 442v-${height.toFixed(1)}`;
 }).join('');
-const ripples = Array.from({ length: 180 }, (_, i) => {
-  const y = 448 + ((i * 47) % 470);
-  const x = (i * 337) % 1600;
-  return `M${x} ${y}h${9 + i * 31 % 98}`;
-}).join('');
 ---
 <svg viewBox="0 0 1600 1040" preserveAspectRatio="none" aria-hidden="true">
   <defs>
-    <pattern id="dust" width="241" height="227" patternUnits="userSpaceOnUse">
-      {Array.from({length: 54}, (_,i) => (
-        <circle cx={(i*i*39+19*i)%241} cy={(i*i*14+5*i)%227} r={i%9===0?1:.56} opacity={.18+(i%5)*.1} />
-      ))}
-    </pattern>
-    <linearGradient id="water" x2="0" y2="1">
-      <stop stop-color="var(--shore)"/>
-      <stop offset=".4" stop-color="var(--deep)"/>
-      <stop offset="1" stop-color="var(--page)"/>
-    </linearGradient>
-    <linearGradient id="voice-sky" x2="0" y2="1">
+    <linearGradient id="signal" x2="0" y2="1">
       <stop stop-color="var(--high)"/>
       <stop offset="1" stop-color="var(--low)"/>
     </linearGradient>
-    <path id="skyline" d={bars} stroke="url(#voice-sky)" stroke-width="4.4" stroke-linecap="round"/>
-    <pattern id="waves" width="10" height="9" patternUnits="userSpaceOnUse">
-      <rect width="10" height="4.5" fill="white"/>
-    </pattern>
-    <mask id="reflection"><rect width="100%" height="100%" fill="url(#waves)"/></mask>
+    <path id="speech" d={bars} stroke="url(#signal)" stroke-width="4.4" stroke-linecap="round"/>
   </defs>
-  <rect width="1600" height="442" fill="url(#dust)"/>
-  <use href="#skyline"/>
-  <rect y="444" width="1600" height="596" fill="url(#water)"/>
-  <g mask="url(#reflection)">
-    <use href="#skyline" transform="translate(0 798) scale(1 -.8)" opacity=".48"/>
+  <g opacity=".78">
+    <use href="#speech"/>
+    <use href="#speech" transform="translate(0 884) scale(1 -1)" opacity=".54"/>
   </g>
-  <path d={ripples} stroke="var(--low)" opacity=".17"/>
-  <path d="M0 444H1600" stroke="var(--low)" stroke-width="2" opacity=".5"/>
 </svg>
 <style>
   svg {
@@ -56,8 +33,7 @@ const ripples = Array.from({ length: 180 }, (_, i) => {
     fill: var(--text);
     --high: light-dark(#88637a, #a99abe);
     --low: light-dark(#905351, #f2c298);
-    --shore: light-dark(#f1d3c4, #775361);
-    --deep: light-dark(#c1d6d6, #27323a);
+
   }
   @media (max-width: 640px) {
     svg { top: 9%; height: 91%; }

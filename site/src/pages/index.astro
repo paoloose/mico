@@ -1,4 +1,6 @@
 ---
+import { Image } from 'astro:assets';
+import mark from '~/assets/brand/mico-trim.png';
 import Horizon from '~/components/stage/Horizon.astro';
 import WorksWith from '~/components/sections/WorksWith.astro';
 import Base from '~/layouts/Base.astro';
@@ -49,6 +51,7 @@ const tools = [
   <section class="hero">
     <Horizon />
     <div class="wrap">
+      <div class="signature"><Image src={mark} width={40} alt="" loading="eager" /> Mico</div>
       <h1>Give your microphone<br/>superpowers.</h1>
       <p>Mix your voice, sound clips and app audio into one virtual microphone.</p>
       <div class="actions">
@@ -196,15 +199,25 @@ const tools = [
     margin: 0 auto;
     width: calc(100% - 2rem);
     max-width: 102rem;
-    padding-top: clamp(4rem, 7.7vw, 7.6rem);
+    padding-top: clamp(2rem, 4vw, 4.5rem);
     border: 1px solid var(--line-strong);
     border-radius: 1rem;
     background: linear-gradient(
       light-dark(#e1eeec, #17222a),
       light-dark(#ebe3df, #343744) 30%,
-      light-dark(#ffebcf, #926e70) 43%,
+      light-dark(#ffebcf, #604d58) 43%,
       var(--page)
     );
+  }
+  .signature {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: .55rem;
+    margin-bottom: 1rem;
+    font-size: 1.35rem;
+    font-weight: 700;
+    letter-spacing: -.04em;
   }
   h1 {
     font-size: clamp(2rem, 4.3vw, 3.375rem);
