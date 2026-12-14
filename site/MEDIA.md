@@ -19,6 +19,22 @@ The website workflow caches the complete set by source revision inputs.
 Local runs reuse outputs with a matching renderer binary and export script.
 Run the full command after a partial render before building the site.
 
+## Change the Mico icon
+
+From the root, with ImageMagick 7 installed, run
+
+```sh
+sh scripts/update-icon.sh /path/to/new-logo.png
+cargo xtask showcase
+```
+
+The first command keeps the input at `site/src/assets/brand/mico.png`. It generates
+a trimmed mark for the navbar and a square version for the native toolbar,
+Linux packaging, macOS icon set, browser icons and Apple touch icon. Transparent
+margins are removed before resizing. A rectangular mark gets transparent padding
+in square exports. The second command refreshes the call avatar in the films.
+Commit the changed PNGs alongside any other brand changes. Video files are ignored.
+
 ## Work on a shot
 
 ```sh
@@ -42,7 +58,7 @@ controls the field of view. Set positions for both aspect ratios.
 The renderer accepts --transparent for raw premultiplied RGBA output
 (bottom row first). The published films use an opaque canvas.
 
-The call picker and plugin controls are staged. The voice film uses measured
+The browser picker, participant tile and plugin controls are staged. The voice film uses measured
 speech, the soundboard uses the desktop starter sounds, and the keyboard drives
 a synthesized carrier for the spectrum. This is an illustration of routing,
 not a recording of Vital or a live call.
@@ -59,6 +75,9 @@ It decodes a ten-second excerpt at 48 kHz, inserts pauses and seeded background
 noise, and runs RNNoise (LADSPA) and LSP Compressor Mono (CLAP) in the offline
 host. Cross-correlation aligns the signals for the comparison. The generator
 checks noise reduction and crest factor before writing 30 Hz measurements.
+It also writes the speech peaks for the homepage skyline to
+`site/src/assets/speech-peaks.json`. The cleanup film compares spectrograms at
+the same scale throughout, including after the compressor joins the chain.
 The input recording and plugin binaries stay under `target/test-plugins/`.
 
 Run `cargo test -p mico-showcase --features render` to check the measured

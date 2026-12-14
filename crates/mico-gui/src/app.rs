@@ -1015,12 +1015,16 @@ impl eframe::App for MicoApp {
 
 #[cfg(feature = "showcase")]
 impl MicoApp {
-    /// Feed the same histories used by the live meters without polling a daemon.
+    pub fn showcase_logo(&mut self, ctx: &egui::Context) -> egui::load::SizedTexture {
+        self.logo(ctx)
+    }
+
     pub fn showcase_reset(&mut self) {
         self.spectrograms.clear();
         self.meter_history.clear();
     }
 
+    /// Feed the same histories used by the live meters without polling a daemon.
     pub fn showcase_meters(&mut self, graph: &mico_graph::Graph, note: Option<u8>) {
         self.patch.graph = Some(graph.clone());
         self.showcase_note = note;

@@ -8,8 +8,8 @@ import subprocess as sp
 import tempfile
 
 # Poster frames are chosen after the patch settles.
-SCENES = dict(hero=254, voice=176, board=155, apps=220, creative=238, drop=61, lfo=103, library=2)
-DURATIONS = dict(hero=8, drop=4, lfo=4)
+SCENES = dict(hero=254, voice=293, board=155, apps=220, creative=238, drop=53, lfo=103, library=2)
+DURATIONS = dict(hero=9, drop=4, lfo=4)
 EXTRAS = dict(record=170, meter=120, window=120)
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", "target"))
 BIN = TARGET / "debug/mico-showcase"

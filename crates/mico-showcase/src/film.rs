@@ -15,7 +15,7 @@ pub struct Film {
     scene: String,
     pub seconds: u32,
 }
-fn ease(t: f32, start: f32, duration: f32) -> f32 {
+pub(super) fn ease(t: f32, start: f32, duration: f32) -> f32 {
     let x = ((t - start) / duration).clamp(0., 1.);
     x * x * (3. - 2. * x)
 }
@@ -75,6 +75,14 @@ impl Film {
                     view: MeterView::Spectrogram,
                 },
             ));
+        }
+        if scene == "apps"
+            && let NodeKind::Application { application, .. } =
+                &mut graph.node_mut("browser").unwrap().kind
+        {
+            application.id = "app:Spotify".into();
+            application.name = "Spotify".into();
+            application.title = None;
         }
         if scene == "creative" {
             graph.nodes.push(Node::new("keys", NodeKind::Keyboard));
@@ -142,7 +150,7 @@ impl Film {
             graph,
             scene: scene.into(),
             seconds: match scene {
-                "hero" => 8,
+                "hero" => 9,
                 "drop" | "lfo" => 4,
                 _ => 7,
             },
@@ -253,16 +261,13 @@ impl Film {
                         }
                         .into(),
                     );
+                    // Only the new columns change when the compressor enters the chain.
                     (
-                        if stage == 2 {
-                            MeterView::Levels
-                        } else {
-                            MeterView::Spectrogram
-                        },
-                        frame.spectrum(source),
+                        MeterView::Spectrogram,
+                        frame.spectrum(if source == 0 { 0 } else { stage.max(1) }),
                     )
                 }
-                "creative" => (MeterView::Spectrum, frame.spectrum(2)),
+                "creative" => (MeterView::Spectrum, frame.spectrum(3)),
                 "apps" => (MeterView::Stereo, frame.stereo()),
                 _ => (MeterView::Scope, frame.scope()),
             };
@@ -507,9 +512,8 @@ impl Film {
             _ => unreachable!(),
         }
         self.graph.links = s.links;
-        // Rebuild both histories from the same preceding three seconds on
-        // a view change, so the comparison is aligned from the first frame.
-        if (t == 0. || (t - 3.9).abs() < 0.005) && self.scene == "voice" {
+        // Prime both waterfall displays with the same stretch of speech.
+        if t == 0. && self.scene == "voice" {
             self.app.showcase_reset();
             for i in 0..180 {
                 self.measurements(t, (t + 5. + i as f32 / 60.) % 8.);
@@ -540,17 +544,9 @@ impl Film {
             if drop {
                 let pos = (at + vec2(64., 152.)).lerp(at + vec2(332., 46.), ease(t, 0.25, 0.93));
                 if t < 1.25 {
-                    let file = Rect::from_center_size(pos, vec2(138., 39.));
-                    p.rect_filled(file, 9., theme::ACCENT);
-                    p.text(
-                        pos,
-                        egui::Align2::CENTER_CENTER,
-                        "applause.wav",
-                        egui::FontId::proportional(16.),
-                        theme::BG,
-                    );
+                    crate::overlays::audio_file(&p, pos);
                 }
-                cursor(ui, pos + vec2(39., 10.), 1.);
+                cursor(ui, pos + vec2(16., 9.), 1.);
             } else {
                 cursor(
                     ui,
@@ -559,44 +555,9 @@ impl Film {
                 );
             }
         }
-        if self.scene == "hero" {
-            let appear = ease(t, 5.13, 0.34);
-            if appear > 0. {
-                p.rect_filled(r, 0., Color32::from_black_alpha((appear * 172.) as u8));
-                let rect =
-                    Rect::from_center_size(c + vec2(0., (1. - appear) * 44.), vec2(368., 151.));
-                p.rect_filled(rect, 17., theme::CARD);
-                let left = rect.min + vec2(24., 24.);
-                for (i, label) in ["Microphone", "System default", "Mico Mic"]
-                    .iter()
-                    .enumerate()
-                {
-                    let selected = i == 2 && t > 6.12;
-                    let at = left + vec2(0., i as f32 * 45.);
-                    if selected {
-                        p.rect_filled(
-                            Rect::from_min_size(at - vec2(10., 10.), vec2(336., 39.)),
-                            8.,
-                            theme::ACCENT,
-                        );
-                    }
-                    p.text(
-                        at,
-                        egui::Align2::LEFT_TOP,
-                        *label,
-                        egui::FontId::proportional(16.),
-                        if selected { theme::BG } else { theme::TEXT },
-                    );
-                    if selected {
-                        p.circle_filled(at + vec2(302., 10.), 5., theme::BG);
-                    }
-                }
-                cursor(
-                    ui,
-                    left + vec2(200., 45. + 55. * ease(t, 5.63, 0.45)),
-                    appear,
-                );
-            }
+        if self.scene == "hero" && t >= 4.66 {
+            let logo = self.app.showcase_logo(ui.ctx());
+            crate::overlays::call(ui, t, logo.id);
         }
         if !transparent && end < 0.44 {
             p.rect_filled(
@@ -608,7 +569,7 @@ impl Film {
     }
 }
 
-fn cursor(ui: &Ui, at: Pos2, alpha: f32) {
+pub(super) fn cursor(ui: &Ui, at: Pos2, alpha: f32) {
     let pts = [vec2(0., 0.), vec2(3., 23.), vec2(10., 16.), vec2(20., 14.)];
     ui.painter().add(egui::Shape::convex_polygon(
         pts.map(|d| at + d).to_vec(),
@@ -657,6 +618,16 @@ mod tests {
                         "{scene} at {t}: {problem}"
                     );
                 }
+                if scene == "voice" {
+                    for id in ["before", "meter"] {
+                        assert!(matches!(
+                            graph.node(id).unwrap().kind,
+                            NodeKind::Meter {
+                                view: MeterView::Spectrogram
+                            }
+                        ));
+                    }
+                }
                 let wired = |from: &str, to: &str| {
                     graph
                         .links
@@ -664,6 +635,9 @@ mod tests {
                         .any(|link| link.from.node == from && link.to.node == to)
                 };
                 match scene {
+                    "apps" => assert!(
+                        matches!(&graph.node("browser").unwrap().kind, NodeKind::Application{application,..} if application.display_name()=="Spotify")
+                    ),
                     "voice" if t == 0. => assert!(wired("mic", "call")),
                     "voice" if t == 2. => {
                         assert!(wired("mic", "B") && wired("B", "call") && !wired("mic", "call"))

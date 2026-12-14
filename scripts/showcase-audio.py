@@ -138,7 +138,7 @@ def measure():
     phase = np.cumsum(440 * 2 ** ((notes - 69) / 12) / RATE)
     carrier = 0.35 * (2 * (phase % 1) - 1) * np.exp(-2 * (t % 0.5))
     other = 0.24 * np.sin(2 * np.pi * phase * 1.5) * np.exp(-4 * (t % 0.5))
-    # Each frame contains five peak/RMS pairs, three spectra, a scope,
+    # Each frame contains five peak/RMS pairs, four spectra, a scope,
     # the keyboard pitch, correlation, 64 side/mid points and right-channel RMS.
     rows = []
     window = np.hanning(4096)
@@ -152,7 +152,7 @@ def measure():
         row = []
         for x in (a, b, c, d, left):
             row.extend(-2 * db(np.array([abs(x).max(), rms(x)])))
-        for x in (a, b, d):
+        for x in (a, b, c, d):
             bins = abs(np.fft.rfft(x * window)) * 2 / window.sum()
             row.extend(
                 [
@@ -165,6 +165,9 @@ def measure():
         row.extend(128 + 127 * np.column_stack((e[-512::8], d[-512::8])).flatten())
         row.append(-2 * db(rms(right)))
         rows.append(row)
+    # The skyline on the website follows the peak envelope of this same phrase.
+    peaks = [round(float(frame[0]) / -2, 1) for frame in rows]
+    Path("site/src/assets/speech-peaks.json").write_text(json.dumps(peaks) + "\n")
     Path("crates/mico-showcase/src/meters.bin").write_bytes(
         np.rint(rows).clip(0, 255).astype("u1").tobytes()
     )

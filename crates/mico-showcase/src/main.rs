@@ -4,6 +4,8 @@ mod audio;
 #[cfg(target_os = "linux")]
 mod film;
 #[cfg(target_os = "linux")]
+mod overlays;
+#[cfg(target_os = "linux")]
 mod render;
 #[cfg(target_os = "linux")]
 #[path = "../../mico-gui/examples/support/mod.rs"]

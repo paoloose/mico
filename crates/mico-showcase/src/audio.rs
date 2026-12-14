@@ -1,7 +1,10 @@
 //! Quantized 30 Hz analysis from scripts/showcase-audio.py. No PCM in the films.
 use mico_ipc::{MeterPair, MeterViewData};
 
-const STRIDE: usize = 461;
+const BANDS: usize = 64;
+const WAVE: usize = 10 + 4 * BANDS;
+const NOTE: usize = WAVE + 128;
+const STRIDE: usize = NOTE + 2 + 128 + 1;
 const DATA: &[u8; STRIDE * 240] = include_bytes!("meters.bin");
 pub struct Frame(&'static [u8]);
 fn signed(x: u8) -> f32 {
@@ -19,9 +22,9 @@ impl Frame {
         }
     }
     pub fn spectrum(&self, index: usize) -> MeterViewData {
-        let start = 10 + index * 64;
+        let start = 10 + index * BANDS;
         MeterViewData::Spectrum {
-            bands: self.0[start..start + 64]
+            bands: self.0[start..start + BANDS]
                 .iter()
                 .map(|&x| x as f32 * -0.5)
                 .collect(),
@@ -29,20 +32,20 @@ impl Frame {
     }
     pub fn scope(&self) -> MeterViewData {
         MeterViewData::Scope {
-            wave: self.0[202..330].iter().copied().map(signed).collect(),
+            wave: self.0[WAVE..NOTE].iter().copied().map(signed).collect(),
         }
     }
     pub fn note(&self) -> u8 {
-        self.0[330]
+        self.0[NOTE]
     }
     pub fn stereo(&self) -> MeterViewData {
         MeterViewData::Stereo {
-            points: self.0[332..460]
+            points: self.0[NOTE + 2..STRIDE - 1]
                 .chunks_exact(2)
                 .map(|p| [signed(p[0]), signed(p[1])])
                 .collect(),
-            correlation: signed(self.0[331]),
-            rms_db: [self.level(4).rms, -0.5 * self.0[460] as f32],
+            correlation: signed(self.0[NOTE + 1]),
+            rms_db: [self.level(4).rms, -0.5 * self.0[STRIDE - 1] as f32],
         }
     }
 }
