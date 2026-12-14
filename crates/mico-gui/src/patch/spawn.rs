@@ -488,6 +488,7 @@ impl MicoApp {
                 .map(|p| p.name)
         };
         let (first_in, first_out) = (pick(node.kind.inputs()), pick(node.kind.outputs()));
+        self.pin_layout();
         self.desktop.routing.insert(
             id.clone(),
             NodePos {

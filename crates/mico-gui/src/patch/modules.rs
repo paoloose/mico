@@ -337,17 +337,24 @@ impl MicoApp {
         let id = node.id.clone();
         let selected = self.patch.selected.contains(&id);
         let (shift, alt) = ui.input(|i| (i.modifiers.shift, i.modifiers.alt));
-        if title.drag_started() && !selected && !shift {
+        let primary = egui::PointerButton::Primary;
+        if self.patch.pan.is_some() {
+            return;
+        }
+        if title.drag_started_by(primary) && !selected && !shift {
             self.patch.selected = [id.clone()].into();
             self.patch.cable = None;
         }
-        if title.drag_started() && alt {
+        if title.drag_started_by(primary) && alt {
             // Alt+drag: leave the originals and carry copies
             let positions = self.patch.positions.clone();
             self.duplicate_selection(&positions, Vec2::ZERO);
             self.patch.dragging_copies = !self.patch.selected.contains(&id);
         }
-        if title.dragged() {
+        if title.dragged_by(primary) {
+            if !self.patch.dragging_copies && self.patch.selected.len() <= 1 {
+                self.patch.moving = Some(id.clone());
+            }
             let positions = self.patch.positions.clone();
             let grabbed = if self.patch.dragging_copies {
                 self.patch.selected.iter().next().cloned()
@@ -358,9 +365,10 @@ impl MicoApp {
                 self.move_modules(&grabbed, title.drag_delta(), &positions);
             }
         }
-        if title.drag_stopped() {
+        if title.drag_stopped_by(primary) {
             self.save_desktop();
-            if !std::mem::take(&mut self.patch.dragging_copies) {
+            self.patch.dragging_copies = false;
+            if self.patch.moving.take().as_deref() == Some(&id) {
                 self.drop_on_cable(graph, &id);
             }
         }
@@ -584,6 +592,8 @@ impl MicoApp {
                     };
                     let label = format!("{} to {}", name(&l.from), name(&l.to));
                     if ui.button(label).clicked() {
+                        self.pin_layout();
+                        self.save_desktop();
                         let (cable, moved) = (l.id.clone(), node.clone());
                         let r = self.patch.edit(|g| {
                             g.remove_node(&moved.id);

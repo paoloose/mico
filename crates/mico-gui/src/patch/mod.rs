@@ -174,6 +174,10 @@ pub(crate) struct Patch {
     pub(crate) cable_drag_base: Option<Graph>,
     /// Where each module is this frame.
     pub(crate) positions: HashMap<String, Pos2>,
+    /// Screen anchor and initial view for the exclusive middle-button gesture.
+    pub(crate) pan: Option<(Pos2, Rect)>,
+    /// Single module currently dragged by its primary handle.
+    pub(crate) moving: Option<String>,
     /// Canvas to screen, as of the last frame.
     pub(crate) to_screen: egui::emath::TSTransform,
 }
@@ -218,6 +222,8 @@ impl Default for Patch {
             keys: HashMap::new(),
             cable_drag_base: None,
             positions: HashMap::new(),
+            pan: None,
+            moving: None,
             to_screen: egui::emath::TSTransform::IDENTITY,
         }
     }

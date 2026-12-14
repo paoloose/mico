@@ -47,9 +47,18 @@ fn bezier_point(p: &[Pos2; 4], t: f32) -> Pos2 {
 const CABLE_PICK: f32 = 12.0;
 
 fn distance_to_bezier(p: &[Pos2; 4], q: Pos2) -> f32 {
-    (0..=24)
-        .map(|i| bezier_point(p, i as f32 / 24.0).distance(q))
-        .fold(f32::INFINITY, f32::min)
+    // Project onto segments, not just sample points: long cables otherwise
+    // have gaps wider than the snap radius.
+    let mut a = p[0];
+    let mut distance = f32::INFINITY;
+    for i in 1..=32 {
+        let b = bezier_point(p, i as f32 / 32.);
+        let delta = b - a;
+        let t = ((q - a).dot(delta) / delta.length_sq().max(1e-8)).clamp(0., 1.);
+        distance = distance.min(q.distance(a + delta * t));
+        a = b;
+    }
+    distance
 }
 
 /// A readable name for a port, for screen readers and tests.
@@ -137,18 +146,47 @@ impl MicoApp {
         let space = ui.input(|i| i.key_down(egui::Key::Space)) && !ui.ctx().text_edit_focused();
         let canvas_rect = ui.available_rect_before_wrap();
         ui.painter().rect_filled(canvas_rect, 0.0, theme::CANVAS);
+        let middle = egui::PointerButton::Middle;
+        let (pressed, down, pos) = ui.input(|i| {
+            (
+                i.pointer.button_pressed(middle),
+                i.pointer.button_down(middle),
+                i.pointer.interact_pos(),
+            )
+        });
+        if pressed && let Some(at) = pos.filter(|p| canvas_rect.contains(*p)) {
+            self.patch.pan = Some((at, view));
+            self.patch.moving = None;
+            self.patch.lasso = None;
+            self.patch.wire = None;
+            self.patch.wire_dragging = false;
+            self.patch.dragging_copies = false;
+        }
+        let panning = self.patch.pan.is_some();
+        if let Some((anchor, initial)) = self.patch.pan {
+            if down {
+                ui.ctx().set_dragged_id(ui.scope_id().with("middle-pan"));
+            }
+            if let Some(p) = pos {
+                view = initial.translate((anchor - p) / self.patch.to_screen.scaling.max(0.25));
+            }
+        }
         let scene = egui::Scene::new()
             .zoom_range(0.25..=2.0)
-            .drag_pan_buttons(egui::containers::DragPanButtons::MIDDLE)
+            .drag_pan_buttons(egui::containers::DragPanButtons::empty())
             .sense(Sense::click_and_drag());
         let mut to_screen = TSTransform::IDENTITY;
         let mut ports: Vec<Port> = Vec::new();
-        let mut background = None;
+
         let response = scene.show(ui, &mut view, |ui| {
             to_screen = ui
                 .ctx()
                 .layer_transform_to_global(ui.layer_id())
                 .unwrap_or_default();
+            if panning {
+                ui.disable();
+                ui.set_opacity(1.);
+            }
             self.paint_grid(ui);
             ports = self.cables_and_ports_layout(&graph, &positions);
             let hover = ui
@@ -161,13 +199,24 @@ impl MicoApp {
             if self.patch.hover_cable.is_some() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
-            self.paint_cables(ui, &graph, &ports);
+            let snap = self
+                .patch
+                .moving
+                .as_deref()
+                .and_then(|id| snap_route(&graph, &ports, id, to_screen.scaling));
+            self.draw_links(ui, &graph, &ports, &[], snap.as_ref().and_then(|s| s.split));
+            if let Some(route) = &snap {
+                route.preview(ui, to_screen.scaling);
+            }
             self.paint_mod_links(ui, &graph);
             for node in &graph.nodes {
                 if let Some(p) = positions.get(&node.id) {
                     self.module(ui, &graph, node, *p);
                     self.port_widgets(ui, &graph, node, &ports);
                 }
+            }
+            if let Some(route) = &snap {
+                route.mark(ui, to_screen.scaling);
             }
             self.paint_hint(ui);
 
@@ -185,8 +234,19 @@ impl MicoApp {
                 );
             }
             rasterize_patch_text(ui, to_screen.scaling);
-            background = Some(ui.response());
         });
+        if panning {
+            self.patch.view = view;
+            self.patch.to_screen = to_screen;
+            if !down {
+                self.patch.pan = None;
+                self.desktop.patch_view = Some([view.min.x, view.min.y, view.max.x, view.max.y]);
+                self.save_desktop();
+            } else {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            }
+            return;
+        }
         let bg = response.response;
         // after the modules, so a focused control gets its keys first
         self.patch_shortcuts(ui, &graph, &positions);
@@ -261,7 +321,7 @@ impl MicoApp {
             }
             self.patch.wire = None;
         }
-        let _ = background;
+
         if let Some(center) = self.minimap(ui, &graph, canvas_rect, view) {
             view = view.translate(center - view.center());
         }
@@ -432,7 +492,7 @@ impl MicoApp {
         progress: &[f32],
     ) {
         let ports = self.cables_and_ports_layout(graph, positions);
-        self.draw_links(ui, graph, &ports, progress);
+        self.draw_links(ui, graph, &ports, progress, None);
         self.paint_mod_links(ui, graph);
         for node in &graph.nodes {
             if let Some(at) = positions.get(&node.id) {
@@ -442,13 +502,19 @@ impl MicoApp {
         }
     }
 
-    fn paint_cables(&self, ui: &Ui, graph: &Graph, ports: &[Port]) {
-        self.draw_links(ui, graph, ports, &[]);
-    }
-
-    fn draw_links(&self, ui: &Ui, graph: &Graph, ports: &[Port], progress: &[f32]) {
+    fn draw_links(
+        &self,
+        ui: &Ui,
+        graph: &Graph,
+        ports: &[Port],
+        progress: &[f32],
+        replaced: Option<&str>,
+    ) {
         let painter = ui.painter();
         for (index, l) in graph.links.iter().enumerate() {
+            if Some(l.id.as_str()) == replaced {
+                continue;
+            }
             let (Some(a), Some(b)) = (
                 ports.iter().find(|p| p.output && p.end == l.from),
                 ports.iter().find(|p| !p.output && p.end == l.to),
@@ -937,43 +1003,30 @@ impl MicoApp {
         }
     }
 
-    /// A module dropped on a cable goes onto it, when it has an input and an output and no
-    /// cables yet.
-    pub(crate) fn drop_on_cable(&mut self, graph: &Graph, id: &str) {
-        let Some(node) = graph.node(id) else { return };
-        if !node.kind.takes_sound()
-            || node.kind.outputs().is_empty()
-            || graph
-                .links
-                .iter()
-                .any(|l| l.from.node == id || l.to.node == id)
-        {
-            return;
+    /// Auto layout depends on graph depth. Freeze what is already on screen
+    /// before changing the topology, leaving explicit user positions intact.
+    pub(crate) fn pin_layout(&mut self) {
+        for (id, p) in &self.patch.positions {
+            self.desktop
+                .routing
+                .entry(id.clone())
+                .or_insert(NodePos { x: p.x, y: p.y });
         }
-        let Some(rect) = self.patch.rects.get(id).copied() else {
+    }
+
+    /// Commit the same route shown on the final drag frame, without
+    /// deleting/re-adding the node or recomputing the other modules' layout.
+    pub(crate) fn drop_on_cable(&mut self, graph: &Graph, id: &str) {
+        let ports = self.cables_and_ports_layout(graph, &self.patch.positions);
+        let Some(route) = snap_route(graph, &ports, id, self.patch.to_screen.scaling) else {
             return;
         };
-        let positions = layout(graph, &self.desktop.routing, &self.patch.rects);
-        let ports = self.cables_and_ports_layout(graph, &positions);
-        let center = rect.center();
-        let target = graph.links.iter().find(|l| {
-            let a = ports.iter().find(|p| p.output && p.end == l.from);
-            let b = ports.iter().find(|p| !p.output && p.end == l.to);
-            match (a, b) {
-                (Some(a), Some(b)) => {
-                    distance_to_bezier(&bezier(a.center, b.center), center) < rect.height() * 0.5
-                }
-                _ => false,
-            }
-        });
-        let Some(cable) = target.map(|l| l.id.clone()) else {
+        let Some(after) = route.connected(graph) else {
             return;
         };
-        let node = node.clone();
-        if let Some(req) = self.patch.edit(|g| {
-            g.remove_node(&node.id);
-            let _ = mico_graph::insert_on_link(g, &cable, node);
-        }) {
+        self.pin_layout();
+        self.save_desktop();
+        if let Some(req) = self.patch.edit(|g| *g = after) {
             self.link.send(req);
         }
     }
@@ -985,5 +1038,293 @@ impl MicoApp {
         }
         let n = kind.inputs().len().max(kind.outputs().len()) as f32;
         super::PORT_TOP + (n - 1.0).max(0.0) * PORT_STEP + 10.0
+    }
+}
+
+/// The two proposed cables, in signal order. Never join unrelated crossing
+/// cables just because one happens to pass under each jack.
+struct Snap<'a> {
+    source: &'a Port,
+    input: &'a Port,
+    output: &'a Port,
+    destination: &'a Port,
+    split: Option<&'a str>,
+}
+
+impl Snap<'_> {
+    fn connected(&self, graph: &Graph) -> Option<Graph> {
+        let mut next = graph.clone();
+        if let Some(id) = self.split {
+            // Preserve the original link's id and gain where it enters the processor.
+            next.link_mut(id)?.to = self.input.end.clone();
+        } else {
+            next.connect(&self.source.end, &self.input.end);
+        }
+        next.connect(&self.output.end, &self.destination.end);
+        mico_graph::validate(&next).is_empty().then_some(next)
+    }
+    fn preview(&self, ui: &Ui, zoom: f32) {
+        for (a, b) in [(self.source, self.input), (self.output, self.destination)] {
+            for (width, color) in [
+                (9., theme::ACCENT.gamma_multiply(0.26)),
+                (3., theme::ACCENT),
+            ] {
+                ui.painter()
+                    .add(egui::epaint::CubicBezierShape::from_points_stroke(
+                        bezier(a.center, b.center),
+                        false,
+                        Color32::TRANSPARENT,
+                        Stroke::new(width / zoom, color),
+                    ));
+            }
+        }
+    }
+    fn mark(&self, ui: &Ui, zoom: f32) {
+        let painter = ui.painter();
+        for p in [self.input, self.output] {
+            painter.circle_stroke(
+                p.center,
+                PORT_R + 5. / zoom,
+                Stroke::new(2. / zoom, theme::ACCENT),
+            );
+        }
+        let at = self.input.center.lerp(self.output.center, 0.5)
+            - vec2(0., super::PORT_TOP + 18. / zoom);
+        let label = if self.split.is_some() {
+            "Release to insert"
+        } else {
+            "Release to connect"
+        };
+        let rect = Rect::from_center_size(at, vec2(136., 23.) / zoom);
+        painter.rect_filled(rect, 4., theme::ACCENT);
+        painter.text(
+            at,
+            egui::Align2::CENTER_CENTER,
+            label,
+            egui::FontId::proportional(13. / zoom),
+            theme::ON_ACCENT,
+        );
+    }
+}
+
+fn snap_route<'a>(g: &'a Graph, ports: &'a [Port], id: &str, zoom: f32) -> Option<Snap<'a>> {
+    if g.links.iter().any(|l| l.from.node == id || l.to.node == id) {
+        return None;
+    }
+    let jack = |output| {
+        ports
+            .iter()
+            .find(|p| p.end.node == id && p.output == output && !p.notes)
+    };
+    let input = jack(false)?;
+    let output = jack(true)?;
+    let radius = 18. / zoom.max(0.25);
+    let split = g
+        .links
+        .iter()
+        .filter_map(|link| {
+            let source = ports
+                .iter()
+                .find(|p| p.output && !p.notes && p.end == link.from)?;
+            let destination = ports
+                .iter()
+                .find(|p| !p.output && !p.notes && p.end == link.to)?;
+            let curve = bezier(source.center, destination.center);
+            let left = distance_to_bezier(&curve, input.center);
+            let right = distance_to_bezier(&curve, output.center);
+            (left.max(right) <= radius).then_some((
+                left + right,
+                Snap {
+                    source,
+                    input,
+                    output,
+                    destination,
+                    split: Some(&link.id),
+                },
+            ))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, route)| route);
+    let route = split.or_else(|| {
+        // Also bridge two facing jacks. Never displace an existing input.
+        let nearest = |jack: &Port| {
+            ports
+                .iter()
+                .filter(|p| {
+                    p.end.node != id
+                        && !p.notes
+                        && p.output != jack.output
+                        && (p.output || !g.links.iter().any(|l| l.to == p.end))
+                })
+                .filter(|p| p.center.distance(jack.center) <= radius)
+                .min_by(|a, b| {
+                    a.center
+                        .distance_sq(jack.center)
+                        .total_cmp(&b.center.distance_sq(jack.center))
+                })
+        };
+        Some(Snap {
+            source: nearest(input)?,
+            input,
+            output,
+            destination: nearest(output)?,
+            split: None,
+        })
+    })?;
+    route.connected(g).map(|_| route)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mico_graph::{CALL, MIC};
+    struct Offline;
+    impl crate::DaemonLink for Offline {
+        fn send(&mut self, _: mico_ipc::Request) {}
+        fn poll(&mut self) -> Vec<crate::Incoming> {
+            vec![]
+        }
+        fn state(&self) -> crate::LinkState {
+            crate::LinkState::Off
+        }
+        fn set_power(&mut self, _: bool) {}
+    }
+    fn fixture() -> (MicoApp, Graph, String) {
+        let mut app = MicoApp::new(Box::new(Offline));
+        let mut graph = mico_graph::default_graph();
+        let id = graph.add_node(NodeKind::gain());
+        graph.link_mut("mic-call").unwrap().gain_db = -4.;
+        app.patch.graph = Some(graph.clone());
+        app.patch.positions = layout(&graph, &app.desktop.routing, &app.patch.rects);
+        app.patch.positions.insert(id.clone(), pos2(344., 40.));
+        (app, graph, id)
+    }
+
+    #[test]
+    fn both_audio_jacks_must_be_in_reach_and_snap_keeps_positions_and_gain() {
+        let (mut app, g, id) = fixture();
+        let mut ports = app.cables_and_ports_layout(&g, &app.patch.positions);
+        assert_eq!(
+            snap_route(&g, &ports, &id, 1.).unwrap().split,
+            Some("mic-call")
+        );
+        let out = ports
+            .iter()
+            .position(|p| p.end.node == id && p.output)
+            .unwrap();
+        ports[out].center.y += 22.;
+        assert!(snap_route(&g, &ports, &id, 1.).is_none());
+        assert!(snap_route(&g, &ports, &id, 0.5).is_some());
+        ports[out].notes = true;
+        assert!(snap_route(&g, &ports, &id, 0.5).is_none());
+        app.drop_on_cable(&g, &id);
+        let next = app.patch.graph().unwrap();
+        assert_eq!(next.link("mic-call").unwrap().gain_db, -4.);
+        assert_eq!(next.link("mic-call").unwrap().to.node, id);
+        assert!(next.links_from(&id).any(|l| l.to.node == CALL));
+        assert_eq!(
+            layout(next, &app.desktop.routing, &app.patch.rects),
+            app.patch.positions
+        );
+        assert!(snap_route(next, &ports, &id, 1.).is_none());
+    }
+    #[test]
+    fn bridge_two_nearby_open_jacks() {
+        let (app, mut g, id) = fixture();
+        g.links.retain(|l| l.to.node != CALL);
+        let mut positions = app.patch.positions.clone();
+        positions.insert(id.clone(), pos2(250., 40.));
+        positions.insert(CALL.into(), pos2(430., 40.));
+        let ports = app.cables_and_ports_layout(&g, &positions);
+        let route = snap_route(&g, &ports, &id, 1.).unwrap();
+        assert!(route.split.is_none());
+        let next = route.connected(&g).unwrap();
+        assert!(next.links_from(MIC).any(|l| l.to.node == id));
+        assert!(next.links_from(&id).any(|l| l.to.node == CALL));
+    }
+    #[test]
+    fn primary_drag_previews_then_inserts_on_release() {
+        let (mut app, _, id) = fixture();
+        app.desktop
+            .routing
+            .insert(id.clone(), NodePos { x: 342., y: 236. });
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(vec2(1000., 660.))
+            .build_ui_state(|ui, app: &mut MicoApp| app.patch_view(ui), app);
+        h.run_steps(4);
+        let patch = &h.state().patch;
+        let transform = patch.to_screen;
+        let start = transform * (patch.rects[&id].min + vec2(70., 13.));
+        let initial = patch.positions.clone();
+        let end = start + vec2(0., initial[MIC].y - initial[&id].y) * transform.scaling;
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        h.event(egui::Event::PointerMoved(start));
+        h.run_steps(2);
+        h.event(button(start, true));
+        h.run_steps(1);
+        h.event(egui::Event::PointerMoved(start.lerp(end, 0.4)));
+        h.run_steps(2);
+        h.event(egui::Event::PointerMoved(end));
+        h.run_steps(2);
+        let app = h.state();
+        let g = app.patch.graph().unwrap();
+        let ports = app.cables_and_ports_layout(g, &app.patch.positions);
+        assert_eq!(app.patch.moving.as_ref(), Some(&id));
+        assert_eq!(
+            snap_route(g, &ports, &id, transform.scaling).unwrap().split,
+            Some("mic-call")
+        );
+        assert_eq!(g.link("mic-call").unwrap().to.node, CALL);
+        h.event(button(end, false));
+        h.run_steps(3);
+        let patch = &h.state().patch;
+        assert!(patch.moving.is_none());
+        assert_eq!(patch.graph().unwrap().link("mic-call").unwrap().to.node, id);
+        for (other, position) in initial {
+            if other != id {
+                assert_eq!(patch.positions[&other], position);
+            }
+        }
+    }
+
+    #[test]
+    fn middle_pan_over_a_title_and_slider_does_not_edit() {
+        let (app, g, _) = fixture();
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(vec2(1000., 660.))
+            .build_ui_state(|ui, app: &mut MicoApp| app.patch_view(ui), app);
+        h.run_steps(4);
+        for y in [13., 74.] {
+            let patch = &h.state().patch;
+            let start = patch.to_screen * (patch.rects[MIC].min + vec2(85., y));
+            let delta = vec2(65., 28.);
+            let expected = patch.view.min - delta / patch.to_screen.scaling;
+            let button = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Middle,
+                pressed,
+                modifiers: Default::default(),
+            };
+            h.event(egui::Event::PointerMoved(start));
+            h.run_steps(1);
+            h.event(button(start, true));
+            h.run_steps(1);
+            h.event(egui::Event::PointerMoved(start + delta));
+            h.run_steps(1);
+            assert_eq!(
+                h.output().platform_output.cursor_icon,
+                egui::CursorIcon::Grabbing
+            );
+            h.event(button(start + delta, false));
+            h.run_steps(2);
+            assert!(h.state().patch.view.min.distance(expected) < 0.1);
+            assert_eq!(h.state().patch.graph(), Some(&g));
+            assert!(h.state().desktop.routing.is_empty());
+        }
     }
 }
