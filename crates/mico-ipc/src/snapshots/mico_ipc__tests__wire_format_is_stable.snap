@@ -8,4 +8,4 @@ expression: lines.concat()
 {"v":1,"id":4,"req":{"type":"update_clip","clip":"a","patch":{"hotkey":null}}}
 {"v":1,"id":2,"err":{"code":"clip_not_found","message":"no clip named 'airhorn'"}}
 {"v":1,"id":3,"ok":{"type":"ok"}}
-{"v":1,"ev":{"type":"meters","mic":{"peak":-12.0,"rms":null},"clips":{"peak":0.0,"rms":0.0},"output":{"peak":0.0,"rms":0.0},"monitor":{"peak":0.0,"rms":0.0},"limiter_gr_db":0.0}}
+{"v":1,"ev":{"type":"meters","mic":{"peak":-12.0,"rms":null},"clips":{"peak":null,"rms":null},"output":{"peak":null,"rms":null},"monitor":{"peak":null,"rms":null},"limiter_gr_db":0.0}}
