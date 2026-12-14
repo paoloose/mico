@@ -9,6 +9,7 @@
 //! tab), `settings` (the Settings tab), `session` (Session details), `inspector` (the first
 //! plugin in its own window), `editor` (pad editor), `missingmic` (Windows endpoint unavailable),
 //! `library` (the plugin library window, reading the real registry through the `mico` CLI).
+//! Choose `classic` or `glacier` to preview the alternate color themes.
 //! Combine them with commas, e.g.
 //! `live,spawn`. The fixtures: two devices, five clips (one playing), two Input Sensitivity
 //! instances with different thresholds (the second bypassed). Edits on the Patch apply to a
@@ -60,6 +61,8 @@ fn main() -> eframe::Result {
                     }
                     "guide" => app.show_guide = true,
                     "board" => app.view = mico_gui::shell::View::Board("board".into()),
+                    "classic" => app.desktop.theme = mico_gui::theme::Palette::Classic,
+                    "glacier" => app.desktop.theme = mico_gui::theme::Palette::Glacier,
                     "settings" => app.view = mico_gui::shell::View::Settings,
                     _ => {}
                 }

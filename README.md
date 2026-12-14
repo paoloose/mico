@@ -87,8 +87,8 @@ Pause, resume or stop from the timer strip on that module. Paused time is exclud
 the take. Choose **Mico Mic** for the final call mix. Click **Stop**
 to listen through Headphones, pause or seek on the waveform. Each take stays in memory
 for review (up to five minutes of audio). Save before closing the window. **Save WAV**
-writes a 48 kHz stereo file to the recordings folder beside Mico’s clips, or enter
-a full path. You can then add it to the soundboard.
+writes a 48 kHz stereo file named `mico_recording_<timestamp>.wav`. Edit the name or use
+**Choose folder**. Mico remembers the last successful folder. You can then add the file to the soundboard.
 
 Click **ⓘ** beside the listener count on Mico Mic to see the apps the system identifies.
 Resize patch cards using the right or bottom edge or the corner. Double-click a handle
@@ -161,11 +161,13 @@ to disconnect it. Click a cable to select it and set its gain. Every change appl
 | Select several | drag a box on empty space; **Shift** adds to the selection |
 | Move selected | drag, or arrows (**Shift** for bigger steps) |
 | Resize | drag the grip in the corner of a plugin, Meter, Note or Vocoder module; double-click it for the usual width |
+| Copy / cut / paste selection | **Ctrl+C**, **Ctrl+X**, **Ctrl+V** (Command on macOS). Copies settings, sizes and internal cables within this window. Device endpoints stay in place. |
 | Duplicate / delete | **Ctrl+D**, or **Alt**+drag to carry a copy / **Delete** |
-| Value bars | drag (**Shift** for fine steps), double-click or **Enter** to type a value, **Ctrl**+click to reset, arrows when focused |
+| Value bars | drag horizontally, moving away vertically for finer steps (**Shift** for extra precision), double-click or **Enter** to type a value, **Ctrl**+click to reset, arrows when focused |
 
-Module positions, widths, collapsed modules and the view are saved in `desktop.toml` next to
-`config.toml`.
+Choose **Settings → Workspace → Color theme** for Mico, Classic (the original gold palette) or Glacier.
+The top-level `theme` key in `desktop.toml` accepts `"mico"`, `"classic"` or `"glacier"`.
+This file sits next to `config.toml` and also stores module positions, sizes, collapsed modules and the view.
 
 **Soundboard** tabs open from a Soundboard module (**Open pads**). Click a pad to play it;
 while it plays, its pad fills up as it goes. Open its actions with right-click or Shift+F10 to

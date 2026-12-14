@@ -1222,8 +1222,8 @@ fn recorder_picks_the_call_and_reviews_before_saving() {
     assert!(mock.sent().iter().any(|r| matches!(
         r,
         Request::Record {
-            action: A::Save { .. }
-        }
+            action: A::Save { name }
+        } if name.starts_with("mico_recording_") && !name.contains(' ')
     )));
 }
 
@@ -1298,4 +1298,29 @@ fn voice_presets_address_clap_ids_even_if_the_host_sorts_controls() {
             value
         }));
     }
+}
+
+#[test]
+fn copying_a_plugin_uses_its_live_values_and_bypass_state() {
+    let mock = Mock::default();
+    let mut h = loaded(&mock, 0);
+    h.get_by_label("Gate 2 module").click_accesskit();
+    h.run_steps(2);
+    h.event(egui::Event::Copy);
+    h.run_steps(2);
+    h.event(egui::Event::Paste("Mico patch selection".into()));
+    h.run_steps(2);
+    let g = applied(&mock);
+    let copy = g.nodes.last().unwrap();
+    assert_ne!(copy.id, "C");
+    assert!(!copy.enabled);
+    let NodeKind::Plugin { params, .. } = &copy.kind else {
+        panic!("expected plugin")
+    };
+    assert_eq!(params["0"], -50.);
+    assert!(
+        g.links
+            .iter()
+            .all(|l| l.to.node != copy.id && l.from.node != copy.id)
+    );
 }
