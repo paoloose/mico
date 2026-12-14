@@ -13,7 +13,6 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 mico-clap.workspace = true
-mico-core.workspace = true
 
 [lints]
 workspace = true

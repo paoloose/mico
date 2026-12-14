@@ -35,8 +35,8 @@ struct Band {
 }
 
 impl Band {
-    fn new(frequency: f32, q: f32, rate: f32) -> Self {
-        let omega = std::f32::consts::TAU * frequency / rate;
+    fn new(frequency: f32, q: f32) -> Self {
+        let omega = std::f32::consts::TAU * frequency / ENGINE_RATE as f32;
         let alpha = omega.sin() / (2.0 * q);
         Self {
             b: alpha / (1.0 + alpha),
@@ -52,7 +52,7 @@ impl Band {
     }
 }
 
-pub struct Vocoder {
+pub(crate) struct Vocoder {
     bands: Vec<Band>,
     attack: f32,
     release: f32,
@@ -60,17 +60,7 @@ pub struct Vocoder {
 
 impl Vocoder {
     pub(crate) fn new(settings: VocoderSettings) -> Self {
-        Self::at_rate(settings, ENGINE_RATE as f32)
-    }
-
-    pub fn voice(rate: f32) -> Self {
-        let mut settings = VocoderSettings::default();
-        settings.high_hz = settings.high_hz.min((rate * 0.45) as u16);
-        Self::at_rate(settings, rate)
-    }
-
-    fn at_rate(settings: VocoderSettings, rate: f32) -> Self {
-        let coefficient = |seconds: f32| 1.0 - (-1.0 / (rate * seconds)).exp();
+        let coefficient = |seconds: f32| 1.0 - (-1.0 / (ENGINE_RATE as f32 * seconds)).exp();
         let low = f32::from(settings.low_hz);
         let high = f32::from(settings.high_hz);
         let spacing = (high / low).powf(1.0 / f32::from(settings.bands - 1));
@@ -78,22 +68,14 @@ impl Vocoder {
         let q = (1.0 / (spacing.sqrt() - spacing.sqrt().recip())).clamp(0.5, 16.0);
         Self {
             bands: (0..settings.bands)
-                .map(|index| Band::new(low * spacing.powi(i32::from(index)), q, rate))
+                .map(|index| Band::new(low * spacing.powi(i32::from(index)), q))
                 .collect(),
             attack: coefficient(0.004),
             release: coefficient(0.028),
         }
     }
 
-    pub fn reset(&mut self) {
-        for band in &mut self.bands {
-            band.voice = State::default();
-            band.carrier = Default::default();
-            band.envelope = 0.;
-        }
-    }
-
-    pub fn sample(&mut self, voice: f32, carrier: [f32; 2]) -> [f32; 2] {
+    pub(crate) fn sample(&mut self, voice: f32, carrier: [f32; 2]) -> [f32; 2] {
         let mut output = [0.0; 2];
         for band in &mut self.bands {
             let level = band.voice.bandpass(voice, band.b, band.a1, band.a2).abs();

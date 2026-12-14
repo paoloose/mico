@@ -2660,7 +2660,6 @@ name = "mico-voice"
 version = "0.3.2"
 dependencies = [
  "mico-clap",
- "mico-core",
 ]
 
 [[package]]

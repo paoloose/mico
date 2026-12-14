@@ -1,6 +1,5 @@
 //! Mono vocal processor. All storage is allocated on activation.
 use mico_clap::{Info, Param, Plugin, export_clap};
-use mico_core::dsp::vocoder::Vocoder;
 
 const fn control(
     id: u32,
@@ -16,7 +15,7 @@ const fn control(
         min,
         max,
         default,
-        stepped: id == 3,
+        stepped: matches!(id, 3 | 10..=12),
         unit,
     }
 }
@@ -40,7 +39,7 @@ impl Head {
             let advance = self.previous + self.hop;
             self.next = advance - (advance / period).round() * period;
         }
-        let drift = self.hop * (1. - ratio * color);
+        let drift = (self.hop * (1. - ratio * color)).clamp(-latency * 0.72, latency * 0.72);
         let a = line.read(latency + self.previous + self.phase * drift);
         let b = line.read(latency + self.next + (self.phase - 1.) * drift);
         let w = self.phase * self.phase * (3. - 2. * self.phase);
@@ -72,41 +71,91 @@ impl Line {
         let a = self.get(i);
         a + (self.get(i + 1) - a) * d.fract()
     }
-    // Normalized autocorrelation of low-passed speech at about 8 kHz.
-    // Prefer the earliest strong local maximum to avoid octave errors.
+    // YIN: the first sufficiently deep trough in the cumulative mean
+    // normalized difference, refined to sub-sample accuracy. Compare a
+    // window centred close to the delayed dry tap. Ignore silence and hiss.
     fn period(&self, rate: f32) -> Option<f32> {
-        let step = (rate / 8000.).round().max(1.) as usize;
-        let hz = rate / step as f32;
+        let stride = (rate / 8000.).round().max(1.) as usize;
+        let hz = rate / stride as f32;
         let n = (hz / 65.) as usize;
-        let mut scores = [0.; 256];
-        let mut best = 0;
         let start = (hz / 550.) as usize;
-        for lag in start.saturating_sub(1)..=n + 1 {
-            let (mut dot, mut energy) = (0., 0.);
-            for i in 0..n {
-                let a = self.get(i * step);
-                let b = self.get((i + lag) * step);
-                dot += a * b;
-                energy += a * a + b * b;
-            }
-            scores[lag] = 2. * dot / (energy + 1e-7);
-            if lag > start {
-                let k = lag - 1;
-                if scores[k] > 0.65
-                    && scores[k] > scores[k - 1]
-                    && scores[k] >= scores[lag]
-                    && scores[k] > scores[best] + 0.06
-                {
-                    best = k;
-                }
-            }
+        let offset = (rate * 0.018) as usize;
+        let mut signal = [0.; 384];
+        for (i, x) in signal[..2 * n + 1].iter_mut().enumerate() {
+            *x = self.get(offset + i * stride);
         }
-        if best == 0 {
+        if signal[..n].iter().map(|x| x * x).sum::<f32>() < n as f32 * 1e-7 {
             return None;
         }
-        let (a, b, c) = (scores[best - 1], scores[best], scores[best + 1]);
-        let fraction = 0.5 * (a - c) / (a - 2. * b + c);
-        Some((best as f32 + fraction) * step as f32)
+        let mut total = 0.;
+        let (mut a, mut b) = (1., 1.);
+        for lag in 1..=n + 1 {
+            let diff = signal[..n]
+                .iter()
+                .zip(&signal[lag..])
+                .map(|(x, y)| (x - y) * (x - y))
+                .sum::<f32>();
+            total += diff;
+            let c = if total > 1e-12 {
+                diff * lag as f32 / total
+            } else {
+                1.
+            };
+            if lag > start && b < 0.15 && b < a && b <= c {
+                let fraction = 0.5 * (a - c) / (a - 2. * b + c);
+                return Some(((lag - 1) as f32 + fraction) * stride as f32);
+            }
+            (a, b) = (b, c);
+        }
+        None
+    }
+}
+
+fn allowed(note: i32, key: i32, scale: i32) -> bool {
+    let degree = (note - key).rem_euclid(12);
+    match scale {
+        1 => matches!(degree, 0 | 2 | 4 | 5 | 7 | 9 | 11),
+        2 => matches!(degree, 0 | 2 | 3 | 5 | 7 | 8 | 10),
+        _ => true,
+    }
+}
+
+fn nearest(midi: f32, key: i32, scale: i32, held: Option<i32>) -> i32 {
+    let base = midi.round() as i32;
+    let distance = |n: i32| (n as f32 - midi).abs() - if Some(n) == held { 0.18 } else { 0. };
+    (base - 2..=base + 2)
+        .filter(|&n| allowed(n, key, scale))
+        .min_by(|&a, &b| distance(a).total_cmp(&distance(b)))
+        .unwrap_or(base)
+}
+
+// Diatonic intervals follow the sung degree. Chromatic mode uses fixed
+// semitone distances. Zero denotes an unused voice except for Custom.
+fn chord(kind: i32, custom: f32, note: i32, key: i32, scale: i32) -> [f32; 3] {
+    let degree = |steps: usize, fixed: f32| {
+        if scale == 0 {
+            return fixed;
+        }
+        (1..=12)
+            .filter(|d| allowed(note + d, key, scale))
+            .nth(steps - 1)
+            .unwrap_or(12) as f32
+    };
+    let third = degree(2, 4.);
+    let fifth = degree(4, 7.);
+    let seventh = degree(6, 11.);
+    match kind {
+        1 => [third, 0., 0.],
+        2 => [7., 0., 0.],
+        3 => [third, fifth, 0.],
+        4 => [third, fifth - 12., 0.],
+        5 => [third, fifth, seventh],
+        6 => [third, fifth, seventh - 12.],
+        7 => [12., 0., 0.],
+        8 => [-12., 0., 0.],
+        9 => [12., -12., 0.],
+        10 => [12., -12., 7.],
+        _ => [custom, 0., 0.],
     }
 }
 
@@ -117,17 +166,19 @@ pub struct Voice {
     filtered: Line,
     echo: Line,
     room: [Line; 4],
-    heads: [Head; 2],
-    vocoder: Vocoder,
-    phase: f32,
+    heads: [Head; 4],
+    held: Option<i32>,
+    correction: f32,
+    backing: [f32; 3],
+    gains: [f32; 3],
     countdown: usize,
     period: f32,
     voiced: f32,
     target: f32,
-    ratios: [f32; 2],
+    ratios: [f32; 4],
     color: f32,
-    values: [f32; 10],
-    smooth: [f32; 10],
+    values: [f32; 14],
+    smooth: [f32; 14],
 }
 
 impl Plugin for Voice {
@@ -136,24 +187,30 @@ impl Plugin for Voice {
         name: c"Voice Tweaker",
         vendor: c"Mico the Micophone",
         url: c"https://github.com/paoloose/mico-the-micophone",
-        version: c"0.1.0",
+        version: c"0.2.0",
         description: c"Live vocal pitch, harmony and character",
     };
     const PARAMS: &'static [Param] = &[
         control(0, "Pitch", -12., 12., 0., "st"),
         control(1, "Formant", -7., 7., 0., "st"),
-        control(2, "Tune", 0., 100., 0., "%"),
+        control(2, "Auto Pitch", 0., 100., 0., "%"),
         control(3, "Interval", -12., 12., 7., "st"),
         control(4, "Harmony", 0., 100., 0., "%"),
-        control(5, "Robot", 0., 100., 0., "%"),
-        control(6, "Vocoder", 0., 100., 0., "%"),
-        control(7, "Echo", 0., 100., 0., "%"),
-        control(8, "Room", 0., 100., 0., "%"),
+        // IDs 5 and 6 are retired. Never reinterpret saved modulation.
+        control(7, "Delay", 0., 100., 0., "%"),
+        control(8, "Reverb", 0., 100., 0., "%"),
         control(9, "Mix", 0., 100., 100., "%"),
+        control(10, "Key", 0., 11., 0., ""),
+        control(11, "Scale", 0., 2., 0., ""),
+        control(12, "Voicing", 0., 10., 0., ""),
+        control(13, "Retune", 0., 200., 35., "ms"),
     ];
     fn new(rate: f32, _: u32) -> Self {
         let rate = rate.clamp(8000., 384000.);
-        let values = std::array::from_fn(|i| Self::PARAMS[i].default as f32);
+        let mut values = [0.; 14];
+        for p in Self::PARAMS {
+            values[p.id as usize] = p.default as f32;
+        }
         Self {
             rate,
             latency: (rate * 0.032).round() as usize,
@@ -162,13 +219,15 @@ impl Plugin for Voice {
             echo: Line::new((rate * 0.25) as usize),
             room: std::array::from_fn(|_| Line::new((rate * 0.05) as usize)),
             heads: Default::default(),
-            vocoder: Vocoder::voice(rate),
-            phase: 0.,
+            held: None,
+            correction: 0.,
+            backing: [0.; 3],
+            gains: [0.; 3],
             countdown: 0,
             period: rate / 160.,
             voiced: 0.,
             target: 0.,
-            ratios: [1.; 2],
+            ratios: [1.; 4],
             color: 1.,
             values,
             smooth: values,
@@ -181,7 +240,7 @@ impl Plugin for Voice {
         (self.rate * 3.) as u32
     }
     fn set_param(&mut self, id: u32, v: f64) {
-        if let Some(p) = Self::PARAMS.get(id as usize)
+        if let Some(p) = Self::PARAMS.iter().find(|p| p.id == id)
             && v.is_finite()
         {
             let v = v.clamp(p.min, p.max);
@@ -197,8 +256,9 @@ impl Plugin for Voice {
             line.at = 0;
         }
         self.heads = Default::default();
-        self.vocoder.reset();
-        self.phase = 0.;
+        self.held = None;
+        self.correction = 0.;
+        self.gains = [0.; 3];
         self.countdown = 0;
         self.period = self.rate / 160.;
         self.voiced = 0.;
@@ -225,17 +285,35 @@ impl Plugin for Voice {
                 if let Some(p) = found {
                     self.period = p;
                 }
-                let midi = 69. + 12. * (self.rate / (440. * self.period)).log2();
-                let correction = (midi.round() - midi) * self.smooth[2] * 0.01;
-                let pitch = self.smooth[0] + correction;
-                self.ratios =
-                    [pitch, pitch + self.smooth[3]].map(|s| (s.clamp(-12., 12.) / 12.).exp2());
+                let midi = 69. + 12. * (self.rate / (440. * self.period)).log2() + self.smooth[0];
+                let key = self.values[10] as i32;
+                let scale = self.values[11] as i32;
+                let note = nearest(midi, key, scale, self.held);
+                let error = (note as f32 - midi) * self.smooth[2] * 0.01;
+                let speed = 1. - (-8. / self.values[13].max(0.01)).exp();
+                if found.is_none() {
+                    self.held = None;
+                    self.correction = 0.;
+                } else {
+                    self.correction += speed * (error - self.correction);
+                    self.held = Some(note);
+                }
+                let pitch = self.smooth[0] + self.correction;
+                let kind = self.values[12] as i32;
+                let intervals = chord(kind, self.values[3], note, key, scale);
+                self.ratios[0] = (pitch / 12.).exp2();
+                for (i, d) in intervals.into_iter().enumerate() {
+                    self.backing[i] = f32::from(d != 0. || (i == 0 && kind == 0));
+                    if self.backing[i] > 0. {
+                        self.ratios[i + 1] = ((pitch + d) / 12.).exp2();
+                    }
+                }
                 self.color = (self.smooth[1] / 12.).exp2();
             }
             self.countdown -= 1;
             self.voiced += slew * (self.target - self.voiced);
             let dry = self.input.get(self.latency);
-            let [lead, second] = &mut self.heads;
+            let [lead, rest @ ..] = &mut self.heads;
             let mut voice = lead.sample(
                 &self.input,
                 self.latency as f32,
@@ -247,21 +325,25 @@ impl Plugin for Voice {
             // to the exact dry tap when the pitch controls return to neutral.
             let amount = ((self.ratios[0] - 1.).abs() + (self.color - 1.).abs()) * 1000.;
             voice = dry + (voice - dry) * amount.min(1.);
-            let backing = second.sample(
-                &self.input,
-                self.latency as f32,
-                self.period,
-                self.ratios[1],
-                self.color,
-            );
+            let mut backing = 0.;
+            let mut power = 0.;
+            for (i, head) in rest.iter_mut().enumerate() {
+                self.gains[i] += slew * (self.backing[i] - self.gains[i]);
+                if self.gains[i] > 0.0001 && self.smooth[4] > 0.001 {
+                    backing += self.gains[i]
+                        * head.sample(
+                            &self.input,
+                            self.latency as f32,
+                            self.period,
+                            self.ratios[i + 1],
+                            self.color,
+                        );
+                    power += self.gains[i] * self.gains[i];
+                }
+            }
             let harmony = self.smooth[4] * 0.01;
-            voice = (voice + backing * harmony) / (1. + harmony * 0.6);
+            voice = (voice + backing * harmony / power.max(1.).sqrt()) / (1. + harmony * 0.6);
             voice = dry + self.voiced * (voice - dry);
-            self.phase = (self.phase + 110. * self.ratios[0] / self.rate).fract();
-            let carrier = self.phase * 2. - 1.;
-            let synth = self.vocoder.sample(voice, [carrier; 2])[0];
-            voice += self.smooth[5] * 0.01 * (voice * carrier * 1.7 - voice);
-            voice += self.smooth[6] * 0.01 * (synth - voice);
             let echo = self.echo.get((self.rate * 0.24) as usize - 1);
             self.echo.push(voice + echo * 0.36);
             voice += echo * self.smooth[7] * 0.007;
@@ -319,6 +401,20 @@ mod tests {
         let out = tone(216., &[(2, 100.), (4, 75.)]);
         assert!(amplitude(&out, 220.) > 0.2);
         assert!(amplitude(&out, 329.63) > 0.12);
+    }
+    #[test]
+    fn stable_scale_and_chord_tracking() {
+        assert_eq!(nearest(60.55, 0, 0, Some(60)), 60);
+        assert_eq!(nearest(60.7, 0, 0, Some(60)), 61);
+        assert_eq!(nearest(61.2, 0, 1, None), 62);
+        assert_eq!(nearest(61.2, 2, 1, None), 61);
+        assert_eq!(chord(5, 0., 60, 0, 1), [4., 7., 11.]);
+        assert_eq!(chord(5, 0., 62, 0, 1), [3., 7., 10.]);
+        assert_eq!(chord(3, 0., 60, 0, 2), [3., 7., 0.]);
+        let out = tone(220., &[(12, 3.), (4, 100.), (11, 2.), (10, 9.)]);
+        for f in [220., 261.63, 329.63] {
+            assert!(amplitude(&out, f) > 0.12);
+        }
     }
     #[test]
     fn neutral_latency_reset_and_tail() {

@@ -3,12 +3,12 @@ id = "mico-voice"
 name = "Voice Tweaker"
 reference = "clap:site.paoloose.apps.mico.voice"
 publisher = "Mico the Micophone"
-summary = "Shift pitch and formants, tune notes, add a harmony or sing through a synth."
+summary = "Tune your voice to a key, build harmonies and add reverb."
 category = "pitch"
-version = "0.1.0"
+version = "0.2.0"
 license = "GPL-3.0-or-later"
 homepage = "https://github.com/paoloose/mico-the-micophone/tree/main/plugins/mico-voice"
-tags = ["pitch", "voice", "harmony", "vocoder", "autotune"]
+tags = ["pitch", "voice", "harmony", "autotune"]
 featured = false
 bundled = true
 

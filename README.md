@@ -228,7 +228,7 @@ If a call is using Mico Mic when you close the window, Mico asks first and lets 
 ### Effects
 
 **Add** a plugin on the Patch and put it on the **Microphone → Mico Mic** cable (drop it
-on the cable, or **•••** → **Put on a cable**) to process your voice before it reaches the call. Try **Voice Tweaker** for a deeper voice, chromatic tuning, harmony or a synth voice. See the [Voice Tweaker controls](plugins/mico-voice/README.md).
+on the cable, or **•••** → **Put on a cable**) to process your voice before it reaches the call. Try **Voice Tweaker** for a deeper voice, scale-aware tuning, harmonies and reverb. See the [Voice Tweaker controls](plugins/mico-voice/README.md).
 
 Mico ships **Input Sensitivity**, a voice gate like Discord's: drag the threshold on the
 level bar so your voice is green and the background noise stays yellow (silenced). Press
