@@ -27,28 +27,28 @@
 
   /* the app, in every theme */
   --stage: #0b0c0b;
-  --app-bg: #141416;
-  --app-canvas: #1a1b1e;
-  --app-dot: #26272b;
-  --app-card: #232427;
-  --app-control: #2c2d31;
-  --app-line: #34363b;
-  --app-text: #e6e6e6;
-  --app-dim: #8a8d93;
+  --app-bg: #111114;
+  --app-canvas: #17181b;
+  --app-dot: #27272e;
+  --app-card: #212126;
+  --app-control: #2c2b32;
+  --app-line: #393840;
+  --app-text: #f2eeef;
+  --app-dim: #a4a1ac;
 
   /* signals */
-  --signal: #f2c230;
-  --on-signal: #1a1404;
-  --live: #e84a3c;
-  --ok: #3ccf5a;
-  --led-off: #2a2b2e;
+  --signal: #d6b6ca;
+  --on-signal: #211820;
+  --live: #f37470;
+  --ok: #77d1a1;
+  --led-off: #2b2b32;
 
   /* cable colours, by module kind; each chapter of the page is drawn in one */
-  --cable-inputs: #d98a3a;
-  --cable-sources: #c9a93a;
-  --cable-effects: #3aa6a0;
-  --cable-utilities: #8a6fd1;
-  --cable-outputs: #5aa84f;
+  --cable-inputs: #f2bd96;
+  --cable-sources: #da96ac;
+  --cable-effects: #76bdbb;
+  --cable-utilities: #b6a3dc;
+  --cable-outputs: #8ac693;
 
   /* type */
   --rose: light-dark(#78445e, #d6b6ca);

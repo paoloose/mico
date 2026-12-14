@@ -91,5 +91,6 @@ The daemon migrates once, reading `routing.toml`, `config.toml` and `library.tom
 
 Flat and dark, Bespoke modules with GarageBand's charcoal: no gradients or shadows, 3 px
 corners, 1 px lines. Tokens live in `crates/mico-gui/src/theme.rs`; one warm accent
-(yellow) for selection and focus, green meters, and one hue per node category, used only on
-module title bars, outlines and cables.
+(dusty rose) for selection and focus, mint meters, and one hue per node category.
+Physical and virtual microphone modules use rounder corners, brighter outlines and
+explicit Input and Output badges so their roles remain visible when renamed.

@@ -13,6 +13,22 @@ use crate::icons::Icon;
 use crate::theme::{self, Category};
 use crate::widgets::{ValueBar, enable_light, meter};
 
+// Identify the physical and virtual microphones by role even after a rename.
+// Keep the header height fixed so ports and saved module positions stay aligned.
+fn mic_role(kind: &NodeKind) -> Option<(&'static str, &'static str)> {
+    match kind {
+        NodeKind::Microphone { .. } => Some((
+            "INPUT",
+            "Your voice starts here. Choose your physical microphone.",
+        )),
+        NodeKind::MicoMic { .. } => Some((
+            "OUTPUT",
+            "Choose Mico Mic as the microphone in your call or recording app.",
+        )),
+        _ => None,
+    }
+}
+
 /// A small frameless button drawn by `paint` (the default fonts lack the usual glyphs).
 fn glyph_button(
     ui: &mut Ui,
@@ -243,8 +259,11 @@ impl MicoApp {
         let cat = Category::from(node.kind.group());
         let selected = self.patch.selected.contains(&node.id);
         let collapsed = self.patch.collapsed.contains(&node.id);
+        let endpoint = mic_role(&node.kind).is_some();
         let outline = if selected {
             theme::ACCENT
+        } else if endpoint {
+            theme::mix(theme::LINE, cat.color(), 0.85)
         } else {
             theme::mix(theme::LINE, cat.color(), 0.45)
         };
@@ -260,7 +279,7 @@ impl MicoApp {
                         theme::mix(theme::CARD, theme::BG, 0.5)
                     })
                     .stroke(Stroke::new(if selected { 1.5 } else { 1.0 }, outline))
-                    .corner_radius(theme::RADIUS)
+                    .corner_radius(if endpoint { 9 } else { theme::RADIUS })
                     .show(ui, |ui| {
                         ui.set_width(w);
                         ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
@@ -362,6 +381,8 @@ impl MicoApp {
         let w = ui.available_width();
         let (rect, _) = ui.allocate_exact_size(vec2(w, TITLE_H), Sense::hover());
         let title = ui.interact(rect, ui.scope_id().with("title"), Sense::click_and_drag());
+        let role = mic_role(&node.kind);
+        let radius = if role.is_some() { 8 } else { theme::RADIUS };
         let name = self.title(node);
         title.widget_info(|| {
             egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{name} module"))
@@ -369,12 +390,16 @@ impl MicoApp {
         ui.painter().rect_filled(
             rect,
             egui::CornerRadius {
-                nw: theme::RADIUS,
-                ne: theme::RADIUS,
+                nw: radius,
+                ne: radius,
                 sw: 0,
                 se: 0,
             },
-            cat.title_fill(),
+            if role.is_some() {
+                theme::mix(theme::CARD, cat.color(), 0.16)
+            } else {
+                cat.title_fill()
+            },
         );
         let mut row = ui.new_child(
             UiBuilder::new()
@@ -392,6 +417,16 @@ impl MicoApp {
                 },
                 true,
             );
+        }
+        if let Some((label, tip)) = role {
+            let badge = egui::Frame::new()
+                .fill(if on { cat.color() } else { theme::DIM })
+                .corner_radius(5)
+                .inner_margin(egui::Margin::symmetric(5, 1))
+                .show(&mut row, |ui| {
+                    ui.label(RichText::new(label).size(10.0).strong().color(theme::BG));
+                });
+            badge.response.on_hover_text(tip);
         }
         let renaming = self
             .patch

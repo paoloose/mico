@@ -281,7 +281,7 @@ pub(crate) fn paint_star(p: &egui::Painter, c: egui::Pos2, r: f32, fill: Color32
 }
 
 /// The favorite star in a pad's bottom-right corner: shown while the pad is hovered, always
-/// (yellow, outlined so it stands out on any pad color) once it is a favorite. Returns the new
+/// (accented, outlined so it stands out on any pad color) once it is a favorite. Returns the new
 /// state when clicked.
 fn star_button(ui: &mut Ui, pad: egui::Rect, clip: &ClipInfo) -> Option<bool> {
     let fav = clip.favorite.is_some();
@@ -300,11 +300,11 @@ fn star_button(ui: &mut Ui, pad: egui::Rect, clip: &ClipInfo) -> Option<bool> {
     if shown {
         let p = ui.painter();
         let (fill, edge) = if fav {
-            (theme::ACCENT, Color32::from_rgb(40, 32, 8))
+            (theme::ACCENT, theme::ON_ACCENT)
         } else if r.hovered() {
             (
                 theme::mix(theme::ACCENT, Color32::BLACK, 0.3),
-                Color32::from_rgb(40, 32, 8),
+                theme::ON_ACCENT,
             )
         } else {
             (Color32::from_black_alpha(90), theme::TEXT)
