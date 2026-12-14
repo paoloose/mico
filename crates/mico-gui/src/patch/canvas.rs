@@ -247,8 +247,8 @@ impl MicoApp {
                 let c = to_canvas * p;
                 match ports.iter().rev().find(|q| {
                     q.center.distance(c) < PORT_R * 2.5
-                        && !self.port_covered(graph, q, c)
-                        && !self.port_covered(graph, q, q.center)
+                        && !self.port_covered(&graph, q, c)
+                        && !self.port_covered(&graph, q, q.center)
                 }) {
                     Some(target) => self.connect_ports(&wire, target.end.clone(), target.output),
                     None if canvas_rect.contains(p) => {
