@@ -157,9 +157,10 @@ impl MicoApp {
 
     fn layout_settings(&mut self, ui: &mut Ui) {
         ui.label(RichText::new(
-            "Restore the default positions and sizes. Your connections and audio settings stay the same.",
+            "Arrange sources, effects and outputs from left to right and restore default sizes. Your connections and audio settings stay the same.",
         ).color(theme::DIM));
         if ui.button("Reset patch layout").clicked() {
+            self.patch.rects.clear();
             self.desktop.routing.clear();
             self.desktop.collapsed.clear();
             self.patch.collapsed.clear();

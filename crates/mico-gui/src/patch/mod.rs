@@ -578,40 +578,55 @@ pub(crate) fn duplicate(g: &mut Graph, ids: &BTreeSet<String>) -> BTreeMap<Strin
 }
 
 /// Where each node goes: its saved position, or a column by its depth in the graph.
-pub(crate) fn layout(g: &Graph, saved: &BTreeMap<String, NodePos>) -> HashMap<String, Pos2> {
+pub(crate) fn layout(
+    g: &Graph,
+    saved: &BTreeMap<String, NodePos>,
+    measured: &HashMap<String, Rect>,
+) -> HashMap<String, Pos2> {
     let mut positions = HashMap::new();
     let mut columns: HashMap<&str, usize> = HashMap::new();
-    let mut rows: HashMap<usize, usize> = HashMap::new();
     let order = g.order().unwrap_or_else(|_| (0..g.nodes.len()).collect());
-    for n in order.into_iter().map(|i| &g.nodes[i]) {
+    let mut widths = vec![0_f32; g.nodes.len() + 2];
+    let mut last = 1;
+    // Measure whole columns before placing them. Keep the two destinations
+    // aligned even when the monitor path is shorter than the call path.
+    for &i in &order {
+        let n = &g.nodes[i];
         let depth = g
             .links_to(&n.id)
             .filter_map(|l| columns.get(l.from.node.as_str()))
             .map(|c| c + 1)
             .max()
             .unwrap_or(0);
-        let column = match n.kind {
-            NodeKind::MicoMic { .. } | NodeKind::Output { .. } => depth.max(2),
-            NodeKind::Microphone { .. }
-            | NodeKind::Soundboard { .. }
-            | NodeKind::Player { .. }
-            | NodeKind::Application { .. }
-            | NodeKind::Plugin { .. }
-            | NodeKind::Vocoder { .. }
-            | NodeKind::Mix
-            | NodeKind::Add
-            | NodeKind::Gain { .. }
-            | NodeKind::Pan { .. }
-            | NodeKind::Meter { .. }
-            | NodeKind::Keyboard
-            | NodeKind::Lfo { .. }
-            | NodeKind::Follower { .. }
-            | NodeKind::Note { .. } => depth,
-        };
-        columns.insert(&n.id, column);
-        let row = rows.entry(column).or_insert(0);
-        let auto = pos2(40.0 + column as f32 * 300.0, 40.0 + *row as f32 * 190.0);
-        *row += 1;
+        if !matches!(n.kind, NodeKind::MicoMic { .. } | NodeKind::Output { .. }) {
+            last = last.max(depth);
+        }
+        columns.insert(&n.id, depth);
+    }
+    let size = |n: &Node| {
+        measured
+            .get(&n.id)
+            .map_or_else(|| vec2(module_width(&n.kind) + 2., 154.), Rect::size)
+    };
+    for n in &g.nodes {
+        if matches!(n.kind, NodeKind::MicoMic { .. } | NodeKind::Output { .. }) {
+            columns.insert(&n.id, last + 1);
+        }
+        let width = &mut widths[columns[n.id.as_str()]];
+        *width = width.max(size(n).x);
+    }
+    let mut x = 40.;
+    for w in &mut widths {
+        let step = w.max(160.) + 72.;
+        *w = x;
+        x += step;
+    }
+    let mut bottom = vec![40_f32; widths.len()];
+    for i in order {
+        let n = &g.nodes[i];
+        let col = columns[n.id.as_str()];
+        let auto = pos2(widths[col], bottom[col]);
+        bottom[col] += size(n).y + 36.;
         let p = saved
             .get(&n.id)
             .filter(|p| p.x.is_finite() && p.y.is_finite())
@@ -915,10 +930,33 @@ mod tests {
     }
 
     #[test]
+    fn reset_separates_tall_and_wide_modules() {
+        let mut g = mico_graph::default_graph();
+        g.add_node(NodeKind::gain());
+        let measured: HashMap<_, _> = g
+            .nodes
+            .iter()
+            .map(|n| {
+                (
+                    n.id.clone(),
+                    Rect::from_min_size(Pos2::ZERO, vec2(480., 520.)),
+                )
+            })
+            .collect();
+        let p = layout(&g, &BTreeMap::new(), &measured);
+        for (id, at) in &p {
+            let r = measured[id].translate(at.to_vec2()).expand(12.);
+            for (other, b) in &p {
+                assert!(id == other || !r.intersects(measured[other].translate(b.to_vec2())));
+            }
+        }
+    }
+
+    #[test]
     fn layout_puts_outputs_last_and_keeps_saved_positions() {
         let g = mico_graph::default_graph();
         let saved = BTreeMap::from([("mic".to_string(), NodePos { x: 7.0, y: 9.0 })]);
-        let p = layout(&g, &saved);
+        let p = layout(&g, &saved, &HashMap::new());
         assert_eq!(p["mic"], pos2(7.0, 9.0));
         assert!(p["call"].x > p["board"].x);
         assert!(p["headphones"].x > p["board"].x);

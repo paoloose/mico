@@ -1181,7 +1181,7 @@ fn recorder_picks_the_call_and_reviews_before_saving() {
         } else {
             "Resume capture"
         })
-        .click();
+        .click_accesskit();
         h.run_steps(3);
         assert!(mock.sent().contains(&Request::Record {
             action: A::SetPaused { paused }

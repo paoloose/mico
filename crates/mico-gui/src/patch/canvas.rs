@@ -125,12 +125,14 @@ impl MicoApp {
             });
             return;
         };
-        let positions = layout(&graph, &self.desktop.routing);
+        let positions = layout(&graph, &self.desktop.routing, &self.patch.rects);
         self.patch.positions = positions.clone();
         // hints last one frame: whatever hovers a picker this frame sets them again
         self.patch.hint = self.recorder.hover.take();
         self.patch.hint_param_shown = self.patch.hint_param.take();
 
+        let measure =
+            self.patch.rects.is_empty() && !graph.nodes.is_empty() && self.patch.view == Rect::ZERO;
         let mut view = self.patch.view;
         let space = ui.input(|i| i.key_down(egui::Key::Space)) && !ui.ctx().text_edit_focused();
         let canvas_rect = ui.available_rect_before_wrap();
@@ -164,10 +166,11 @@ impl MicoApp {
             for node in &graph.nodes {
                 if let Some(p) = positions.get(&node.id) {
                     self.module(ui, &graph, node, *p);
+                    self.port_widgets(ui, &graph, node, &ports);
                 }
             }
             self.paint_hint(ui);
-            self.port_widgets(ui, &graph, &ports);
+
             self.selected_cable_controls(ui, &graph, &ports);
             self.paint_wire(ui, &ports);
             if let Some((a, b)) = self.patch.lasso {
@@ -242,7 +245,15 @@ impl MicoApp {
             self.patch.wire_dragging = false;
             if let Some(p) = pointer {
                 let c = to_canvas * p;
-                match ports.iter().find(|q| q.center.distance(c) < PORT_R * 2.5) {
+                match ports.iter().rev().find(|q| {
+                    q.center.distance(c) < PORT_R * 2.5
+                        && !graph
+                            .nodes
+                            .iter()
+                            .rev()
+                            .take_while(|n| n.id != q.end.node)
+                            .any(|n| self.patch.rects.get(&n.id).is_some_and(|r| r.contains(c)))
+                }) {
                     Some(target) => self.connect_ports(&wire, target.end.clone(), target.output),
                     None if canvas_rect.contains(p) => {
                         let mut spawn = Spawn::new(c, p);
@@ -257,6 +268,17 @@ impl MicoApp {
         let _ = background;
         if let Some(center) = self.minimap(ui, &graph, canvas_rect, view) {
             view = view.translate(center - view.center());
+        }
+        if measure {
+            let arranged = layout(&graph, &self.desktop.routing, &self.patch.rects);
+            view = self
+                .patch
+                .rects
+                .iter()
+                .filter_map(|(id, r)| Some(Rect::from_min_size(*arranged.get(id)?, r.size())))
+                .fold(Rect::NOTHING, Rect::union)
+                .expand(52.);
+            ui.ctx().request_discard("Fit measured patch");
         }
         if view != self.patch.view {
             self.patch.view = view;
@@ -419,9 +441,9 @@ impl MicoApp {
         for node in &graph.nodes {
             if let Some(at) = positions.get(&node.id) {
                 self.module(ui, graph, node, *at);
+                self.port_widgets(ui, graph, node, &ports);
             }
         }
-        self.port_widgets(ui, graph, &ports);
     }
 
     fn paint_cables(&self, ui: &Ui, graph: &Graph, ports: &[Port]) {
@@ -506,11 +528,14 @@ impl MicoApp {
     }
 
     /// The port circles: drag (or click, then click another port) to connect.
-    fn port_widgets(&mut self, ui: &mut Ui, graph: &Graph, ports: &[Port]) {
-        for p in ports {
-            let Some(node) = graph.node(&p.end.node) else {
-                continue;
-            };
+    fn port_widgets(
+        &mut self,
+        ui: &mut Ui,
+        graph: &Graph,
+        node: &mico_graph::Node,
+        ports: &[Port],
+    ) {
+        for p in ports.iter().filter(|p| p.end.node == node.id) {
             let rect = Rect::from_center_size(p.center, Vec2::splat(PORT_R * 3.0));
             let id = ui.scope_id().with(("port", &p.end, p.output));
             let r = ui.interact(rect, id, Sense::click_and_drag());
@@ -913,7 +938,7 @@ impl MicoApp {
         let Some(rect) = self.patch.rects.get(id).copied() else {
             return;
         };
-        let positions = layout(graph, &self.desktop.routing);
+        let positions = layout(graph, &self.desktop.routing, &self.patch.rects);
         let ports = self.cables_and_ports_layout(graph, &positions);
         let center = rect.center();
         let target = graph.links.iter().find(|l| {
