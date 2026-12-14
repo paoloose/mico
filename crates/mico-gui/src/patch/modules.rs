@@ -15,16 +15,14 @@ use crate::widgets::{ValueBar, enable_light, meter};
 
 // Identify the physical and virtual microphones by role even after a rename.
 // Keep the header height fixed so ports and saved module positions stay aligned.
-fn mic_role(kind: &NodeKind) -> Option<(&'static str, &'static str)> {
+fn mic_role(kind: &NodeKind) -> Option<&'static str> {
     match kind {
-        NodeKind::Microphone { .. } => Some((
-            "From your mic",
-            "Your voice starts here. Choose your physical microphone.",
-        )),
-        NodeKind::MicoMic { .. } => Some((
-            "To your apps",
-            "Choose Mico Mic as the microphone in your call or recording app.",
-        )),
+        NodeKind::Microphone { .. } => {
+            Some("Your voice starts here. Choose your physical microphone.")
+        }
+        NodeKind::MicoMic { .. } => {
+            Some("Choose Mico Mic as the microphone in your call or recording app.")
+        }
         _ => None,
     }
 }
@@ -291,7 +289,7 @@ impl MicoApp {
                         theme::mix(theme::CARD, theme::BG, 0.5)
                     })
                     .stroke(Stroke::new(if selected { 1.5 } else { 1.0 }, outline))
-                    .corner_radius(if endpoint { 9 } else { theme::RADIUS })
+                    .corner_radius(theme::RADIUS)
                     .show(ui, |ui| {
                         ui.set_width(w);
                         ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
@@ -395,7 +393,7 @@ impl MicoApp {
         let (rect, _) = ui.allocate_exact_size(vec2(w, TITLE_H), Sense::hover());
         let title = ui.interact(rect, ui.scope_id().with("title"), Sense::click_and_drag());
         let role = mic_role(&node.kind);
-        let radius = if role.is_some() { 8 } else { theme::RADIUS };
+        let radius = theme::RADIUS;
         let name = self.title(node);
         title.widget_info(|| {
             egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{name} module"))
@@ -431,9 +429,8 @@ impl MicoApp {
                 true,
             );
         }
-        if collapsed && let Some((label, tip)) = role {
-            row.label(RichText::new(label).color(cat.color()).size(10.))
-                .on_hover_text(tip);
+        if let Some(tip) = role {
+            self.mic_icon(&mut row, node, graph, tip);
         }
         let renaming = self
             .patch
@@ -664,81 +661,47 @@ impl MicoApp {
         );
     }
 
-    /// The source and destination have dedicated faceplates. Both read the
-    /// actual signal, before the patch for the mic and after it for apps.
-    fn mic_panel(&self, ui: &mut Ui, node: &Node, level: MeterPair) {
-        let Some((label, tip)) = mic_role(&node.kind) else {
+    fn mic_icon(&mut self, ui: &mut Ui, node: &Node, graph: &Graph, tip: &str) {
+        let (bounds, r) = ui.allocate_exact_size(Vec2::splat(22.), Sense::hover());
+        r.on_hover_text(tip);
+        if matches!(node.kind, NodeKind::MicoMic { .. }) {
+            let logo = self.logo(ui.ctx());
+            egui::Image::from_texture(logo).paint_at(ui, bounds);
             return;
+        }
+        let level = self
+            .port_level(graph, &Endpoint::new(&node.id, "out"), true)
+            .unwrap_or_default();
+        let fill = if node.enabled {
+            crate::widgets::db_to_bar(level.rms)
+        } else {
+            0.
         };
-        let input = matches!(node.kind, NodeKind::Microphone { .. });
         let color = if node.enabled {
-            Category::from(node.kind.group()).color()
+            Category::Inputs.color()
         } else {
             theme::DIM
         };
-        let (panel, response) =
-            ui.allocate_exact_size(vec2(ui.available_width(), 48.), Sense::hover());
+        let center = bounds.center() - vec2(0., 1.);
+        let capsule = Rect::from_center_size(center - vec2(0., 2.), vec2(9., 14.));
         let p = ui.painter();
-        p.rect_filled(panel, 7., color);
-        let c = panel.left_center() + vec2(23., 0.);
-        let ink = theme::BG;
-        let stroke = Stroke::new(2., ink);
-        if input {
-            p.rect_filled(
-                Rect::from_center_size(c - vec2(0., 4.), vec2(10., 17.)),
-                5.,
-                ink,
-            );
-            let arc = (0..=16)
-                .map(|i| {
-                    let a = i as f32 * std::f32::consts::PI / 16.;
-                    c + vec2(a.cos(), a.sin()) * 9.
-                })
-                .collect();
-            p.add(egui::Shape::line(arc, stroke));
-            p.line_segment([c + vec2(0., 9.), c + vec2(0., 13.)], stroke);
-            p.line_segment([c + vec2(-5., 13.), c + vec2(5., 13.)], stroke);
-        } else {
-            p.circle_filled(c, 3.5, ink);
-            for side in [-1., 1.] {
-                for radius in [8., 13.] {
-                    let arc = (-8..=8)
-                        .map(|i| {
-                            let a = i as f32 * 0.11;
-                            c + vec2(side * a.cos(), a.sin()) * radius
-                        })
-                        .collect();
-                    p.add(egui::Shape::line(arc, stroke));
-                }
-            }
+        p.rect_filled(capsule, 4.5, theme::BG);
+        if fill > 0. {
+            let mut clip = capsule;
+            clip.set_top(capsule.bottom() - fill * capsule.height());
+            p.with_clip_rect(clip).rect_filled(capsule, 4.5, color);
         }
-        let start = panel.left_top() + vec2(46., 15.);
-        p.text(
-            start,
-            egui::Align2::LEFT_CENTER,
-            label,
-            egui::FontId::proportional(14.),
-            ink,
-        );
-        let step = (panel.width() - 58.) / 26.;
-        for i in 0..26 {
-            let pos = start + vec2(i as f32 * step, 12.);
-            let db = -60. + (i + 1) as f32 * 60. / 26.;
-            let lit = if level.rms >= db || (level.peak - db).abs() < 1.16 {
-                ink
-            } else {
-                theme::mix(color, ink, 0.22)
-            };
-            p.rect_filled(Rect::from_min_size(pos, vec2(step - 1., 9.)), 0.6, lit);
-        }
-        let readout = if level.peak.is_finite() {
-            format!("{label} · {:.1} dBFS", level.peak)
-        } else {
-            format!("{label} · silent")
-        };
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Meter, true, &readout));
-        response.on_hover_text(format!("{tip}\n{readout}"));
-        ui.add_space(3.);
+        let stroke = Stroke::new(1.45, color);
+        p.rect_stroke(capsule, 4.5, stroke, egui::StrokeKind::Middle);
+        let arc = (0..=16)
+            .map(|i| {
+                let a = i as f32 * std::f32::consts::PI / 16.;
+                center + vec2(a.cos(), a.sin()) * 7.5
+            })
+            .collect();
+        p.add(egui::Shape::line(arc, stroke));
+        p.line_segment([center + vec2(0., 7.), center + vec2(0., 10.)], stroke);
+        p.line_segment([center + vec2(-4., 10.), center + vec2(4., 10.)], stroke);
     }
 
     fn module_body(&mut self, ui: &mut Ui, graph: &Graph, node: &Node) {
@@ -750,10 +713,6 @@ impl MicoApp {
                 self.modulator_body(ui, graph, node)
             }
             NodeKind::Microphone { .. } => {
-                let level = self
-                    .port_level(graph, &Endpoint::new(&node.id, "out"), true)
-                    .unwrap_or_default();
-                self.mic_panel(ui, node, level);
                 let current = self
                     .status
                     .as_ref()
@@ -765,6 +724,7 @@ impl MicoApp {
                     self.link.send(Request::SetMic { device: dev });
                 }
                 self.gain_bar(ui, node, "Level", 24.0);
+                self.port_meter(ui, graph, node, "out", true, "level");
                 self.mic_test_button(ui);
             }
             NodeKind::Soundboard { .. } => {
@@ -1016,8 +976,14 @@ impl MicoApp {
                 }
             }
             NodeKind::MicoMic { .. } => {
-                self.mic_panel(ui, node, self.meters.output);
                 self.gain_bar(ui, node, "Level", 12.0);
+                meter(
+                    ui,
+                    self.meters.output.peak,
+                    self.meters.output.rms,
+                    "Mico Mic output",
+                    6.0,
+                );
                 let limiting = self.meters.limiter_gr_db < -0.5;
                 let apps = self.consumers();
                 let popup_id = ui.scope_id().with(("mic-listeners", &node.id));

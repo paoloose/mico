@@ -27,28 +27,28 @@
 
   /* the app, in every theme */
   --stage: #0b0c0b;
-  --app-bg: #111114;
-  --app-canvas: #141419;
-  --app-dot: #27272e;
-  --app-card: #23232a;
-  --app-control: #32313b;
-  --app-line: #474652;
-  --app-text: #f2eeef;
-  --app-dim: #b9b6c1;
+  --app-bg: #121215;
+  --app-canvas: #17181c;
+  --app-dot: #26272c;
+  --app-card: #232428;
+  --app-control: #2f2f36;
+  --app-line: #3e3e46;
+  --app-text: #eceaea;
+  --app-dim: #a2a2aa;
 
   /* signals */
-  --signal: #ebc5da;
-  --on-signal: #211820;
-  --live: #f37470;
-  --ok: #77d1a1;
-  --led-off: #2b2b32;
+  --signal: #eec485;
+  --on-signal: #1e1612;
+  --live: #ee5f56;
+  --ok: #5ad07e;
+  --led-off: #2a2b30;
 
   /* cable colours, by module kind; each chapter of the page is drawn in one */
-  --cable-inputs: #f2bd96;
-  --cable-sources: #da96ac;
-  --cable-effects: #84d1ca;
-  --cable-utilities: #b6a3dc;
-  --cable-outputs: #96dcad;
+  --cable-inputs: #e6a468;
+  --cable-sources: #d2a073;
+  --cable-effects: #5fbcb5;
+  --cable-utilities: #a089d6;
+  --cable-outputs: #78c27e;
 
   /* type */
   --rose: light-dark(#78445e, #d6b6ca);

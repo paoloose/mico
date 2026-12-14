@@ -320,7 +320,7 @@ pub(crate) fn enable_light(ui: &mut Ui, on: bool, color: Color32, label: &str) -
     })
 }
 
-fn db_to_bar(db: f32) -> f32 {
+pub(crate) fn db_to_bar(db: f32) -> f32 {
     if !db.is_finite() {
         0.0
     } else {

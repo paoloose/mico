@@ -7,32 +7,32 @@
 use egui::{Color32, CornerRadius, Margin, Shadow, Stroke, Theme, Vec2};
 
 /// Window background and bars.
-pub const BG: Color32 = Color32::from_rgb(0x11, 0x11, 0x14);
+pub const BG: Color32 = Color32::from_rgb(0x12, 0x12, 0x15);
 /// The patch canvas behind the modules.
-pub const CANVAS: Color32 = Color32::from_rgb(0x14, 0x14, 0x19);
+pub const CANVAS: Color32 = Color32::from_rgb(0x17, 0x18, 0x1c);
 /// Dots of the canvas grid.
-pub const CANVAS_DOT: Color32 = Color32::from_rgb(0x27, 0x27, 0x2e);
+pub const CANVAS_DOT: Color32 = Color32::from_rgb(0x26, 0x27, 0x2c);
 /// Module bodies, panels and windows.
-pub const CARD: Color32 = Color32::from_rgb(0x23, 0x23, 0x2a);
+pub const CARD: Color32 = Color32::from_rgb(0x23, 0x24, 0x28);
 /// Controls at rest.
-pub const CONTROL: Color32 = Color32::from_rgb(0x32, 0x31, 0x3b);
+pub const CONTROL: Color32 = Color32::from_rgb(0x2f, 0x2f, 0x36);
 /// Controls under the pointer.
-pub const CONTROL_HOVER: Color32 = Color32::from_rgb(0x3b, 0x39, 0x42);
+pub const CONTROL_HOVER: Color32 = Color32::from_rgb(0x38, 0x38, 0x3f);
 /// Hairlines between things.
-pub const LINE: Color32 = Color32::from_rgb(0x47, 0x46, 0x52);
-pub const TEXT: Color32 = Color32::from_rgb(0xf2, 0xee, 0xef);
-pub const DIM: Color32 = Color32::from_rgb(0xb9, 0xb6, 0xc1);
+pub const LINE: Color32 = Color32::from_rgb(0x3e, 0x3e, 0x46);
+pub const TEXT: Color32 = Color32::from_rgb(0xec, 0xea, 0xea);
+pub const DIM: Color32 = Color32::from_rgb(0xa2, 0xa2, 0xaa);
 /// Selection, focus and the value fill of controls.
-pub const ACCENT: Color32 = Color32::from_rgb(0xeb, 0xc5, 0xda);
+pub const ACCENT: Color32 = Color32::from_rgb(0xee, 0xc4, 0x85);
 /// Text drawn on the accent.
-pub const ON_ACCENT: Color32 = Color32::from_rgb(0x21, 0x18, 0x20);
+pub const ON_ACCENT: Color32 = Color32::from_rgb(0x1e, 0x16, 0x12);
 /// Tally light: something is recording Mico Mic.
-pub const LIVE: Color32 = Color32::from_rgb(0xf3, 0x74, 0x70);
+pub const LIVE: Color32 = Color32::from_rgb(0xee, 0x5f, 0x56);
 /// Meters and healthy state.
-pub const OK: Color32 = Color32::from_rgb(0x77, 0xd1, 0xa1);
-pub const WARN: Color32 = Color32::from_rgb(0xf2, 0xb2, 0x66);
+pub const OK: Color32 = Color32::from_rgb(0x5a, 0xd0, 0x7e);
+pub const WARN: Color32 = Color32::from_rgb(0xf1, 0xaa, 0x4b);
 /// Unlit LED segment.
-pub const LED_OFF: Color32 = Color32::from_rgb(0x2b, 0x2b, 0x32);
+pub const LED_OFF: Color32 = Color32::from_rgb(0x2a, 0x2b, 0x30);
 
 /// The category of a patch node: its spawn-menu group and its color.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -56,17 +56,17 @@ impl Category {
     /// Title bar, outline and cable color.
     pub fn color(self) -> Color32 {
         match self {
-            Category::Inputs => Color32::from_rgb(0xf2, 0xbd, 0x96),
-            Category::Sources => Color32::from_rgb(0xda, 0x96, 0xac),
-            Category::Effects => Color32::from_rgb(0x84, 0xd1, 0xca),
-            Category::Utilities => Color32::from_rgb(0xb6, 0xa3, 0xdc),
-            Category::Outputs => Color32::from_rgb(0x96, 0xdc, 0xad),
+            Category::Inputs => Color32::from_rgb(0xe6, 0xa4, 0x68),
+            Category::Sources => Color32::from_rgb(0xd2, 0xa0, 0x73),
+            Category::Effects => Color32::from_rgb(0x5f, 0xbc, 0xb5),
+            Category::Utilities => Color32::from_rgb(0xa0, 0x89, 0xd6),
+            Category::Outputs => Color32::from_rgb(0x78, 0xc2, 0x7e),
         }
     }
 
     /// The color darkened for a title bar background.
     pub fn title_fill(self) -> Color32 {
-        mix(CARD, self.color(), 0.22)
+        mix(CARD, self.color(), 0.28)
     }
 
     pub fn label(self) -> &'static str {
@@ -99,7 +99,7 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
 }
 
 /// Corner radius of controls and modules.
-pub const RADIUS: u8 = 5;
+pub const RADIUS: u8 = 3;
 
 /// Installs the dark style for every theme the platform may ask for.
 pub fn apply(ctx: &egui::Context) {
