@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mico · Mix concept</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#141416;--card:#232427;--line:#404147;--dim:#b3b5bf;--brand:#c6a6f5;--gold:#f2c230}
+body{margin:0;background:#101013;color:#eeeef2;font:15px/1.45 system-ui,sans-serif}
+main{max-width:910px;margin:4vh auto;padding:0 16px}
+h1,h2,p{margin:0}h1{font-size:22px}h2{font-size:16px}
+header,footer,.row,.tools,.strip,.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,footer,.strip,.row{justify-content:space-between}
+header{margin:20px 0}.tools{margin:0 0 12px}.tools label{font-weight:600}
+small,.muted{font-size:14px;color:var(--dim)}small{display:block}
+button,select{border:1px solid #55565f;background:#303136;color:inherit;padding:8px 12px;font:inherit;font-size:14px;font-weight:550;border-radius:6px;cursor:pointer;min-height:38px}
+button:disabled{color:var(--dim);cursor:default}
+button:enabled:hover,select:hover{background:#404149}
+:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+#check{background:#c6a6f5;color:#21172b;border-color:transparent}
+#check:hover{background:#decbfb}
+button.active{color:var(--gold);border-color:var(--gold);background:#37311f}
+section{background:var(--bg);border:1px solid var(--line);border-radius:12px;overflow:clip}
+.strip,footer{padding:15px 20px;background:var(--card)}
+.strip{position:sticky;top:0;z-index:1}
+.strip{border-bottom:1px solid var(--line)}
+.strip div:first-child{flex:1 1 250px}
+.row{padding:20px;border-bottom:1px solid var(--line)}
+.row>div:first-child{flex:1 1 210px;border-left:3px solid var(--stripe);padding-left:12px}
+.actions{gap:8px}.row small{margin-top:3px}
+.voice{--stripe:#81c8f5}.clips{--stripe:#899ff0}.out{--stripe:var(--brand)}
+#hint{padding:16px 20px;color:#e0d1f4;background:#24212b;border-bottom:1px solid #4d415f}
+aside{margin-top:18px;color:var(--dim);font-size:14px}
+#status{font-weight:600;color:var(--brand)}
+[hidden]{display:none}
+@media(max-width:620px){
+main{margin:16px auto;padding:0 10px}.row,.strip,footer{padding:14px}
+.row>div:first-child{flex-basis:100%}.actions{padding-left:15px}
+header{margin:14px 0}h1{font-size:19px}button,select{min-height:42px}
+}
+</style>
+<main>
+<div class="tools">
+<label for="scene">Try a situation</label>
+<select id="scene">
+<option value="setup">First launch</option>
+<option value="use">Chrome using Mico Mic</option>
+<option value="loss">Headset disconnected</option>
+<option value="custom">Custom patch</option>
+</select>
+<button id="reset">Reset example</button>
+</div>
+<p class="muted">Interactive study · Simulated states only · No audio, network or saved changes</p>
+<header><h1>Mico &nbsp; <span style="color:var(--brand)">Mix</span></h1>
+<button id="inspect" aria-controls="routes" aria-expanded="false">Show connections</button></header>
+<section aria-label="Live mix">
+<div class="strip">
+<div><h2 id="status">Mico Mic</h2><small id="usage"></small></div>
+<button id="mute">Mute Mico Mic</button>
+</div>
+<div id="hint" role="status"></div>
+<div class="row voice">
+<div><h2>My voice</h2><small id="mic"></small></div>
+<div class="actions">
+<button id="check">Check level</button><button id="voice">Mute voice</button>
+</div></div>
+<div class="row clips">
+<div><h2>Soundboard</h2><small id="clip"></small></div>
+<div class="actions">
+<button id="preview">Preview locally</button><button id="play">Play chime</button><button id="stop">Stop sounds</button>
+</div></div>
+<div class="row out">
+<div><h2>Local playback</h2><small id="device"></small></div>
+<div class="actions"><button id="restore">Reconnect headset</button><button id="self">Hear my voice</button></div>
+</div>
+<footer><div><strong>To Mico Mic</strong><small id="send"></small></div><div><strong>Local playback</strong><small id="hear"></small></div></footer>
+</section>
+<aside id="routes" hidden><h2>Connections in this example</h2><p id="graph"></p></aside>
+<aside>Try muting just your voice, then playing the chime. What reaches Mico Mic? Now mute Mico Mic. Can you still preview the chime? Switch to Custom patch and check what the voice control would affect.</aside>
+</main>
+<script>
+const el=id=>document.getElementById(id)
+const text=(id,s)=>el(id).textContent=s
+let connected, custom, using, monitored, muted, voiceOff, sound, preview, hint
+function init(){
+  const value=el('scene').value
+  connected=value!=='loss'
+  custom=value==='custom'
+  using=value!=='setup'
+  monitored=muted=voiceOff=false
+  sound=preview=false
+  hint=custom?'Voice and chime share a compressor. Muting voice removes its input and may change how the chime sounds.':
+    !connected?'Local playback paused. Your computer speakers will stay off for this mix. Mico Mic is still in use.':
+    using?'Chrome has opened Mico Mic. Check mute and noise suppression inside your call app.':
+    'Speak into your microphone and choose Check level. Then select Mico Mic in your call app.'
+  draw()
+}
+function draw(){
+  text('status', muted?'Mico Mic · Muted':using?'Mico Mic · In use':'Mico Mic · Available')
+  text('usage',using?'Chrome has the device open.':'No app has opened this device.')
+  text('mute',muted?'Unmute Mico Mic':'Mute Mico Mic')
+  text('voice',voiceOff?'Unmute voice':'Mute voice')
+  text('mic','USB microphone · '+(voiceOff?'Muted at source':custom?'Shared compressor':'Enabled'))
+  text('clip','Chime · '+(sound?'Playing through mix':'Stopped')+(preview?' · Local preview active':''))
+  text('preview',preview?'Stop preview':'Preview locally')
+  el('check').hidden=using
+  text('device',connected?'USB headset · Connected':'USB headset · Waiting to reconnect')
+  for(const [id,state] of [['mute',muted],['voice',voiceOff],['self',monitored]]) el(id).classList.toggle('active',state)
+  el('restore').hidden=connected
+  el('stop').disabled=!preview&&!sound
+  el('self').hidden=el('preview').hidden=!connected
+  el('self').textContent=monitored?'Stop hearing my voice':'Hear my voice'
+  el('play').textContent=muted?'Play with output muted':'Play to Mico Mic'
+  text('send',muted?'Output muted':[!voiceOff&&'Voice',sound&&'Chime'].filter(Boolean).join(' + ')||'No active sources')
+  text('hear',connected?[monitored&&!voiceOff&&'Voice',sound&&'Chime',preview&&'Preview'].filter(Boolean).join(' + ')||'No active sources':'Playback paused')
+  text('hint',hint)
+  text('graph',(custom?'Voice + Soundboard → Compressor → Mico Mic.':'Voice → Mico Mic. Soundboard → Mico Mic.')+
+    ' Soundboard → Headset.'+(monitored?' Voice → Headset.':'')+' Local preview bypasses the mix. Mutes leave connections in place.')
+}
+function bind(id,fn){el(id).onclick=()=>{hint=fn();draw()}}
+bind('mute',()=>{
+  muted=!muted
+  return muted?'Apps connected to Mico Mic now receive silence. Local playback is unchanged.':
+    'Mico Mic is enabled again.'+(sound?' The chime is still playing.':'')
+})
+bind('voice',()=>{
+  voiceOff=!voiceOff
+  return (voiceOff?'Voice muted at the source.':'Voice enabled.')+(custom?' The shared compressor may respond differently.':' Soundboard routing is unchanged.')
+})
+bind('preview',()=>{preview=!preview;return preview?'Preview plays locally. Anything already playing through the mix continues.':'Preview stopped. The mix is unchanged.'})
+bind('play',()=>{sound=true;preview=false;return muted?'Mico Mic is muted. Unmuting while the chime plays will send it.':'The chime feeds Mico Mic.'+(using?' Chrome has it open.':' No app has it open.')})
+bind('stop',()=>{sound=preview=false;return 'Soundboard and preview stopped. Voice settings are unchanged.'})
+bind('self',()=>{monitored=!monitored;return 'Only your local voice route changed.'+(voiceOff?' Your voice is muted at its source.':'')})
+bind('restore',()=>{connected=true;return 'USB headset reconnected. The mix is unchanged.'})
+bind('check',()=> 'Example result · USB microphone detected sound.'+(voiceOff?' Voice is muted at source.':muted?' Mico Mic is muted.':' Check the input meter in your call app next.'))
+el('inspect').onclick=()=>{el('routes').hidden=!el('routes').hidden;el('inspect').setAttribute('aria-expanded',String(!el('routes').hidden));text('inspect',el('routes').hidden?'Show connections':'Hide connections')}
+el('reset').onclick=el('scene').onchange=init
+init()
+</script>
+</html>

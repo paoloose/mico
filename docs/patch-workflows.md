@@ -1,5 +1,7 @@
 # Patch editing ideas for Mico
 
+For first launch, everyday controls and the wider product architecture, see [Making Mico easier to use](research/friendly-mico.md).
+
 The design constraint is a live call. A musician can stop a patch to troubleshoot it. Someone speaking in a meeting needs to know what the other person hears while the mic keeps working. The first three ideas below address that uncertainty. These are proposals.
 
 ## What transfers from other editors
