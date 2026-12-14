@@ -30,10 +30,11 @@ cargo xtask showcase
 
 The first command keeps the input at `site/src/assets/brand/mico.png`. It generates
 a trimmed mark for the navbar and a square version for the native toolbar,
-Linux packaging, macOS icon set, browser icons and Apple touch icon. Transparent
+Linux packaging, macOS icon set, Windows executable and installer, browser icons
+and Apple touch icon. Transparent
 margins are removed before resizing. A rectangular mark gets transparent padding
 in square exports. The second command refreshes the call avatar in the films.
-Commit the changed PNGs alongside any other brand changes. Video files are ignored.
+Commit the changed PNGs and ICO alongside any other brand changes. Video files are ignored.
 
 ## Work on a shot
 

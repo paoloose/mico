@@ -108,6 +108,7 @@ pub struct MicoApp {
     /// The daemon's settings (Settings tab), once asked for.
     pub(crate) settings: Option<mico_ipc::Settings>,
     pub(crate) settings_asked: bool,
+    updates: Option<crate::updates::Updates>,
     allow_close: bool,
     pub(crate) picker: Option<mpsc::Receiver<Option<Vec<PathBuf>>>>,
     pub picker_missing: bool,
@@ -217,6 +218,12 @@ impl MicoApp {
         self
     }
 
+    /// Enable updates only in the desktop executable, never in embedded previews.
+    pub fn with_updates(mut self) -> Self {
+        self.updates = crate::updates::Updates::start();
+        self
+    }
+
     pub fn new(link: Box<dyn DaemonLink>) -> Self {
         Self {
             software_rendering: false,
@@ -249,6 +256,7 @@ impl MicoApp {
             spectrum_peaks: HashMap::new(),
             players: Default::default(),
             track_drag: None,
+            updates: None,
             allow_close: false,
             picker: None,
             picker_missing: false,
@@ -942,6 +950,14 @@ impl MicoApp {
         self.pump();
         let ctx = ui.ctx().clone();
         self.handle_close(&ctx);
+        let busy = self.consumers() > 0 || self.unsaved_take();
+        if let Some(updates) = &mut self.updates
+            && updates.show(ui, busy)
+        {
+            self.save_desktop();
+            self.allow_close = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
         let dropped: Vec<PathBuf> = ctx.input(|i| {
             i.raw
                 .dropped_files

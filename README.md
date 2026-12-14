@@ -43,6 +43,22 @@ installer, depending on the PC's security settings.
 Then open Google Meet or Discord, go to the audio settings and choose **Mico Mic** as the
 microphone.
 
+### Updates
+
+Official desktop installs check GitHub for a newer stable version at launch.
+Choose **Update and restart** to download the same package format and verify
+its SHA-256 before installation. **Later** skips this offer for the session.
+Save recordings and finish calls first. System packages may ask for administrator
+approval. On macOS, complete the native installer when it opens.
+
+You can also run the installer again. Keep the same prefix for custom Linux
+installs. From an extracted Linux archive, run `sh mico/install.sh --local`
+to install under `~/.local` with an Applications menu entry. The portable
+updater saves the old directory alongside the new one in a hidden
+`.mico-upgrade.*/previous` folder. Settings, clips and plugin data remain
+in your existing user profile. Close versions that predate update support
+before installing the first update.
+
 ## Using it
 
 ### Your first call

@@ -1,6 +1,20 @@
 #!/bin/sh
-# Before replacing Mico.app: quit the running Mico, so the new one starts fresh.
-pkill -x mico-gui 2>/dev/null
-pkill -x micod-coreaudio 2>/dev/null
-pkill -x mico-fx-host 2>/dev/null
-exit 0
+# Ask only the installed GUI to exit. A call or unsaved take vetoes the
+# upgrade. Older builds without this handshake must be closed manually.
+set -eu
+gui='^/Applications/Mico\.app/Contents/MacOS/mico-gui( |$)'
+if pgrep -f "$gui" >/dev/null; then
+    mkdir /var/run/mico-installing
+    trap 'rmdir /var/run/mico-installing' EXIT
+    n=0
+    while pgrep -f "$gui" >/dev/null; do
+        if [ "$n" -ge 20 ]; then
+            echo "Finish your call, save your recording and close Mico before upgrading." >&2
+            exit 1
+        fi
+        sleep 1
+        n=$((n + 1))
+    done
+fi
+# Stop only the installed backend. It owns the lifetime of its plugin hosts.
+pkill -f '^/Applications/Mico\.app/Contents/MacOS/micod-coreaudio( |$)' 2>/dev/null || true

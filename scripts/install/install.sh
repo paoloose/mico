@@ -16,8 +16,10 @@ say() { printf '\033[1mmico:\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31mmico:\033[0m %s\n' "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
-if have curl; then
-    fetch() { curl -fL --proto '=https' --tlsv1.2 --progress-bar -o "$2" "$1"; }
+if [ "${1:-}" = --local ]; then
+    : # no network tools required for an extracted archive
+elif have curl; then
+    fetch() { curl -q -fL --proto '=https' --tlsv1.2 --progress-bar -o "$2" "$1"; }
 elif have wget; then
     fetch() { wget -q --https-only -O "$2" "$1"; }
 else
@@ -46,7 +48,16 @@ as_root() {
 }
 
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT INT TERM
+work=
+cleanup() {
+    # Restore the old installation if interrupted between the two renames.
+    if [ -n "$work" ] && [ -d "$work/previous" ] && [ ! -e "$dest" ]; then
+        mv -T "$work/previous" "$dest"
+    fi
+    rm -rf "$tmp"
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM HUP
 
 # Also shipped inside the archive. Both the GUI and the one-line installer use
 # this path. Never unpack a new version over a running executable.
@@ -74,10 +85,7 @@ install_tree() {
     if [ -e "$dest" ]; then
         mv -T "$dest" "$work/previous"
     fi
-    if ! mv -T "$work/new" "$dest"; then
-        if [ -d "$work/previous" ]; then mv -T "$work/previous" "$dest"; fi
-        die "could not replace Mico"
-    fi
+    mv -T "$work/new" "$dest" || die "could not replace Mico"
     # Preserve files added locally. Never recursively delete an install folder.
     if [ -d "$work/previous" ]; then
         say "previous installation saved in $work/previous"

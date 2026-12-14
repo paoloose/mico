@@ -36,7 +36,10 @@ try {
     $got = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLowerInvariant()
     if ($got -ne $want) { throw "$setup does not match its checksum; nothing was installed" }
     Say "starting the installer (it asks for administrator rights once)"
-    Start-Process -FilePath $exe -Wait
+    $installed = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{6F0D5C1A-6C2E-4C1B-9E0B-4D1C0A5E1C0F}_is1' -ErrorAction SilentlyContinue
+    $setupArgs = if ($installed) { '/SILENT /NORESTART' } else { '/NORESTART' }
+    $result = Start-Process -FilePath $exe -ArgumentList $setupArgs -Wait -PassThru
+    if ($result.ExitCode -ne 0) { throw "Mico setup stopped with exit code $($result.ExitCode)" }
     Say "done. Open Mico from the Start menu, then pick Mico Mic as your microphone."
 } finally {
     Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue

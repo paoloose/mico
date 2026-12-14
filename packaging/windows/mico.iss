@@ -34,12 +34,14 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 CloseApplications=yes
+RestartApplications=no
 
 [Tasks]
 Name: "autostart"; Description: "Start Mico when I sign in"; GroupDescription: "Startup:"; Flags: unchecked
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"; Flags: unchecked
 
 [Files]
+Source: "close-running.ps1"; Flags: dontcopy
 Source: "{#Stage}\Mico\*.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Stage}\Mico\lilv-0.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Stage}\Mico\plugins\*"; DestDir: "{app}\plugins"; Flags: ignoreversion recursesubdirs
@@ -60,13 +62,22 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 [Run]
 ; usbip-win2's own installer: Microsoft-signed drivers; it briefly restarts the USB 3 hubs
 Filename: "{tmp}\usbip-setup.exe"; Parameters: "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"; StatusMsg: "Installing the usbip-win2 driver for Mico Mic (USB devices restart briefly)..."; Check: not UsbipInstalled; Flags: waituntilterminated
-Filename: "{app}\mico-gui.exe"; Description: "Open Mico"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\mico-gui.exe"; Check: RestartMico; Flags: nowait runasoriginaluser
+Filename: "{app}\mico-gui.exe"; Description: "Open Mico"; Check: not RestartMico; Flags: postinstall nowait skipifsilent
 
 [UninstallRun]
 ; the daemon detaches Mico Mic and puts back apps it moved when it stops
 Filename: "{app}\mico.exe"; Parameters: "daemon stop"; Flags: runhidden waituntilterminated; RunOnceId: "StopMico"
 
 [Code]
+var
+  WasRunning: Boolean;
+
+function RestartMico: Boolean;
+begin
+  Result := WasRunning or (ExpandConstant('{param:MICORESTART|0}') = '1');
+end;
+
 function UsbipInstalled: Boolean;
 begin
   Result := FileExists(ExpandConstant('{commonpf64}\USBip\usbip.exe'));
@@ -76,8 +87,18 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
 begin
-  { an older Mico still running holds its files: ask it to stop }
-  if FileExists(ExpandConstant('{app}\mico.exe')) then
-    Exec(ExpandConstant('{app}\mico.exe'), 'daemon stop', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Result := '';
+  if not FileExists(ExpandConstant('{app}\mico.exe')) then exit;
+  ExtractTemporaryFile('close-running.ps1');
+  if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    ExpandConstant('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{tmp}\close-running.ps1"'),
+    ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code)
+    or ((Code <> 0) and (Code <> 10)) then
+  begin
+    Result := 'Finish your call, save your recording and close Mico before upgrading.';
+    exit;
+  end;
+  WasRunning := WasRunning or (Code = 10);
+  ExecAsOriginalUser(ExpandConstant('{app}\mico.exe'), 'daemon stop', '',
+    SW_HIDE, ewWaitUntilTerminated, Code);
 end;

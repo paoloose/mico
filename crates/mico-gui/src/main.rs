@@ -15,7 +15,8 @@ fn main() -> eframe::Result {
             mico_gui::theme::apply(&cc.egui_ctx);
             let desktop = mico_config::Paths::from_env().desktop_file;
             let app = mico_gui::MicoApp::new(Box::new(mico_gui::SocketLink::default()))
-                .with_desktop_file(desktop);
+                .with_desktop_file(desktop)
+                .with_updates();
             #[cfg(windows)]
             let app = app.with_renderer(cc);
             Ok(Box::new(app))

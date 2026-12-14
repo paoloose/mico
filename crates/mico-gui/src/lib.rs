@@ -25,6 +25,7 @@ mod settings;
 #[cfg(windows)]
 mod software_renderer;
 mod soundboard;
+mod updates;
 mod welcome;
 mod widgets;
 
