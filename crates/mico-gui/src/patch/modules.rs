@@ -220,7 +220,9 @@ impl MicoApp {
             radius,
             theme::mix(theme::CARD, cat.color(), 0.15 + 0.35 * lit),
         );
-        let ring = if selected {
+        let ring = if self.capturing(&node.id) {
+            Stroke::new(2., theme::LIVE)
+        } else if selected {
             Stroke::new(1.5, theme::ACCENT)
         } else if r.hovered() {
             Stroke::new(1.0, theme::TEXT)
@@ -250,6 +252,14 @@ impl MicoApp {
         if super::is_element(&node.kind) {
             let r = self.element(ui, node, at);
             self.patch.rects.insert(node.id.clone(), r.rect);
+            if self.capturing(&node.id) {
+                ui.scope_builder(
+                    UiBuilder::new()
+                        .id_salt(("take", &node.id))
+                        .max_rect(Rect::from_min_size(at + vec2(0., 34.), vec2(150., 32.))),
+                    |ui| self.capture_strip(ui, &node.id),
+                );
+            }
             self.grab(ui, graph, node, &r);
             return;
         }
@@ -260,7 +270,9 @@ impl MicoApp {
         let selected = self.patch.selected.contains(&node.id);
         let collapsed = self.patch.collapsed.contains(&node.id);
         let endpoint = mic_role(&node.kind).is_some();
-        let outline = if selected {
+        let outline = if self.capturing(&node.id) {
+            theme::LIVE
+        } else if selected {
             theme::ACCENT
         } else if endpoint {
             theme::mix(theme::LINE, cat.color(), 0.85)
@@ -307,6 +319,7 @@ impl MicoApp {
                         } else {
                             ui.add_space((Self::ports_height(&node.kind) - TITLE_H).max(4.0));
                         }
+                        self.capture_strip(ui, &node.id);
                         title
                     })
                     .inner
@@ -524,6 +537,20 @@ impl MicoApp {
 
     fn module_menu(&mut self, ui: &mut Ui, graph: &Graph, node: &Node) {
         let id = node.id.clone();
+        if node.kind.recordable() && !self.capturing(&id) {
+            if ui
+                .add_enabled(
+                    self.recorder.take.is_none(),
+                    egui::Button::new(RichText::new("Record output").color(theme::LIVE)),
+                )
+                .on_disabled_hover_text("Finish your current take first")
+                .clicked()
+            {
+                self.start_take(&id);
+                ui.close();
+            }
+            ui.separator();
+        }
         if ui.button("Rename").clicked() {
             self.patch.start_rename(&id, self.title(node));
             ui.close();

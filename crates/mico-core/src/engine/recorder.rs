@@ -10,11 +10,20 @@ use std::sync::{
 pub type Frame = [f32; 2];
 
 pub struct Capture {
+    paused: Arc<AtomicBool>,
     rx: rtrb::Consumer<Frame>,
     overflow: Arc<AtomicBool>,
 }
 
 impl Capture {
+    pub fn set_paused(&self, paused: bool) {
+        self.paused.store(paused, Ordering::Relaxed);
+    }
+
+    pub fn paused(&self) -> bool {
+        self.paused.load(Ordering::Relaxed)
+    }
+
     /// Frames available at the time of the call. A stalled control thread must
     /// report an interruption instead of silently splicing discontinuous audio.
     pub fn drain(&mut self, into: &mut Vec<Frame>, limit: usize) -> bool {
@@ -29,6 +38,7 @@ impl Capture {
 pub enum Recorder {
     Capture {
         node: String,
+        paused: Arc<AtomicBool>,
         tx: rtrb::Producer<Frame>,
         overflow: Arc<AtomicBool>,
     },
@@ -41,14 +51,20 @@ pub enum Recorder {
 impl Recorder {
     pub fn capture(node: String) -> (Box<Self>, Capture) {
         let (tx, rx) = rtrb::RingBuffer::new(2 * ENGINE_RATE as usize);
+        let paused = Arc::new(AtomicBool::default());
         let overflow = Arc::new(AtomicBool::default());
         (
             Box::new(Self::Capture {
                 node,
                 tx,
+                paused: paused.clone(),
                 overflow: overflow.clone(),
             }),
-            Capture { rx, overflow },
+            Capture {
+                rx,
+                overflow,
+                paused,
+            },
         )
     }
 
@@ -71,10 +87,16 @@ impl Recorder {
         monitor: &[Vec<f32>; 2],
         n: usize,
     ) {
-        let Self::Capture { node, tx, overflow } = self else {
+        let Self::Capture {
+            node,
+            tx,
+            overflow,
+            paused,
+        } = self
+        else {
             return;
         };
-        if overflow.load(Ordering::Relaxed) {
+        if paused.load(Ordering::Relaxed) || overflow.load(Ordering::Relaxed) {
             return;
         }
         let [l, r] = match node.as_str() {
@@ -130,5 +152,16 @@ mod tests {
         let mut frames = Vec::new();
         assert!(!rx.drain(&mut frames, 2048));
         assert_eq!(frames[2047], [0.15; 2]);
+        for (paused, sample) in [(true, 0.23), (false, 0.31)] {
+            rx.set_paused(paused);
+            rt.process(EngineIo {
+                mic: Some(&[sample; 2048]),
+                out_mic: [&mut l, &mut r],
+                out_monitor: [&mut ml, &mut mr],
+            });
+            assert!(!rx.drain(&mut frames, 8192));
+        }
+        assert_eq!(frames.len(), 4096);
+        assert_eq!(frames[2048], [0.31; 2]);
     }
 }

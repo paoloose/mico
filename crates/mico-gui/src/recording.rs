@@ -17,6 +17,66 @@ pub(crate) struct Recorder {
 }
 
 impl MicoApp {
+    pub(crate) fn start_take(&mut self, id: &str) {
+        self.link.send(Request::Record {
+            action: Action::Start { node: id.into() },
+        });
+        let time = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        self.recorder.name = format!("Take {time}");
+        self.recorder.imported = false;
+    }
+
+    pub(crate) fn capturing(&self, id: &str) -> bool {
+        self.recorder
+            .take
+            .as_ref()
+            .is_some_and(|t| t.recording && t.node == id)
+    }
+
+    pub(crate) fn capture_strip(&mut self, ui: &mut Ui, id: &str) {
+        let Some(t) = self
+            .recorder
+            .take
+            .as_ref()
+            .filter(|t| t.recording && t.node == id)
+        else {
+            return;
+        };
+        let paused = t.paused;
+        let time = stamp(t.duration);
+        let (status, icon, label, tint) = if paused {
+            ("HOLD", Icon::Play, "Resume capture", theme::WARN)
+        } else {
+            ("REC", Icon::Pause, "Pause capture", theme::LIVE)
+        };
+        egui::Frame::new()
+            .fill(theme::mix(theme::BG, tint, 0.1))
+            .inner_margin(egui::Margin::symmetric(5, 2))
+            .corner_radius(5)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 3.;
+                    ui.label(RichText::new(status).size(11.).strong().color(tint));
+                    ui.monospace(time);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if Icon::Stop.mini(ui, "Stop capture", tint).clicked() {
+                            self.link.send(Request::Record {
+                                action: Action::Stop,
+                            });
+                        }
+                        if icon.mini(ui, label, theme::TEXT).clicked() {
+                            self.link.send(Request::Record {
+                                action: Action::SetPaused { paused: !paused },
+                            });
+                        }
+                    });
+                });
+            });
+    }
+
     pub(crate) fn record_button(&mut self, ui: &mut Ui) {
         self.record_control(ui, false);
     }
@@ -72,15 +132,7 @@ impl MicoApp {
                             self.recorder.hover = Some(id.clone());
                         }
                         if row.clicked() {
-                            self.link.send(Request::Record {
-                                action: Action::Start { node: id.clone() },
-                            });
-                            let time = std::time::SystemTime::now()
-                                .duration_since(std::time::UNIX_EPOCH)
-                                .unwrap_or_default()
-                                .as_secs();
-                            self.recorder.name = format!("Take {time}");
-                            self.recorder.imported = false;
+                            self.start_take(id);
                             ui.close();
                         }
                     }
@@ -202,6 +254,7 @@ impl MicoApp {
         self.recorder.take = (!picker).then(|| Recording {
             node: mico_graph::CALL.into(),
             recording,
+            paused: false,
             duration: duration.into(),
             playing: (3.8..6.2).contains(&t),
             position: (t - 3.8).clamp(0., 2.4).into(),

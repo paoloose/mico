@@ -423,11 +423,12 @@ impl DaemonLink for Fake {
         let mut out = std::mem::take(&mut self.replies);
         if !self.sent_initial {
             self.sent_initial = true;
-            if self.has("review") {
+            if self.has("review") || self.has("recording") {
                 out.push(Incoming::Event(Event::Recording {
                     take: Some(mico_ipc::Recording {
                         node: mico_graph::CALL.into(),
-                        recording: false,
+                        recording: self.has("recording"),
+                        paused: false,
                         duration: 8.4,
                         position: 3.2,
                         playing: false,

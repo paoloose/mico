@@ -1162,6 +1162,7 @@ fn recorder_picks_the_call_and_reviews_before_saving() {
     let mut t = Recording {
         node: mico_graph::CALL.into(),
         recording: true,
+        paused: false,
         duration: 3.2,
         playing: false,
         position: 0.0,
@@ -1174,6 +1175,23 @@ fn recorder_picks_the_call_and_reviews_before_saving() {
         take: Some(t.clone()),
     }));
     h.run_steps(3);
+    for paused in [true, false] {
+        h.get_by_label(if paused {
+            "Pause capture"
+        } else {
+            "Resume capture"
+        })
+        .click();
+        h.run_steps(3);
+        assert!(mock.sent().contains(&Request::Record {
+            action: A::SetPaused { paused }
+        }));
+        t.paused = paused;
+        mock.push(Incoming::Event(Event::Recording {
+            take: Some(t.clone()),
+        }));
+        h.run_steps(3);
+    }
     h.get_by_label("Stop · 0:03").click();
     h.run_steps(3);
     assert!(mock.sent().contains(&Request::Record { action: A::Stop }));

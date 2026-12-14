@@ -52,6 +52,7 @@ impl Take {
         Recording {
             node: self.node.clone(),
             recording: self.capture.is_some(),
+            paused: self.capture.as_ref().is_some_and(Capture::paused),
             duration: self.frames.len() as f64 / RATE,
             playing: self.playing,
             position: self.cursor.load(Ordering::Acquire) as f64 / RATE,
@@ -67,7 +68,7 @@ impl Controller {
     pub(super) fn recording_needs_mic(&self) -> bool {
         use mico_graph::{Endpoint, MIC};
         self.take.as_ref().is_some_and(|t| {
-            t.capture.is_some()
+            t.capture.as_ref().is_some_and(|c| !c.paused())
                 && (t.node == MIC
                     || self
                         .routing
@@ -149,6 +150,13 @@ impl Controller {
         }
         let take = self.take.as_mut().ok_or("No recording")?;
         match action {
+            Action::SetPaused { paused } => {
+                take.capture
+                    .as_ref()
+                    .ok_or("No active recording")?
+                    .set_paused(paused);
+                self.mic_hold_changed();
+            }
             Action::Stop | Action::Discard => {
                 self.engine
                     .send(Command::Recorder(None))

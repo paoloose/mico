@@ -223,6 +223,7 @@ mod double_option {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum RecordAction {
+    SetPaused { paused: bool },
     Start { node: String },
     Stop,
     Play,
@@ -236,6 +237,8 @@ pub enum RecordAction {
 pub struct Recording {
     pub node: String,
     pub recording: bool,
+    #[serde(default)]
+    pub paused: bool,
     pub duration: f64,
     pub playing: bool,
     pub position: f64,
