@@ -442,7 +442,17 @@ impl MicoApp {
         }
         for inc in incoming {
             match inc {
-                Incoming::Event(Event::Recording { take }) => self.recorder.take = take,
+                Incoming::Event(Event::Recording { take }) => {
+                    if let Some(path) = take.as_ref().and_then(|t| t.saved.as_ref())
+                        && let Some(dir) = std::path::Path::new(path).parent()
+                        && dir.is_absolute()
+                        && self.desktop.recording_folder.as_deref() != Some(dir)
+                    {
+                        self.desktop.recording_folder = Some(dir.to_owned());
+                        self.save_desktop();
+                    }
+                    self.recorder.take = take;
+                }
                 Incoming::Event(Event::Status(s)) => self.status = Some(s),
                 Incoming::Event(Event::Clips { clips }) => {
                     self.board

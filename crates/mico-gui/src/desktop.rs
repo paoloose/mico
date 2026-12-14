@@ -22,6 +22,8 @@ pub struct NodePos {
 #[serde(default)]
 pub struct Desktop {
     pub desktop_version: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recording_folder: Option<std::path::PathBuf>,
     pub theme: crate::theme::Palette,
     /// Module positions by node id. Modules without one are laid out automatically.
     pub routing: BTreeMap<String, NodePos>,
@@ -44,6 +46,7 @@ impl Default for Desktop {
         Self {
             desktop_version: DESKTOP_VERSION,
             theme: Default::default(),
+            recording_folder: None,
             routing: BTreeMap::new(),
             collapsed: BTreeSet::new(),
             patch_view: None,

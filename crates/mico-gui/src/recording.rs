@@ -14,6 +14,8 @@ pub(crate) struct Recorder {
     pub hover: Option<String>,
     name: String,
     imported: bool,
+    folder: Option<std::path::PathBuf>,
+    picker: Option<std::thread::JoinHandle<Result<Option<std::path::PathBuf>, String>>>,
 }
 
 impl MicoApp {
@@ -25,7 +27,8 @@ impl MicoApp {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
-        self.recorder.name = format!("Take {time}");
+        self.recorder.name = format!("mico_recording_{time}");
+        self.recorder.folder = None;
         self.recorder.imported = false;
     }
 
@@ -141,6 +144,19 @@ impl MicoApp {
     }
 
     pub(crate) fn review_recording(&mut self, ctx: &egui::Context) {
+        if self
+            .recorder
+            .picker
+            .as_ref()
+            .is_some_and(|h| h.is_finished())
+            && let Some(handle) = self.recorder.picker.take()
+        {
+            match handle.join() {
+                Ok(Ok(Some(path))) => self.recorder.folder = Some(path),
+                Ok(Ok(None)) => {}
+                _ => self.toast("Folder picker unavailable. Enter a full path in File name."),
+            }
+        }
         let Some(t) = self.recorder.take.as_ref().filter(|t| !t.recording) else {
             return;
         };
@@ -204,7 +220,36 @@ impl MicoApp {
                             self.recorder.imported = true;
                         }
                     } else {
-                        ui.weak("File name in Mico’s recordings folder or full path");
+                        let folder = self
+                            .recorder
+                            .folder
+                            .as_ref()
+                            .or(self.desktop.recording_folder.as_ref())
+                            .cloned();
+                        ui.horizontal(|ui| {
+                            if ui
+                                .add_enabled(
+                                    self.recorder.picker.is_none() && !t.saving,
+                                    egui::Button::new("Choose folder…"),
+                                )
+                                .clicked()
+                            {
+                                let ctx = ctx.clone();
+                                let start = folder.clone();
+                                self.recorder.picker = Some(std::thread::spawn(move || {
+                                    let result = choose_folder(start);
+                                    ctx.request_repaint();
+                                    result
+                                }));
+                            }
+                            let path = folder.as_ref().map_or_else(
+                                || "Mico recordings".into(),
+                                |p| p.display().to_string(),
+                            );
+                            ui.add(egui::Label::new(&path).truncate())
+                                .on_hover_text(&path);
+                        });
+                        ui.weak("File name · WAV");
                         ui.add(
                             egui::TextEdit::singleline(&mut self.recorder.name)
                                 .desired_width(f32::INFINITY),
@@ -216,13 +261,27 @@ impl MicoApp {
                         && t.duration > 0.0
                         && ui
                             .add_enabled(
-                                !t.saving && !self.recorder.name.trim().is_empty(),
+                                self.recorder.picker.is_none()
+                                    && !t.saving
+                                    && !self.recorder.name.trim().is_empty(),
                                 egui::Button::new(if t.saving { "Saving…" } else { "Save WAV" }),
                             )
                             .clicked()
                     {
                         action = Some(Action::Save {
-                            name: self.recorder.name.clone(),
+                            name: self
+                                .recorder
+                                .folder
+                                .as_ref()
+                                .or(self.desktop.recording_folder.as_ref())
+                                .map_or_else(
+                                    || self.recorder.name.trim().to_owned(),
+                                    |d| {
+                                        d.join(self.recorder.name.trim())
+                                            .to_string_lossy()
+                                            .into_owned()
+                                    },
+                                ),
                         });
                     }
                     if ui
@@ -288,4 +347,73 @@ impl MicoApp {
             self.review_recording(ui.ctx());
         }
     }
+}
+
+/// Run outside the UI thread. Arguments and environment values never
+/// become part of the shell scripts.
+fn choose_folder(start: Option<std::path::PathBuf>) -> Result<Option<std::path::PathBuf>, String> {
+    use std::process::Command;
+    let mut commands = Vec::new();
+    if cfg!(windows) {
+        let mut cmd = Command::new("powershell");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+        cmd.args([
+            "-NoProfile",
+            "-STA",
+            "-Command",
+            r#"
+            [Console]::OutputEncoding = [Text.Encoding]::UTF8
+            Add-Type -AssemblyName System.Windows.Forms
+            $d = New-Object System.Windows.Forms.FolderBrowserDialog
+            if ($env:MICO_FOLDER) { $d.SelectedPath = $env:MICO_FOLDER }
+            if ($d.ShowDialog() -eq 'OK') { $d.SelectedPath }
+        "#,
+        ]);
+        if let Some(dir) = &start {
+            cmd.env("MICO_FOLDER", dir);
+        }
+        commands.push(cmd);
+    } else if cfg!(target_os = "macos") {
+        let mut cmd = Command::new("osascript");
+        cmd.args([
+            "-e",
+            r#"POSIX path of (choose folder with prompt "Save recordings in")"#,
+        ]);
+        commands.push(cmd);
+    } else {
+        for exe in ["zenity", "qarma", "kdialog"] {
+            let mut cmd = Command::new(exe);
+            if exe == "kdialog" {
+                cmd.arg("--getexistingdirectory");
+                if let Some(dir) = &start {
+                    cmd.arg(dir);
+                }
+            } else {
+                cmd.args([
+                    "--file-selection",
+                    "--directory",
+                    "--title=Save recordings in",
+                ]);
+                if let Some(dir) = &start {
+                    cmd.arg(format!("--filename={}/", dir.display()));
+                }
+            }
+            commands.push(cmd);
+        }
+    }
+    for mut cmd in commands {
+        if let Ok(output) = cmd.output() {
+            let path = std::path::PathBuf::from(
+                String::from_utf8_lossy(&output.stdout).trim_end_matches(['\r', '\n']),
+            );
+            return Ok(
+                (output.status.success() && path.is_absolute() && path.is_dir()).then_some(path),
+            );
+        }
+    }
+    Err("No folder picker available. You can enter a full path in File name.".into())
 }
