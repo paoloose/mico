@@ -435,6 +435,8 @@ impl MicoApp {
         }
         if let Some(tip) = role {
             self.mic_icon(&mut row, node, graph, tip);
+        } else if let NodeKind::Application { application, .. } = &node.kind {
+            self.app_icons.show(&mut row, application);
         }
         let renaming = self
             .patch
@@ -607,18 +609,18 @@ impl MicoApp {
             self.reset_controls(node);
             ui.close();
         }
-        if node.kind.recordable() && !self.capturing(&id) {
-            if ui
+        if node.kind.recordable()
+            && !self.capturing(&id)
+            && ui
                 .add_enabled(
                     self.recorder.take.is_none(),
                     egui::Button::new(RichText::new("Record output").color(theme::TEXT)),
                 )
                 .on_disabled_hover_text("Finish your current take first")
                 .clicked()
-            {
-                self.start_take(&id);
-                ui.close();
-            }
+        {
+            self.start_take(&id);
+            ui.close();
         }
         if !matches!(node.kind, NodeKind::MicoMic { .. })
             && ui

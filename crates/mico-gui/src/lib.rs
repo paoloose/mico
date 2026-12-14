@@ -13,6 +13,7 @@ pub mod theme;
 pub use app::MicoApp;
 pub use link::{DaemonLink, Incoming, LinkState, SocketLink};
 
+mod app_icons;
 mod board;
 mod emoji;
 mod icons;

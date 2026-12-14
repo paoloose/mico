@@ -117,6 +117,7 @@ pub struct MicoApp {
     pub(crate) installing: Option<(String, mpsc::Receiver<Result<(), String>>)>,
     /// The plugin library window (Mico's registry on GitHub).
     pub library: crate::library::Library,
+    pub(crate) app_icons: crate::app_icons::Icons,
     logo: Option<egui::TextureHandle>,
 }
 
@@ -264,6 +265,7 @@ impl MicoApp {
             picker_missing: false,
             installing: None,
             library: Default::default(),
+            app_icons: Default::default(),
             logo: None,
         }
     }

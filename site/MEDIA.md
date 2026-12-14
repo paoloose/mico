@@ -36,6 +36,8 @@ margins are removed before resizing. A rectangular mark gets transparent padding
 in square exports. The second command refreshes the call avatar in the films.
 Commit the changed PNGs and ICO alongside any other brand changes. Video files are ignored.
 
+The apps scene embeds [Spotify’s 32 px site icon](https://open.spotifycdn.com/cdn/images/favicon32.b64ecc03.png) from `crates/mico-gui/assets/spotify.png` for a deterministic render. Desktop builds use local icons.
+
 ## Work on a shot
 
 ```sh
