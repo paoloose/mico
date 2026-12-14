@@ -4,25 +4,25 @@
   color-scheme: dark;
 
   /* page: light-dark(light, dark) */
-  --page: light-dark(#fcfaff, #13111c);
-  --raised: light-dark(#f7f4ff, #1c1a25);
-  --raised-2: light-dark(#eee9f8, #25232f);
-  --frame: light-dark(#f7f4ff, #171620);
+  --page: light-dark(#fcfaf8, #141519);
+  --raised: light-dark(#f7f3f1, #1d1d23);
+  --raised-2: light-dark(#efe8e9, #29272e);
+  --frame: light-dark(#f7f3f1, #19191e);
   --line: light-dark(rgb(34 21 56 / 0.09), rgb(249 242 255 / 0.08));
   --line-strong: light-dark(rgb(34 21 56 / 0.18), rgb(249 242 255 / 0.15));
-  --text: light-dark(#20172f, #f7f4ff);
-  --muted: light-dark(#655974, #b3b1bc);
+  --text: light-dark(#291e27, #f7f3f1);
+  --muted: light-dark(#63565e, #bcb5ba);
   --faint: light-dark(#897d98, #968ca5);
   --cream: #fff5d9;
   --on-cream: #2a2412;
-  --selection: light-dark(rgb(160 116 250 / 0.3), rgb(160 116 250 / 0.28));
+  --selection: light-dark(rgb(194 139 162 / 0.3), rgb(194 139 162 / 0.28));
 
   /* pills: the text colour inverted for the main action, a soft one for the rest */
-  --button: light-dark(#20172f, #f7f4ff);
-  --on-button: light-dark(#f7f4ff, #13111c);
+  --button: light-dark(#291e27, #f7f3f1);
+  --on-button: light-dark(#f7f3f1, #141519);
   --button-border: transparent;
-  --button-soft: light-dark(#f1ebfc, rgb(249 242 255 / 0.08));
-  --on-button-soft: light-dark(#45345d, #e7dcff);
+  --button-soft: light-dark(#f3e9ec, rgb(249 242 255 / 0.08));
+  --on-button-soft: light-dark(#563948, #f3e0e6);
   --button-soft-border: transparent;
 
   /* the app, in every theme */
@@ -51,7 +51,7 @@
   --cable-outputs: #5aa84f;
 
   /* type */
-  --violet: light-dark(#6942ae, #bdb1d6);
+  --rose: light-dark(#78445e, #d6b6ca);
   --display: 'IBM Plex Serif', Georgia, serif;
   --font-sans: 'Geist Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;

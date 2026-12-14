@@ -1,5 +1,6 @@
 ---
 import Horizon from '~/components/stage/Horizon.astro';
+import WorksWith from '~/components/sections/WorksWith.astro';
 import Base from '~/layouts/Base.astro';
 import Button from '~/components/ui/Button.astro';
 import Film from '~/components/stage/Film.astro';
@@ -12,7 +13,7 @@ const stories = [
     scene: 'voice', icon: 'ph:waveform', color: '#baabd7',
     title: 'Sound better on every call.',
     text: 'Cut the fan noise with RNNoise. Add Compressor Mono to tame loud peaks and keep your voice steady.',
-    description: 'A microphone feeds Mico Mic. A pair of spectrograms shows noise dropping away, then level histories compare the original and compressed speech.',
+    description: 'A microphone feeds Mico Mic. Two spectrograms compare the original voice with the same speech through RNNoise and Compressor Mono.',
   },
   {
     scene: 'board', icon: 'ph:squares-four', color: '#d7b9a8',
@@ -23,8 +24,8 @@ const stories = [
   {
     scene: 'apps', icon: 'ph:headphones', color: '#a1c2bb',
     title: 'Share music without sharing your screen.',
-    text: 'Send a song from your browser into the call. Choose what you hear in your headphones separately.',
-    description: 'Browser audio connects to Mico Mic, headphones and a stereo meter.',
+    text: 'Send a song from Spotify into the call. Choose what you hear in your headphones separately.',
+    description: 'Spotify connects to Mico Mic, headphones and a stereo meter.',
   },
   {
     scene: 'creative', icon: 'ph:piano-keys', color: '#d0adbf',
@@ -57,7 +58,7 @@ const tools = [
     </div>
     <div class="stage">
       <div class="screen">
-        <Film scene="hero" description="Mico connects a microphone, two effects and a soundboard. Mico Mic is selected in a call." />
+        <Film scene="hero" description="Mico connects a microphone, two effects and a soundboard. Mico Mic is selected in the browser and the Mico avatar lights up as you speak." />
       </div>
     </div>
   </section>
@@ -111,11 +112,12 @@ const tools = [
   <section class="finish">
     <div class="wrap">
       <h2>Take your mix anywhere.</h2>
-      <p>Choose Mico Mic in Meet, Discord, Zoom or OBS.</p>
+      <p>Choose Mico Mic in any app that lets you select a microphone.</p>
       <Button href={href('download/')} icon="ph:download-simple" class="primary" data-os-download><span data-os-label>Download Mico</span></Button>
       <div class="systems">
         {platforms.map(p => <a href={href('download/#' + p.id)}><Icon name={p.icon} />{p.name}{p.status === 'preview' && ' preview'}</a>)}
       </div>
+      <WorksWith />
     </div>
   </section>
 </Base>
@@ -198,9 +200,9 @@ const tools = [
     border: 1px solid var(--line-strong);
     border-radius: 1rem;
     background: linear-gradient(
-      light-dark(#e5e4f2, #141b27),
-      light-dark(#dce5f2, #263343) 35%,
-      light-dark(#fcdfd7, #685564) 54%,
+      light-dark(#e1eeec, #17222a),
+      light-dark(#ebe3df, #343744) 30%,
+      light-dark(#ffebcf, #926e70) 43%,
       var(--page)
     );
   }
@@ -233,14 +235,14 @@ const tools = [
   }
   :global(.button.solid.primary) {
     color: #fff;
-    background: light-dark(#574276, #58437b);
+    background: light-dark(#64475c, #70576d);
     border: 1px solid #c6b5e53d;
     box-shadow:
       inset 0 1px #ffffff12,
       0 2px 6px #09081930;
   }
   :global(.button.solid.primary:hover) {
-    background: #67518a;
+    background: #82657c;
   }
   :global(.hero .soft.button) {
     background: light-dark(#ffffff8a, #10131da8);
@@ -271,7 +273,7 @@ const tools = [
     scroll-margin-top: 2.5rem;
   }
   .intro span {
-    color: var(--violet);
+    color: var(--rose);
     font-size: 0.94rem;
     font-weight: 500;
   }
@@ -313,7 +315,7 @@ const tools = [
     height: 1.26em;
   }
   .chapters button[aria-pressed='true'] svg {
-    color: light-dark(#643499, var(--tint));
+    color: light-dark(#804661, var(--tint));
   }
   .chapters small {
     display: none;
@@ -332,7 +334,7 @@ const tools = [
     position: absolute;
     inset: auto 0 -1px;
     height: 2px;
-    background: light-dark(#8150c6, var(--tint));
+    background: light-dark(#864761, var(--tint));
     transform: scaleX(var(--progress, 0));
     transform-origin: left;
     transition: transform 0.25s linear;
@@ -362,13 +364,13 @@ const tools = [
     background: radial-gradient(ellipse 100% 80% at 50% 2%, var(--wash), transparent), var(--raised);
     border-radius: 1rem;
     border: 1px solid var(--line);
-    --wash: light-dark(#ded9ed, #312c40);
+    --wash: light-dark(#ded9ed, #36303c);
   }
   .studio article:nth-child(2) {
     --wash: light-dark(#f4e2dc, #372b34);
   }
   .studio article:nth-child(3) {
-    --wash: light-dark(#d9e5ed, #222e3d);
+    --wash: light-dark(#d9e5ed, #203638);
   }
   .studio h3 {
     margin-top: clamp(1.4rem, 3vw, 3rem);
@@ -406,7 +408,7 @@ const tools = [
     margin-top: 3.3rem;
   }
   .tools svg {
-    color: var(--violet);
+    color: var(--rose);
     font-size: 1.8rem;
     margin-bottom: 1.1rem;
   }
@@ -420,7 +422,7 @@ const tools = [
   .finish {
     padding-block: var(--pad);
     background:
-      radial-gradient(ellipse 60% 145% at 50% 120%, light-dark(#d1c8e3, #38304a), transparent),
+      radial-gradient(ellipse 60% 145% at 50% 120%, light-dark(#dfccd4, #423343), transparent),
       var(--raised);
     border-block: 1px solid var(--line);
   }

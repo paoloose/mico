@@ -26,6 +26,10 @@ try {
     })));
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: output + 'home-' + width + '.png', fullPage: true });
+    const banner = page.locator('.works');
+    assert.equal(await banner.locator('li:visible').count(), 10);
+    assert.equal(await banner.locator('ul').evaluate(el => getComputedStyle(el).animationName), 'none');
+    assert.equal(await banner.locator('button').isVisible(), false);
     const control = page.locator('[data-film] button').first();
     await control.click();
     await page.waitForFunction(() => document.querySelector('video').currentTime > 0.1);
@@ -34,6 +38,13 @@ try {
     await control.click();
     await page.waitForFunction(() => document.querySelector('video').paused);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
+    assert.notEqual(await banner.locator('ul').evaluate(el => getComputedStyle(el).animationName), 'none');
+    await banner.screenshot({ path: output + 'apps-' + width + '.png' });
+    const bannerControl = banner.getByRole('button');
+    await bannerControl.click();
+    assert.equal(await banner.locator('ul').evaluate(el => getComputedStyle(el).animationPlayState), 'paused');
+    await bannerControl.click();
+    assert.equal(await banner.locator('ul').evaluate(el => getComputedStyle(el).animationPlayState), 'running');
     const chapters = page.locator('[data-chapter]');
     const videos = page.locator('video');
     const watch = async i => {
