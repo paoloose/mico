@@ -5,7 +5,7 @@
 //! selection, Delete, Ctrl+D, Ctrl+Z / Ctrl+Shift+Z, Home to see everything, and typing to
 //! add a module.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 use egui::emath::TSTransform;
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Ui, UiBuilder, Vec2, pos2, vec2};
@@ -15,6 +15,15 @@ use super::{PORT_STEP, Spawn, Wire, layout, port_offset, width_of};
 use crate::app::MicoApp;
 use crate::desktop::NodePos;
 use crate::theme;
+
+// Keep plugin state local. The OS clipboard holds only a marker, so pasting
+// normal text never resurrects a selection or imports arbitrary plugin data.
+const NODE_MARKER: &str = "Mico patch selection";
+pub(super) struct Selection {
+    graph: Graph,
+    layout: HashMap<String, (Pos2, Option<f32>, Option<f32>, bool)>,
+    offset: Vec2,
+}
 
 /// A port drawn this frame: where it is and which way it faces.
 #[derive(Debug, Clone)]
@@ -827,6 +836,36 @@ impl MicoApp {
         if self.patch.spawn.is_some() || ui.ctx().text_edit_focused() {
             return;
         }
+        let (copy, cut, paste) = ui.input(|i| {
+            let cmd = |key| i.modifiers.command && i.key_pressed(key);
+            (
+                cmd(egui::Key::C) || i.events.contains(&egui::Event::Copy),
+                cmd(egui::Key::X) || i.events.contains(&egui::Event::Cut),
+                cmd(egui::Key::V)
+                    || i.events
+                        .iter()
+                        .any(|e| matches!(e,egui::Event::Paste(t) if t==NODE_MARKER)),
+            )
+        });
+        if (copy || cut)
+            && let Some(selection) = self.selection(graph, positions)
+        {
+            ui.ctx().copy_text(NODE_MARKER.into());
+            if cut {
+                self.pin_layout();
+                self.patch.cable = None;
+                self.patch.selected = selection.layout.keys().cloned().collect();
+                self.delete_selection(graph);
+            }
+            self.patch.clipboard = Some(selection);
+            return;
+        }
+        if paste && let Some(mut selection) = self.patch.clipboard.take() {
+            selection.offset += Vec2::splat(30.);
+            self.paste_selection(&selection);
+            self.patch.clipboard = Some(selection);
+            return;
+        }
         let nudge = ui.input(|i| {
             let step = if i.modifiers.shift { 50.0 } else { 10.0 };
             let mut d = Vec2::ZERO;
@@ -947,32 +986,87 @@ impl MicoApp {
         self.patch.selected.clear();
     }
 
-    /// Copies the selected modules (and the cables between them) `offset` away, and selects
-    /// the copies.
-    pub(crate) fn duplicate_selection(&mut self, positions: &HashMap<String, Pos2>, offset: Vec2) {
-        let ids: BTreeSet<String> = self.patch.selected.clone();
-        if ids.is_empty() {
-            return;
+    fn selection(&self, graph: &Graph, positions: &HashMap<String, Pos2>) -> Option<Selection> {
+        let mut graph = graph.clone();
+        graph
+            .nodes
+            .retain(|n| self.patch.selected.contains(&n.id) && n.kind.singleton_id().is_none());
+        if graph.nodes.is_empty() {
+            return None;
         }
+        let mut layout = HashMap::new();
+        for n in &mut graph.nodes {
+            let id = &n.id;
+            if let NodeKind::Plugin { params, .. } = &mut n.kind
+                && let Some(e) = self.fx.effects.iter().find(|e| e.id == *id)
+            {
+                for (p, v) in e.params.iter().zip(&e.values) {
+                    if v.is_finite() && (*v != p.default || params.contains_key(&p.key)) {
+                        params.insert(p.key.clone(), *v);
+                    }
+                }
+            }
+            layout.insert(
+                id.clone(),
+                (
+                    positions.get(id).copied().unwrap_or_default(),
+                    self.desktop.widths.get(id).copied(),
+                    self.desktop.heights.get(id).copied(),
+                    self.patch.collapsed.contains(id),
+                ),
+            );
+        }
+        graph
+            .links
+            .retain(|l| layout.contains_key(&l.from.node) && layout.contains_key(&l.to.node));
+        Some(Selection {
+            graph,
+            layout,
+            offset: Vec2::ZERO,
+        })
+    }
+
+    pub(crate) fn duplicate_selection(&mut self, positions: &HashMap<String, Pos2>, offset: Vec2) {
+        if let Some(mut selection) = self
+            .patch
+            .graph()
+            .and_then(|g| self.selection(g, positions))
+        {
+            selection.offset = offset;
+            self.paste_selection(&selection);
+        }
+    }
+
+    fn paste_selection(&mut self, selection: &Selection) {
+        self.pin_layout();
         let mut map = Default::default();
-        if let Some(req) = self.patch.edit(|g| map = super::duplicate(g, &ids)) {
+        if let Some(req) = self.patch.edit(|g| map = super::paste(g, &selection.graph)) {
             self.link.send(req);
         }
         for (old, new) in &map {
-            if let Some(p) = positions.get(old) {
-                self.desktop.routing.insert(
-                    new.clone(),
-                    NodePos {
-                        x: p.x + offset.x,
-                        y: p.y + offset.y,
-                    },
-                );
+            let (p, width, height, collapsed) = selection.layout[old];
+            let p = p + selection.offset;
+            self.desktop
+                .routing
+                .insert(new.clone(), NodePos { x: p.x, y: p.y });
+            for (sizes, size) in [
+                (&mut self.desktop.widths, width),
+                (&mut self.desktop.heights, height),
+            ] {
+                sizes.remove(new);
+                if let Some(size) = size {
+                    sizes.insert(new.clone(), size);
+                }
+            }
+            if collapsed {
+                self.patch.collapsed.insert(new.clone());
+            } else {
+                self.patch.collapsed.remove(new);
             }
         }
-        // nothing copied (only Mico Mic selected): keep the selection
-        if !map.is_empty() {
-            self.patch.selected = map.into_values().collect();
-        }
+        self.desktop.collapsed = self.patch.collapsed.clone();
+        self.patch.cable = None;
+        self.patch.selected = map.into_values().collect();
         self.save_desktop();
     }
 
@@ -1197,6 +1291,27 @@ mod tests {
         app.patch.positions = layout(&graph, &app.desktop.routing, &app.patch.rects);
         app.patch.positions.insert(id.clone(), pos2(344., 40.));
         (app, graph, id)
+    }
+
+    #[test]
+    fn clipboard_survives_cut_and_preserves_shape_and_values() {
+        let (mut app, mut graph, id) = fixture();
+        graph.node_mut(&id).unwrap().kind.set_gain_db(-8.);
+        app.patch.graph = Some(graph.clone());
+        app.patch.selected.insert(id.clone());
+        app.desktop.widths.insert(id.clone(), 320.);
+        app.patch.collapsed.insert(id.clone());
+        let clip = app.selection(&graph, &app.patch.positions).unwrap();
+        app.delete_selection(&graph);
+        assert!(app.patch.graph().unwrap().node(&id).is_none());
+        app.paste_selection(&clip);
+        let new = app.patch.selected.first().unwrap();
+        assert_eq!(
+            app.patch.graph().unwrap().node(new).unwrap().kind.gain_db(),
+            Some(-8.)
+        );
+        assert_eq!(app.desktop.widths[new], 320.);
+        assert!(app.patch.collapsed.contains(new));
     }
 
     #[test]

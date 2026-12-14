@@ -137,6 +137,7 @@ pub(crate) struct Patch {
     /// Our edit was refused because the patch changed: rebase and send it again when the
     /// daemon's graph arrives. Counts the tries.
     retry: Option<u8>,
+    clipboard: Option<canvas::Selection>,
     pub(crate) selected: BTreeSet<String>,
     pub(crate) cable: Option<String>,
     /// The cable under the pointer (a click there selects it).
@@ -201,6 +202,7 @@ impl Default for Patch {
             queued: false,
             base: None,
             retry: None,
+            clipboard: None,
             selected: BTreeSet::new(),
             cable: None,
             hover_cable: None,
@@ -551,28 +553,34 @@ pub(crate) fn rebase(base: &Graph, mine: &Graph, theirs: &Graph) -> Graph {
     out
 }
 
-pub(crate) fn duplicate(g: &mut Graph, ids: &BTreeSet<String>) -> BTreeMap<String, String> {
+fn paste(g: &mut Graph, source: &Graph) -> BTreeMap<String, String> {
     let mut map = BTreeMap::new();
-    for id in ids {
-        let Some(node) = g.node(id).cloned() else {
-            continue;
-        };
+    for node in &source.nodes {
+        let id = &node.id;
         if node.kind.singleton_id().is_some() {
             continue;
         }
         let new = g.new_node_id(node.kind.id_prefix());
-        let mut copy = node;
+        let mut copy = node.clone();
         copy.id = new.clone();
         g.nodes.push(copy);
         map.insert(id.clone(), new);
     }
-    let inner: Vec<Link> = g
-        .links
-        .iter()
-        .filter(|l| map.contains_key(&l.from.node) && map.contains_key(&l.to.node))
-        .cloned()
-        .collect();
-    for l in inner {
+    for new in map.values() {
+        if let Some(target) = g.node_mut(new).and_then(|n| n.kind.mod_target_mut())
+            && let Some(old) = &target.target_node
+        {
+            // Don't attach a duplicate modulator to an existing control.
+            target.target_node = map.get(old).cloned();
+            if target.target_node.is_none() {
+                target.target_param = None;
+            }
+        }
+    }
+    for l in &source.links {
+        if !map.contains_key(&l.from.node) || !map.contains_key(&l.to.node) {
+            continue;
+        }
         let id = g.new_link_id();
         g.links.push(Link {
             id,
@@ -931,7 +939,9 @@ mod tests {
         let b = g.add_node(NodeKind::meter());
         g.connect(&Endpoint::new(&a, "out"), &Endpoint::new(&b, "in"));
         let ids: BTreeSet<String> = [a.clone(), b.clone(), "call".into()].into();
-        let map = duplicate(&mut g, &ids);
+        let mut source = g.clone();
+        source.nodes.retain(|n| ids.contains(&n.id));
+        let map = paste(&mut g, &source);
         assert_eq!(map.len(), 2);
         assert!(g.reaches(&Endpoint::new(&map[&a], "out"), &map[&b]));
         assert_eq!(mico_graph::validate(&g), vec![]);
