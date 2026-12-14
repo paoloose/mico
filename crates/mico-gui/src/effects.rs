@@ -50,7 +50,18 @@ pub fn threshold_bar(
     if let Some(pos) = resp.interact_pointer_pos()
         && (resp.dragged() || resp.clicked())
     {
-        let v = min + ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0) * span;
+        let v = if resp.dragged() {
+            let id = resp.id.with("raw");
+            let raw = ui
+                .data(|d| d.get_temp::<f32>(id))
+                .filter(|_| !resp.drag_started())
+                .unwrap_or(*value);
+            let raw = (raw + span * crate::widgets::drag_fraction(ui, &resp)).clamp(min, max);
+            ui.data_mut(|d| d.insert_temp(id, raw));
+            raw
+        } else {
+            min + ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0) * span
+        };
         let v = (v * 2.0).round() / 2.0; // 0.5 dB steps
         if v != *value {
             *value = v;
@@ -200,42 +211,16 @@ impl MicoApp {
                         });
                 }
                 (_, kind) => {
-                    ui.spacing_mut().slider_width = (ui.available_width() - 90.0).max(60.0);
-                    // a typed value may go past the slider's end, up to the real maximum
-                    let end = p.slider_max.unwrap_or(p.max).clamp(p.min, p.max);
-                    let mut s = egui::Slider::new(&mut v, p.min..=end)
-                        .trailing_fill(true)
-                        .clamping(egui::SliderClamping::Never);
-                    if kind == ParamKind::Int || kind == ParamKind::Enum {
-                        s = s.integer();
+                    let mut bar = crate::widgets::ValueBar::new(&p.name, &mut v, p.min, p.max)
+                        .unit(&p.unit)
+                        .default_value(p.default)
+                        .color(theme::Category::Effects.color())
+                        .external_label()
+                        .scale(p.slider_max.unwrap_or(p.max), p.log);
+                    if matches!(kind, ParamKind::Int | ParamKind::Enum) {
+                        bar = bar.integer();
                     }
-                    if p.log && p.min > 0.0 {
-                        s = s.logarithmic(true);
-                    }
-                    if !p.unit.is_empty() {
-                        s = s.suffix(format!(" {}", p.unit));
-                    }
-                    let editable_time = p.unit == "ms" && kind == ParamKind::Float;
-                    if editable_time {
-                        s = s
-                            .custom_formatter(|value, _| (value as f32).to_string())
-                            .custom_parser(|text| {
-                                let text = text.trim();
-                                let value: f64 = text
-                                    .strip_suffix("ms")
-                                    .unwrap_or(text)
-                                    .trim()
-                                    .parse()
-                                    .ok()?;
-                                value.is_finite().then_some(value)
-                            })
-                            .update_while_editing(false);
-                    }
-                    let mut r = ui.add(s);
-                    if editable_time {
-                        r = r.on_hover_text("Click the value to type a time in milliseconds");
-                    }
-                    v = v.clamp(p.min, p.max);
+                    let r = bar.show(ui);
                     changed = r.changed();
                     release = r.drag_stopped() || (r.changed() && !r.dragged());
                 }

@@ -849,7 +849,12 @@ impl MicoApp {
                             ui.add(egui::TextEdit::singleline(&mut ed.name).desired_width(146.0));
                             ui.end_row();
                             ui.label("Volume");
-                            ui.add(egui::Slider::new(&mut ed.gain_db, -30.0..=12.0).suffix(" dB"));
+                            ui.allocate_ui(egui::vec2(146., 24.), |ui| {
+                                crate::widgets::ValueBar::new("Volume", &mut ed.gain_db, -30., 12.)
+                                    .external_label()
+                                    .unit("dB")
+                                    .show(ui);
+                            });
                             ui.end_row();
                             ui.label("Plays in");
                             let current = boards

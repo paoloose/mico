@@ -784,13 +784,12 @@ impl MicoApp {
                     .corner_radius(theme::RADIUS)
                     .inner_margin(3)
                     .show(ui, |ui| {
+                        ui.spacing_mut().interact_size.y = 28.;
                         ui.horizontal(|ui| {
                             ui.set_width(160.0);
-                            ui.spacing_mut().interact_size.y = 28.;
                             ui.spacing_mut().item_spacing.x = 4.;
                             let r = ui
-                                .scope(|ui| {
-                                    ui.set_width(128.0);
+                                .allocate_ui(vec2(128., 28.), |ui| {
                                     crate::widgets::ValueBar::db(
                                         "Cable gain",
                                         &mut gain,

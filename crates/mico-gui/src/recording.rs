@@ -8,12 +8,21 @@ use crate::{
 use egui::{RichText, Ui};
 use mico_ipc::{RecordAction as Action, Recording, Request};
 
+fn recording_name() -> String {
+    let time = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    format!("mico_recording_{time}")
+}
+
 #[derive(Default)]
 pub(crate) struct Recorder {
     pub take: Option<Recording>,
     pub hover: Option<String>,
     name: String,
     imported: bool,
+    initialized: bool,
     folder: Option<std::path::PathBuf>,
     picker: Option<std::thread::JoinHandle<Result<Option<std::path::PathBuf>, String>>>,
 }
@@ -23,11 +32,7 @@ impl MicoApp {
         self.link.send(Request::Record {
             action: Action::Start { node: id.into() },
         });
-        let time = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
-        self.recorder.name = format!("mico_recording_{time}");
+        self.recorder.name = recording_name();
         self.recorder.folder = None;
         self.recorder.imported = false;
     }
@@ -160,6 +165,11 @@ impl MicoApp {
         let Some(t) = self.recorder.take.as_ref().filter(|t| !t.recording) else {
             return;
         };
+        // A take may have started in another client before this window opened.
+        if self.recorder.name.is_empty() && !self.recorder.initialized {
+            self.recorder.name = recording_name();
+        }
+        self.recorder.initialized = true;
         let title = self
             .patch
             .graph()

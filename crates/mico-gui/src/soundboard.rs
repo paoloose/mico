@@ -75,10 +75,22 @@ impl MicoApp {
                         ui.allocate_ui(
                             Vec2::new(ui.available_width().clamp(120.0, 200.0), 28.0),
                             |ui| {
-                                ui.vertical(|ui| {
-                                    self.gain_bar(ui, node, "Level", 12.0);
-                                    self.port_meter(ui, graph, node, "out", true, "level");
-                                });
+                                // Reserve the same centred row as the other two bars.
+                                // Paint the meter in its lower gutter, outside the value.
+                                self.gain_bar(ui, node, "Level", 12.0);
+                                let bar = ui.min_rect();
+                                let meter = egui::Rect::from_min_size(
+                                    egui::pos2(bar.left(), bar.center().y + 11.),
+                                    Vec2::new(bar.width(), 3.),
+                                );
+                                let level = self
+                                    .port_level(
+                                        graph,
+                                        &mico_graph::Endpoint::new(board, "out"),
+                                        true,
+                                    )
+                                    .unwrap_or_default();
+                                crate::widgets::paint_meter(ui, meter, level.peak, level.rms);
                             },
                         );
                     }

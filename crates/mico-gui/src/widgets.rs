@@ -6,6 +6,20 @@ use egui::{Color32, CornerRadius, FontId, Response, Sense, Stroke, Ui, Vec2, pos
 
 use crate::theme;
 
+/// Use relative motion so changing precision doesn't change the value.
+pub(crate) fn drag_fraction(ui: &Ui, r: &Response) -> f32 {
+    let distance = r.interact_pointer_pos().map_or(0., |p| {
+        (p.y - r.rect.center().y).abs() - r.rect.height() / 2.
+    });
+    let precision = 1. / (1. + (distance.max(0.) / 55.).powi(2));
+    let fine = if ui.input(|i| i.modifiers.shift) {
+        0.1
+    } else {
+        1.
+    };
+    r.drag_delta().x / r.rect.width().max(1.) * precision.max(0.01) * fine
+}
+
 /// What a value bar shows and edits.
 pub(crate) struct ValueBar<'a> {
     label: &'a str,
@@ -19,6 +33,9 @@ pub(crate) struct ValueBar<'a> {
     default: f32,
     /// Whole numbers only (a band count): dragging moves freely and lands on whole steps.
     integer: bool,
+    drag_end: f32,
+    log: bool,
+    external_label: bool,
 }
 
 impl<'a> ValueBar<'a> {
@@ -33,6 +50,9 @@ impl<'a> ValueBar<'a> {
             color: theme::accent(),
             default: min.max(0.0).min(max),
             integer: false,
+            drag_end: max,
+            log: false,
+            external_label: false,
         }
     }
 
@@ -56,6 +76,16 @@ impl<'a> ValueBar<'a> {
         self
     }
 
+    pub(crate) fn external_label(mut self) -> Self {
+        self.external_label = true;
+        self
+    }
+    pub(crate) fn scale(mut self, end: f32, log: bool) -> Self {
+        self.drag_end = end.clamp(self.min, self.max);
+        self.log = log && self.min > 0. && self.drag_end > self.min;
+        self
+    }
+
     /// Whole numbers only.
     pub(crate) fn integer(mut self) -> Self {
         self.integer = true;
@@ -69,6 +99,9 @@ impl<'a> ValueBar<'a> {
 
     /// The value as typed: the number without its unit, or `off`.
     fn number(&self, v: f32) -> String {
+        if self.external_label && !self.integer {
+            return v.to_string();
+        }
         if self.off_at_min && (!v.is_finite() || v <= self.min + 1e-3) {
             "off".into()
         } else if self.unit == "dB" {
@@ -128,30 +161,26 @@ impl<'a> ValueBar<'a> {
         };
         let before = v;
         if r.dragged() {
-            let fine = ui.input(|i| i.modifiers.shift);
-            // Vertical travel progressively lowers sensitivity without jumping
-            // the value when the pointer returns to the bar.
-            let distance = r
-                .interact_pointer_pos()
-                .map_or(0., |p| (p.y - rect.center().y).abs() - rect.height() / 2.);
-            let precision = 1. / (1. + (distance.max(0.) / 55.).powi(2));
-            let dx = r.drag_delta().x / rect.width()
-                * span
-                * precision.max(0.01)
-                * if fine { 0.1 } else { 1.0 };
-            if self.integer {
-                // follow the pointer unrounded and show the nearest whole step, so slow drags
-                // still get there
-                let raw_id = r.id.with("raw");
-                let raw = ui
-                    .data(|d| d.get_temp::<f32>(raw_id))
-                    .filter(|_| !r.drag_started())
-                    .unwrap_or(v);
-                let raw = (raw + dx).clamp(self.min, self.max);
-                ui.data_mut(|d| d.insert_temp(raw_id, raw));
-                v = raw.round();
-            } else {
-                v = (v + dx).clamp(self.min, self.max);
+            let delta = drag_fraction(ui, &r);
+            let end = self.drag_end.max(self.min);
+            let raw_id = r.id.with("raw");
+            let raw = ui
+                .data(|d| d.get_temp::<f32>(raw_id))
+                .filter(|_| !r.drag_started())
+                .unwrap_or(v);
+            if delta != 0. {
+                let next = if self.log {
+                    raw * (end / self.min).powf(delta)
+                } else {
+                    raw + delta * (end - self.min)
+                }
+                .clamp(self.min, self.max);
+                // A typed value can exceed the useful travel of a plugin slider.
+                let next = next.min(end.max(raw));
+                ui.data_mut(|d| d.insert_temp(raw_id, next));
+                v = if self.integer { next.round() } else { next };
+            } else if r.drag_started() {
+                ui.data_mut(|d| d.insert_temp(raw_id, v));
             }
         }
         // Ctrl+click resets; double-click (or Enter while focused) types a value
@@ -250,7 +279,12 @@ impl<'a> ValueBar<'a> {
         let painter = ui.painter_at(rect);
         let hovered = r.hovered() || r.dragged() || r.has_focus();
         painter.rect_filled(rect, CornerRadius::same(theme::RADIUS), theme::CONTROL);
-        let t = (v - self.min) / span;
+        let t = if self.log {
+            (v / self.min).ln() / (self.drag_end / self.min).ln()
+        } else {
+            (v - self.min) / (self.drag_end - self.min).max(1e-6)
+        }
+        .clamp(0., 1.);
         let mut fill = rect;
         fill.set_width(rect.width() * t);
         painter.rect_filled(
@@ -273,13 +307,15 @@ impl<'a> ValueBar<'a> {
                 egui::StrokeKind::Inside,
             );
         }
-        painter.text(
-            rect.left_center() + Vec2::new(6.0, 0.0),
-            egui::Align2::LEFT_CENTER,
-            self.label,
-            FontId::proportional(11.0),
-            theme::TEXT,
-        );
+        if !self.external_label {
+            painter.text(
+                rect.left_center() + Vec2::new(6.0, 0.0),
+                egui::Align2::LEFT_CENTER,
+                self.label,
+                FontId::proportional(11.0),
+                theme::TEXT,
+            );
+        }
         painter.text(
             rect.right_center() - Vec2::new(6.0, 0.0),
             egui::Align2::RIGHT_CENTER,
