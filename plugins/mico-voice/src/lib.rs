@@ -29,17 +29,22 @@ struct Head {
     previous: f32,
     next: f32,
     hop: f32,
+    drift: f32,
 }
 impl Head {
     fn sample(&mut self, line: &Line, latency: f32, period: f32, ratio: f32, color: f32) -> f32 {
         if self.phase >= 1. || self.hop == 0. {
-            self.phase = self.phase.fract();
+            let remainder = self.phase.fract() * self.hop;
             self.hop = period / ratio;
+            self.phase = remainder / self.hop;
+            // Keep the read slope fixed throughout each crossfade. Tracker updates
+            // between epochs must never move a tap instantaneously.
+            self.drift = (self.hop * (1. - ratio * color)).clamp(-latency * 0.72, latency * 0.72);
             self.previous = self.next;
             let advance = self.previous + self.hop;
             self.next = advance - (advance / period).round() * period;
         }
-        let drift = (self.hop * (1. - ratio * color)).clamp(-latency * 0.72, latency * 0.72);
+        let drift = self.drift;
         let a = line.read(latency + self.previous + self.phase * drift);
         let b = line.read(latency + self.next + (self.phase - 1.) * drift);
         let w = self.phase * self.phase * (3. - 2. * self.phase);
@@ -176,6 +181,7 @@ pub struct Voice {
     countdown: usize,
     period: f32,
     voiced: f32,
+    lead_mix: f32,
     target: f32,
     ratios: [f32; 4],
     color: f32,
@@ -230,6 +236,7 @@ impl Plugin for Voice {
             countdown: 0,
             period: rate / 160.,
             voiced: 0.,
+            lead_mix: 0.,
             target: 0.,
             ratios: [1.; 4],
             color: 1.,
@@ -268,6 +275,7 @@ impl Plugin for Voice {
         self.countdown = 0;
         self.period = self.rate / 160.;
         self.voiced = 0.;
+        self.lead_mix = 0.;
         self.target = 0.;
         self.smooth = self.values;
     }
@@ -329,8 +337,11 @@ impl Plugin for Voice {
             );
             // A transposition can leave a fractional cycle of offset. Fade back
             // to the exact dry tap when the pitch controls return to neutral.
-            let amount = ((self.ratios[0] - 1.).abs() + (self.color - 1.).abs()) * 1000.;
-            voice = dry + (voice - dry) * amount.min(1.);
+            // Stay on the same phase even as a tuned voice passes through
+            // unity. Switching taps there can jump nearly a whole waveform.
+            let active = self.values[0] != 0. || self.values[1] != 0. || self.values[2] > 0.;
+            self.lead_mix += slew * (f32::from(active) - self.lead_mix);
+            voice = dry + (voice - dry) * self.lead_mix;
             let mut backing = 0.;
             let mut power = 0.;
             for (i, head) in rest.iter_mut().enumerate() {
@@ -384,6 +395,27 @@ export_clap!(Voice);
 mod tests {
     use super::*;
     use std::f32::consts::TAU;
+    #[test]
+    fn pitch_sweep_does_not_click_at_note_or_grain_boundaries() {
+        // A legato sweep crosses several scale boundaries and unity ratios.
+        let mut v = Voice::new(48000., 128);
+        v.set_param(2, 100.);
+        v.reset();
+        let mut phase = 0f64;
+        let input: Vec<_> = (0..96000)
+            .map(|i| {
+                phase += std::f64::consts::TAU * (180. + i as f64 / 1200.) / 48000.;
+                0.4 * phase.sin() as f32
+            })
+            .collect();
+        let mut out = vec![0.; input.len()];
+        v.process(&[&input], &mut [&mut out]);
+        let max = out[4800..]
+            .windows(2)
+            .map(|s| (s[1] - s[0]).abs())
+            .fold(0f32, f32::max);
+        assert!(max < 0.02, "peak step {max}");
+    }
     fn tone(hz: f32, controls: &[(u32, f64)]) -> Vec<f32> {
         let mut v = Voice::new(48000., 256);
         for &(key, value) in controls {
