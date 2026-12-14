@@ -1,6 +1,8 @@
 //! Plugin controls built from each plugin's description (and the Discord-style threshold
 //! bar), shown inside plugin modules and in their own windows, and "Test mic".
 
+mod voice;
+
 use std::collections::{BTreeSet, HashMap};
 use std::time::{Duration, Instant};
 
@@ -317,6 +319,10 @@ impl MicoApp {
             ui.label(RichText::new("This plugin has no controls.").color(theme::DIM));
         }
         ui.push_id(("fx-controls", &e.id), |ui| {
+            if e.plugin == "clap:site.paoloose.apps.mico.voice" && e.params.len() == 10 {
+                self.voice_panel(ui, i, &e);
+                return;
+            }
             let mut rows = |ui: &mut Ui| {
                 for k in 0..e.params.len() {
                     if i < self.fx.effects.len() {

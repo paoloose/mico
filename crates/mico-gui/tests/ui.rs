@@ -1257,3 +1257,37 @@ fn spectrogram_is_a_live_meter_choice() {
     ));
     h.get_by_label("Meter spectrogram");
 }
+
+#[test]
+fn voice_presets_address_clap_ids_even_if_the_host_sorts_controls() {
+    let mock = Mock::default();
+    let mut h = loaded(&mock, 0);
+    let mut voice = gate("B", 0., true);
+    voice.plugin = "clap:site.paoloose.apps.mico.voice".into();
+    voice.name = "Voice Tweaker".into();
+    voice.params = (0..10)
+        .rev()
+        .map(|i| {
+            let mut p = voice.params[0].clone();
+            p.key = i.to_string();
+            p.name = format!("Voice control {i}");
+            p.min = -12.;
+            p.max = 100.;
+            p
+        })
+        .collect();
+    voice.values = vec![0.; 10];
+    mock.push(Incoming::Event(Event::Effects {
+        effects: vec![voice],
+    }));
+    h.run_steps(4);
+    h.get_by_label("Choir").click_accesskit();
+    h.run_steps(3);
+    for (key, value) in [("2", 85.), ("3", 7.), ("4", 54.), ("9", 100.)] {
+        assert!(mock.sent().contains(&Request::SetEffectParam {
+            effect: "B".into(),
+            key: key.into(),
+            value
+        }));
+    }
+}

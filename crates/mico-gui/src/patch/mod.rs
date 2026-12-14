@@ -48,6 +48,7 @@ pub(crate) fn width_of(
 
 pub(crate) fn min_width(kind: &NodeKind) -> f32 {
     match kind {
+        NodeKind::Plugin { plugin, .. } if plugin == "clap:site.paoloose.apps.mico.voice" => 276.,
         NodeKind::Meter { .. } => 260.0,
         NodeKind::Note { .. } | NodeKind::Plugin { .. } | NodeKind::Vocoder { .. } => WIDTH_RANGE.0,
         NodeKind::Microphone { .. }
@@ -79,6 +80,7 @@ pub(crate) fn module_width(kind: &NodeKind) -> f32 {
         NodeKind::Add => ELEMENT,
         // Mico Delay has one control: no need for a wide module
         NodeKind::Plugin { plugin, .. } if plugin.ends_with("mico.delay") => 180.0,
+        NodeKind::Plugin { plugin, .. } if plugin == "clap:site.paoloose.apps.mico.voice" => 292.,
         NodeKind::Plugin { .. } => 250.0,
         NodeKind::Vocoder { .. } => 220.0,
         // room for the queue's names

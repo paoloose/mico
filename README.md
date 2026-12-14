@@ -228,7 +228,9 @@ If a call is using Mico Mic when you close the window, Mico asks first and lets 
 ### Effects
 
 **Add** a plugin on the Patch and put it on the **Microphone → Mico Mic** cable (drop it
-on the cable, or **•••** → **Put on a cable**) to process your voice before it reaches the call. Mico ships **Input Sensitivity**, a voice gate like Discord's: drag the threshold on the
+on the cable, or **•••** → **Put on a cable**) to process your voice before it reaches the call. Try **Voice Tweaker** for a deeper voice, chromatic tuning, harmony or a synth voice. See the [Voice Tweaker controls](plugins/mico-voice/README.md).
+
+Mico ships **Input Sensitivity**, a voice gate like Discord's: drag the threshold on the
 level bar so your voice is green and the background noise stays yellow (silenced). Press
 **Test mic** to tune it before a call.
 
@@ -407,7 +409,7 @@ are thin clients that talk to the daemon over a Unix socket (`$XDG_RUNTIME_DIR/m
 | `mico-config` | settings and clip library files |
 | `mico-cli`, `mico-gui` | `mico` and `mico-gui` |
 | `mico-bridge`, `mico-fx`, `mico-fx-host` | effects: shared-memory protocol, daemon side, plugin host process |
-| `mico-clap`, `plugins/input-sensitivity`, `plugins/mico-delay` | a tiny CLAP framework and Mico's own plugins |
+| `mico-clap`, `plugins/input-sensitivity`, `plugins/mico-delay`, `plugins/mico-compressor`, `plugins/mico-voice` | a tiny CLAP framework and Mico's own plugins |
 | `mico-registry`, `plugins/` | the plugin registry: one folder per plugin, the index `mico plugin install` reads |
 | `site/` | the website (static Astro), built from `plugins/` too |
 | `mico-testkit` | private sound servers and signal analysis for tests |

@@ -74,7 +74,7 @@ impl Fake {
     pub fn graph(&self) -> mico_ipc::GraphInfo {
         let mut graph = mico_graph::default_graph();
         if !self.has("nofx") {
-            for (index, effect) in effects().into_iter().enumerate() {
+            for (index, effect) in effects(self.has("voice")).into_iter().enumerate() {
                 let mut node =
                     mico_graph::Node::new(effect.id, mico_graph::NodeKind::plugin(effect.plugin))
                         .labelled(&effect.name);
@@ -336,7 +336,36 @@ fn input_sensitivity(id: &str, threshold: f32, enabled: bool) -> EffectInfo {
     }
 }
 
-fn effects() -> Vec<EffectInfo> {
+fn effects(voice: bool) -> Vec<EffectInfo> {
+    if voice {
+        let mut e = input_sensitivity("B", 0., true);
+        e.name = "Voice Tweaker".into();
+        e.plugin = "clap:site.paoloose.apps.mico.voice".into();
+        e.params = [
+            "Pitch", "Formant", "Tune", "Interval", "Harmony", "Robot", "Vocoder", "Echo", "Room",
+            "Mix",
+        ]
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            let span = match i {
+                0 | 3 => 12.,
+                1 => 7.,
+                _ => 0.,
+            };
+            param(
+                &i.to_string(),
+                name,
+                -span,
+                if span > 0. { span } else { 100. },
+                "",
+                ParamKind::Float,
+            )
+        })
+        .collect();
+        e.values = vec![-2., 1., 75., 7., 42., 0., 18., 22., 35., 85.];
+        return vec![e];
+    }
     vec![
         input_sensitivity("B", -38.0, true),
         input_sensitivity("C", -50.0, false),
@@ -534,7 +563,9 @@ impl DaemonLink for Fake {
                 ],
             }));
             if !self.has("nofx") {
-                out.push(Incoming::Event(Event::Effects { effects: effects() }));
+                out.push(Incoming::Event(Event::Effects {
+                    effects: effects(self.has("voice")),
+                }));
             }
         }
         let t = self
