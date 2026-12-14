@@ -5,17 +5,38 @@ use egui::{RichText, Ui};
 use mico_ipc::{Request, SettingsPatch};
 
 use crate::app::MicoApp;
-use crate::theme;
+use crate::{icons::Icon, theme};
 
-/// Below this width the two columns stack.
-const NARROW: f32 = 900.0;
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) enum Page {
+    #[default]
+    Audio,
+    Plugins,
+    Workspace,
+    Session,
+}
+
+fn section(ui: &mut Ui, title: &str, body: impl FnOnce(&mut Ui)) {
+    egui::Frame::new()
+        .fill(theme::CARD)
+        .stroke(egui::Stroke::new(1.0, theme::LINE))
+        .corner_radius(9)
+        .inner_margin(18)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new(title).size(17.0).strong());
+            ui.add_space(4.0);
+            body(ui);
+        });
+    ui.add_space(6.0);
+}
 
 const MIC_OPEN: [(&str, &str, &str); 2] = [
     (
         "on-demand",
         "Only while needed",
         "Opens your microphone while an app records Mico Mic, while you hear yourself, or \
-         during Test mic",
+         during Test mic.",
     ),
     (
         "always",
@@ -48,52 +69,107 @@ impl MicoApp {
                 self.link.send(Request::ListPlugins);
             }
         }
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            if ui.available_width() < NARROW {
-                self.settings_left(ui);
-                ui.add_space(10.0);
-                self.settings_right(ui);
-                return;
-            }
-            ui.columns(2, |cols| {
-                self.settings_left(&mut cols[0]);
-                self.settings_right(&mut cols[1]);
+        let narrow = ui.available_width() < 720.0;
+        let margin = ((ui.available_width() - 990.0) * 0.5).max(0.0) as i8;
+        egui::Frame::new()
+            .inner_margin(egui::Margin::symmetric(margin, 10))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Settings").size(22.0).strong());
+                    ui.label(theme::caption(concat!("Mico ", env!("CARGO_PKG_VERSION"))));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("Getting started").clicked() {
+                            self.show_guide = true;
+                        }
+                    });
+                });
+                ui.add_space(14.0);
+                if narrow {
+                    ui.horizontal_wrapped(|ui| self.settings_nav(ui, true));
+                    ui.add_space(10.0);
+                    self.settings_page(ui);
+                } else {
+                    ui.horizontal_top(|ui| {
+                        ui.vertical(|ui| {
+                            ui.set_width(174.0);
+                            self.settings_nav(ui, false);
+                        });
+                        ui.add_space(12.0);
+                        ui.vertical(|ui| self.settings_page(ui));
+                    });
+                }
             });
-        });
     }
 
-    fn settings_left(&mut self, ui: &mut Ui) {
-        if ui.button("Getting started").clicked() {
-            self.show_guide = true;
-        }
-        theme::card(ui, "Microphone", |ui| self.mic_settings(ui));
-        ui.add_space(10.0);
-        theme::card(ui, "Tempo", |ui| self.tempo_settings(ui));
-        ui.add_space(10.0);
-        theme::card(ui, "Plugins", |ui| self.plugin_settings(ui));
-        ui.add_space(10.0);
-        theme::card(ui, "Mico Picks", |ui| self.pick_settings(ui));
-    }
-
-    fn settings_right(&mut self, ui: &mut Ui) {
-        theme::card(ui, "", |ui| self.session_details(ui, false));
-        ui.add_space(10.0);
-        theme::card(ui, "Window", |ui| {
-            ui.label(
-                RichText::new("Puts every module on the Patch back where Mico places it.")
-                    .color(theme::DIM),
-            );
-            if ui.button("Reset patch layout").clicked() {
-                self.desktop.routing.clear();
-                self.desktop.collapsed.clear();
-                self.desktop.widths.clear();
-                self.desktop.heights.clear();
-                self.desktop.patch_view = None;
-                self.patch.view = egui::Rect::ZERO;
-                self.save_desktop();
-                self.toast("Patch layout reset");
+    fn settings_nav(&mut self, ui: &mut Ui, narrow: bool) {
+        for (page, label, icon) in [
+            (Page::Audio, "Audio", Icon::Signal),
+            (Page::Plugins, "Plugins", Icon::Import),
+            (Page::Workspace, "Workspace", Icon::Fit),
+            (Page::Session, "Session", Icon::Power),
+        ] {
+            let selected = self.settings_page == page;
+            let text =
+                RichText::new(label).color(if selected { theme::ACCENT } else { theme::TEXT });
+            let button = if narrow {
+                egui::Button::new(text)
+            } else {
+                let image = icon.image(ui, if selected { theme::ACCENT } else { theme::DIM }, 17.0);
+                egui::Button::image_and_text(image, text).min_size(egui::vec2(174.0, 36.0))
+            };
+            if ui
+                .add(
+                    button
+                        .selected(selected)
+                        .frame_when_inactive(selected)
+                        .corner_radius(6),
+                )
+                .clicked()
+            {
+                self.settings_page = page;
             }
-        });
+        }
+    }
+
+    fn settings_page(&mut self, ui: &mut Ui) {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 7.0;
+        if self.settings_page == Page::Session {
+            // Session details already owns a scroll area.
+            theme::card(ui, "", |ui| self.session_details(ui, false));
+            return;
+        }
+        egui::ScrollArea::vertical()
+            .id_salt(self.settings_page)
+            .show(ui, |ui| match self.settings_page {
+                Page::Audio => {
+                    section(ui, "Microphone", |ui| self.mic_settings(ui));
+                    section(ui, "Tempo", |ui| self.tempo_settings(ui));
+                }
+                Page::Plugins => {
+                    section(ui, "Installed plugins", |ui| self.plugin_settings(ui));
+                    section(ui, "Mico Picks", |ui| self.pick_settings(ui));
+                }
+                Page::Workspace => section(ui, "Patch layout", |ui| self.layout_settings(ui)),
+                Page::Session => unreachable!(),
+            });
+    }
+
+    fn layout_settings(&mut self, ui: &mut Ui) {
+        ui.label(RichText::new(
+            "Restore the default positions and sizes. Your connections and audio settings stay the same.",
+        ).color(theme::DIM));
+        if ui.button("Reset patch layout").clicked() {
+            self.desktop.routing.clear();
+            self.desktop.collapsed.clear();
+            self.patch.collapsed.clear();
+            self.desktop.widths.clear();
+            self.desktop.heights.clear();
+            self.desktop.patch_view = None;
+            self.patch.view = egui::Rect::ZERO;
+            self.save_desktop();
+            self.toast("Patch layout reset");
+        }
     }
 
     fn set_settings(&mut self, patch: SettingsPatch) {
@@ -105,7 +181,7 @@ impl MicoApp {
             ui.spinner();
             return;
         };
-        ui.label("Open the microphone");
+        ui.label("When should Mico open your microphone?");
         for (value, label, tip) in MIC_OPEN {
             if ui
                 .radio(s.mic_open == value, label)
@@ -119,9 +195,12 @@ impl MicoApp {
                 });
             }
         }
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            let label = ui.label("A stereo microphone uses");
+        if let Some((_, _, tip)) = MIC_OPEN.iter().find(|(value, _, _)| *value == s.mic_open) {
+            ui.label(RichText::new(*tip).color(theme::DIM));
+        }
+        ui.separator();
+        ui.horizontal_wrapped(|ui| {
+            let label = ui.label("Stereo input");
             let current = CHANNELS
                 .iter()
                 .find(|(v, _)| *v == s.mic_channel_mode)
@@ -155,10 +234,8 @@ impl MicoApp {
             return;
         };
         ui.label(
-            RichText::new(
-                "The clock that tempo-synced plugins (delays, arpeggiators, LFOs) follow.",
-            )
-            .color(theme::DIM),
+            RichText::new("Set the beat for synced delays, arpeggiators and LFOs.")
+                .color(theme::DIM),
         );
         let mut bpm = s.tempo_bpm as f32;
         let r = ui

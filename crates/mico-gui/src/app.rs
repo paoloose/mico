@@ -107,6 +107,7 @@ pub struct MicoApp {
     pub(crate) track_drag: Option<(String, usize)>,
     /// The daemon's settings (Settings tab), once asked for.
     pub(crate) settings: Option<mico_ipc::Settings>,
+    pub(crate) settings_page: crate::settings::Page,
     pub(crate) settings_asked: bool,
     updates: Option<crate::updates::Updates>,
     allow_close: bool,
@@ -248,6 +249,7 @@ impl MicoApp {
             show_guide: false,
             session_open: false,
             settings: None,
+            settings_page: Default::default(),
             settings_asked: false,
             meter_history: HashMap::new(),
             #[cfg(feature = "showcase")]

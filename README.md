@@ -194,12 +194,12 @@ opens its tab: add tracks with **Add tracks…** or by dropping files, click one
 drag one to move it, right-click to edit or remove it. Its tracks are clips like a
 Soundboard's, so the same files, levels and streaming apply.
 
-**Settings** holds what is not part of the patch: when your microphone opens (only while
-needed, or always) and which channel of a stereo mic Mico uses; the tempo and time signature
-tempo-synced plugins follow; the installed plugins per
-format, the folders searched and **Rescan**; Mico Picks and how to install the missing ones;
-the session (devices, connection, latency, apps, warnings) with diagnostics, the log level
-and a copyable report; and **Reset patch layout**.
+**Settings** groups controls by task.
+
+- **Audio** controls when the microphone opens, its stereo channel, tempo and time signature.
+- **Plugins** lists installed plugins, scanned folders, **Rescan** and Mico Picks.
+- **Workspace** resets the patch layout without changing your connections.
+- **Session** shows devices, latency, listening apps, warnings, diagnostics and logs.
 
 An **Application** module goes silent when its app stops playing and reconnects when it
 starts again; the app keeps playing through its normal output too, unless you check **Only

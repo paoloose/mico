@@ -769,6 +769,8 @@ fn settings_has_the_session_details() {
     let mock = Mock::default();
     let mut h = loaded(&mock, 1);
     tab(&mut h, "Settings");
+    h.get_by_label("Session").click();
+    h.run_steps(3);
     h.get_by_label("Session details");
     assert!(h.query_by_label("Close").is_none(), "a tab, not a window");
 }
@@ -995,6 +997,8 @@ fn settings_change_the_mic_rescan_plugins_and_reset_the_layout() {
         "{:?}",
         mock.sent()
     );
+    h.get_by_label("Plugins").click();
+    h.run_steps(3);
     h.get_by_label("Rescan").click();
     h.run_steps(2);
     assert!(mock.sent().contains(&Request::RescanPlugins));
@@ -1002,7 +1006,8 @@ fn settings_change_the_mic_rescan_plugins_and_reset_the_layout() {
     h.run_steps(2);
     h.get_by_label("/home/u/.clap");
 
-    // below the fold at laptop size: activated as a screen reader would
+    h.get_by_label("Workspace").click();
+    h.run_steps(3);
     h.get_by_label("Reset patch layout").click_accesskit();
     h.run_steps(2);
     assert!(h.state().desktop.routing.is_empty());
