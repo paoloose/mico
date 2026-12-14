@@ -76,7 +76,8 @@ impl Recorder {
                 monitor[0][i] += frame[0];
                 monitor[1][i] += frame[1];
             }
-            cursor.store(end, Ordering::Release);
+            // Do not overwrite a concurrent seek or cancellation.
+            let _ = cursor.compare_exchange(start, end, Ordering::Release, Ordering::Relaxed);
         }
     }
 
@@ -142,6 +143,15 @@ mod tests {
         assert_eq!(cursor.load(Ordering::Acquire), 2048);
         assert!(l.iter().chain(&r).all(|&x| x == 0.0));
         assert!(ml.contains(&0.2) && mr.contains(&-0.3));
+        // Cancellation silences the next block even while a removal command is pending.
+        cursor.store(usize::MAX, Ordering::Release);
+        rt.process(EngineIo {
+            mic: None,
+            out_mic: [&mut l, &mut r],
+            out_monitor: [&mut ml, &mut mr],
+        });
+        assert_eq!(cursor.load(Ordering::Acquire), usize::MAX);
+        assert!(ml.iter().chain(&mr).all(|&x| x == 0.0));
         let (tap, mut rx) = Recorder::capture(mico_graph::MIC.into());
         control.send(Command::Recorder(Some(tap))).unwrap();
         rt.process(EngineIo {

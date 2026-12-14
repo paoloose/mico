@@ -752,6 +752,54 @@ impl Soundboard {
         Ok(id)
     }
 
+    /// Prepare a short, independent monitor cue off the control and audio threads.
+    /// Never ask the board to play, so toggle clips, playlists and cables are untouched.
+    pub fn preview_job(
+        &self,
+        id: &str,
+        output_gain: f32,
+    ) -> Result<impl FnOnce() -> Result<Vec<[f32; 2]>, String> + Send + 'static, String> {
+        let entry = self
+            .library
+            .find(id)
+            .filter(|e| e.id == id)
+            .ok_or("Clip is no longer available")?;
+        let clip = self.clips.get(id).ok_or("Clip is not loaded")?;
+        let data = clip.data.clone();
+        let stream = clip.stream.as_ref().map(|s| (s.cache.clone(), s.norm_gain));
+        let gain = db_to_lin(entry.gain_db);
+        let key = ClipId(clip.key.0);
+        Ok(move || {
+            let max = 5 * mico_core::ENGINE_RATE as usize;
+            let data = match data {
+                Some(data) => data,
+                None => {
+                    let (mut cache, norm) = stream.ok_or("Wait for the clip to finish loading")?;
+                    cache.frames = cache.frames.min(max as u64);
+                    Arc::new(
+                        mico_clip::cache::load_memory(&cache, key)
+                            .map_err(|e| e.to_string())?
+                            .with_norm_gain(norm),
+                    )
+                }
+            };
+            let n = data.frames().min(max);
+            let frames = data
+                .left
+                .iter()
+                .zip(data.right_or_left())
+                .take(n)
+                .enumerate()
+                .map(|(idx, (&l, &r))| {
+                    let fade = (idx.min(n - idx) as f32 / 240.).min(1.);
+                    let a = fade * gain * data.norm_gain * output_gain;
+                    [l * a, r * a]
+                })
+                .collect();
+            Ok(frames)
+        })
+    }
+
     /// Plays a clip (`key`: id, name or unique prefix) with an extra gain and an optional
     /// route instead of the clip's own, as playback instance `playback`. `live` tells whether
     /// a clip (by id) has instances that are not stopping: a toggle clip that has is stopped

@@ -110,6 +110,7 @@ pub struct Controller {
     playbacks: playback::Playbacks,
     players: player::Players,
     take: Option<recording::Take>,
+    cue: Option<recording::Cue>,
 }
 
 /// Exposes Cargo's development libraries as CLAP bundles for the scanner.
@@ -349,6 +350,7 @@ impl Controller {
             playbacks: playback::Playbacks::default(),
             players: player::Players::default(),
             take: None,
+            cue: None,
         };
         c.start_scan();
         c.routing.engine_started(&mut c.engine, c.fx.as_mut());
@@ -687,6 +689,12 @@ impl Controller {
 
     fn request(&mut self, client: ClientId, rid: u64, req: Request) -> Option<ServerEnvelope> {
         let ok = |r| Some(ServerEnvelope::ok(rid, r));
+        if matches!(req, Request::StopAll | Request::SetMonitor { .. })
+            || (matches!(req, Request::Play { .. })
+                && self.cue.as_ref().is_some_and(|c| c.client == client))
+        {
+            self.stop_cue(None);
+        }
         match req {
             Request::Record { action } => Some(self.record_request(client, rid, action)),
             Request::Hello {

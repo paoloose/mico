@@ -553,3 +553,18 @@ fn favorites_keep_their_order_and_move_by_drag() {
             .is_err()
     );
 }
+
+#[test]
+fn local_previews_are_bounded_and_leave_pads_idle() {
+    let mut r = long_rig(1.);
+    for (name, seconds) in [("short", 0.5), ("stream", 6.)] {
+        let id = r.import(name, seconds);
+        let frames = r.sb.preview_job(&id, 0.5).unwrap()().unwrap();
+        assert_eq!(frames.len(), (seconds.min(5.) * 48000.) as usize);
+        assert_eq!(frames[0], [0.; 2]);
+        assert!(frames.last().unwrap()[0].abs() < 0.002);
+        assert!(frames.iter().any(|f| f[0] > 0.24));
+        assert!(frames.iter().all(|f| f[0].abs() <= 0.251 && f[0] == f[1]));
+        assert!(!r.sb.info(&id).unwrap().playing);
+    }
+}

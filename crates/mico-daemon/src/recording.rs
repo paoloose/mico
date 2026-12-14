@@ -19,6 +19,15 @@ use std::sync::{
 const LIMIT: usize = ENGINE_RATE as usize * 300;
 const RATE: f64 = ENGINE_RATE as f64;
 
+pub(super) struct Cue {
+    pub(super) client: ClientId,
+    monitor: String,
+    gain: f32,
+    cursor: Arc<AtomicUsize>,
+    loading: Option<mpsc::Receiver<Result<Vec<Frame>, String>>>,
+    length: usize,
+}
+
 pub(super) struct Take {
     client: ClientId,
     node: String,
@@ -86,6 +95,99 @@ impl Controller {
         );
     }
 
+    pub(super) fn stop_cue(&mut self, error: Option<String>) {
+        if let Some(cue) = self.cue.take() {
+            // Silence immediately even if the queue cannot accept cleanup yet.
+            cue.cursor.store(usize::MAX, Ordering::Release);
+            let _ = self.engine.send(Command::Recorder(None));
+            self.send_to(
+                cue.client,
+                ServerEnvelope::event(Event::ClipPreview { clip: None, error }),
+            );
+        }
+    }
+
+    fn cue_gain(&self, monitor: &str) -> Option<f32> {
+        if self.backend.is_none() || !self.monitor.as_ref().is_some_and(|m| m.name == monitor) {
+            return None;
+        }
+        let node = self.routing.graph().node(mico_graph::HEADPHONES)?;
+        let db = node.kind.gain_db()?;
+        (node.enabled && db.is_finite()).then(|| mico_core::dsp::db_to_lin(db))
+    }
+
+    fn start_cue(&mut self, client: ClientId, clip: String, monitor: String) -> Result<(), String> {
+        if self.take.is_some() {
+            return Err("Finish the recording before previewing a sound".into());
+        }
+        if self.cue.as_ref().is_some_and(|c| c.client != client) {
+            return Err("Another window is previewing a sound".into());
+        }
+        let gain = self
+            .cue_gain(&monitor)
+            .ok_or("Choose and unmute your local output in Mix")?;
+        let job = self.soundboard.preview_job(&clip, gain)?;
+        self.stop_cue(None);
+        let (tx, rx) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("pad preview".into())
+            .spawn(move || {
+                let _ = tx.send(job());
+            })
+            .map_err(|e| e.to_string())?;
+        self.cue = Some(Cue {
+            client,
+            monitor,
+            gain,
+            cursor: Arc::default(),
+            loading: Some(rx),
+            length: 0,
+        });
+        self.send_to(
+            client,
+            ServerEnvelope::event(Event::ClipPreview {
+                clip: Some(clip),
+                error: None,
+            }),
+        );
+        Ok(())
+    }
+
+    fn cue_tick(&mut self) {
+        let Some(cue) = &self.cue else { return };
+        if !self.clients.contains_key(&cue.client) || self.cue_gain(&cue.monitor) != Some(cue.gain)
+        {
+            self.stop_cue(Some(
+                "Preview stopped because local playback changed".into(),
+            ));
+            return;
+        }
+        let cue = self.cue.as_mut().unwrap();
+        if let Some(rx) = &cue.loading {
+            let frames = match rx.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => return,
+                Ok(Ok(frames)) => frames,
+                Ok(Err(e)) => return self.stop_cue(Some(e)),
+                Err(_) => return self.stop_cue(Some("Preview interrupted".into())),
+            };
+            cue.length = frames.len();
+            cue.loading = None;
+            let player = Recorder::Preview {
+                frames: Arc::new(frames),
+                cursor: cue.cursor.clone(),
+            };
+            if self
+                .engine
+                .send(Command::Recorder(Some(Box::new(player))))
+                .is_err()
+            {
+                self.stop_cue(Some("Audio engine busy".into()));
+            }
+        } else if cue.cursor.load(Ordering::Acquire) >= cue.length {
+            self.stop_cue(None);
+        }
+    }
+
     pub(super) fn record_request(
         &mut self,
         client: ClientId,
@@ -98,6 +200,22 @@ impl Controller {
                 ErrorCode::Busy,
                 "Another window is using the recorder",
             );
+        }
+        match action {
+            Action::PreviewClip { clip, monitor } => {
+                return match self.start_cue(client, clip, monitor) {
+                    Ok(()) => ServerEnvelope::ok(rid, Response::Ok),
+                    Err(e) => ServerEnvelope::err(rid, ErrorCode::BadRequest, e),
+                };
+            }
+            Action::StopPreview => {
+                if self.cue.as_ref().is_some_and(|c| c.client == client) {
+                    self.stop_cue(None);
+                }
+                return ServerEnvelope::ok(rid, Response::Ok);
+            }
+            Action::Start { .. } => self.stop_cue(None),
+            _ => {}
         }
         match self.record_action(client, action) {
             Ok(()) => {
@@ -237,12 +355,15 @@ impl Controller {
                 take.playing = playing;
                 take.cursor = cursor;
             }
-            Action::Start { .. } => unreachable!(),
+            Action::Start { .. } | Action::StopPreview | Action::PreviewClip { .. } => {
+                unreachable!()
+            }
         }
         Ok(())
     }
 
     pub(super) fn recording_tick(&mut self) {
+        self.cue_tick();
         let Some(take) = self.take.as_mut() else {
             return;
         };

@@ -48,7 +48,7 @@ pub use settings::{Settings, SettingsPatch};
 /// Envelope version (`"v"`).
 pub const ENVELOPE_VERSION: u32 = 1;
 /// Protocol version spoken by this crate.
-pub const PROTO: Proto = Proto { major: 2, minor: 6 };
+pub const PROTO: Proto = Proto { major: 2, minor: 7 };
 /// Longest line the daemon accepts from a client (a request).
 pub const MAX_LINE: usize = 1 << 20;
 /// Longest line a client accepts from the daemon. Replies can be large: one effect from a
@@ -223,13 +223,27 @@ mod double_option {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum RecordAction {
-    SetPaused { paused: bool },
-    Start { node: String },
+    /// Audition the beginning of a pad on the named local device only.
+    PreviewClip {
+        clip: String,
+        monitor: String,
+    },
+    StopPreview,
+    SetPaused {
+        paused: bool,
+    },
+    Start {
+        node: String,
+    },
     Stop,
     Play,
     Pause,
-    Seek { seconds: f64 },
-    Save { name: String },
+    Seek {
+        seconds: f64,
+    },
+    Save {
+        name: String,
+    },
     Discard,
 }
 
@@ -753,6 +767,10 @@ pub struct PluginProblem {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Event {
+    ClipPreview {
+        clip: Option<String>,
+        error: Option<String>,
+    },
     /// Private progress and review state, only sent to the recording client.
     Recording {
         take: Option<Recording>,
