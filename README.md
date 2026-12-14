@@ -82,7 +82,9 @@ showing controls. Choose **Restart audio server** when you are ready to interrup
 For a headless daemon, run `mico daemon restart` instead.
 
 **Record** opens a list of audio outputs. Hover to highlight a module on the patch,
-then click to start recording. Choose **Mico Mic** for the final call mix. Click **Stop**
+then click to start recording. You can also choose **••• → Record output** on a module.
+Pause, resume or stop from the timer strip on that module. Paused time is excluded from
+the take. Choose **Mico Mic** for the final call mix. Click **Stop**
 to listen through Headphones, pause or seek on the waveform. Each take stays in memory
 for review (up to five minutes of audio). Save before closing the window. **Save WAV**
 writes a 48 kHz stereo file to the recordings folder beside Mico’s clips, or enter

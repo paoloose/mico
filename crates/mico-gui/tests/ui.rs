@@ -1140,6 +1140,21 @@ fn listening_apps_follow_the_current_reader_list() {
 }
 
 #[test]
+fn record_from_module_uses_its_own_output() {
+    let mock = Mock::default();
+    let mut h = loaded(&mock, 0);
+    h.get_by_label("Microphone actions").click_accesskit();
+    h.run_steps(4);
+    h.get_by_label("Record output").click();
+    h.run_steps(3);
+    assert!(mock.sent().contains(&Request::Record {
+        action: mico_ipc::RecordAction::Start {
+            node: mico_graph::MIC.into()
+        }
+    }));
+}
+
+#[test]
 fn recorder_picks_the_call_and_reviews_before_saving() {
     use mico_ipc::{RecordAction as A, Recording};
     let mock = Mock::default();
