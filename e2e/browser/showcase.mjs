@@ -28,8 +28,10 @@ try {
     await page.screenshot({ path: output + 'home-' + width + '.png', fullPage: true });
     const banner = page.locator('.works');
     assert.equal(await banner.locator('li:visible').count(), 10);
-    assert.equal(await banner.locator('ul').evaluate(el => getComputedStyle(el).animationName), 'none');
-    assert.equal(await banner.locator('button').isVisible(), false);
+    assert.equal(await banner.locator('.track').evaluate(el => getComputedStyle(el).animationName), 'none');
+    assert.equal(await banner.locator('button').count(), 0);
+    const speech = page.locator('[data-signal] #speech');
+    const still = await speech.getAttribute('d');
     const control = page.locator('[data-film] button').first();
     await control.click();
     await page.waitForFunction(() => document.querySelector('video').currentTime > 0.1);
@@ -37,14 +39,28 @@ try {
     assert.ok((await page.locator('video').first().evaluate(v => v.currentSrc)).endsWith(file));
     await control.click();
     await page.waitForFunction(() => document.querySelector('video').paused);
+    assert.equal(await speech.getAttribute('d'), still);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
-    assert.notEqual(await banner.locator('ul').evaluate(el => getComputedStyle(el).animationName), 'none');
+    await page.waitForFunction(d => document.querySelector('[data-signal] #speech').getAttribute('d') !== d, still);
+    assert.notEqual(await banner.locator('.track').evaluate(el => getComputedStyle(el).animationName), 'none');
     await banner.screenshot({ path: output + 'apps-' + width + '.png' });
-    const bannerControl = banner.getByRole('button');
-    await bannerControl.click();
-    assert.equal(await banner.locator('ul').evaluate(el => getComputedStyle(el).animationPlayState), 'paused');
-    await bannerControl.click();
-    assert.equal(await banner.locator('ul').evaluate(el => getComputedStyle(el).animationPlayState), 'running');
+    // The duplicate just before the wrap must line up with the original just after it.
+    const seam = await banner.locator('.track').evaluate(track => {
+      const lists = [...track.children];
+      const [animation] = track.getAnimations();
+      const period = animation.effect.getTiming().duration;
+      const running = animation.playState === 'running' && animation.effect.getTiming().iterations === Infinity;
+      function positions(time, index) {
+        animation.pause();
+        animation.currentTime = time;
+        return [...lists[index].children].map(el => el.getBoundingClientRect().left);
+      }
+      const before = positions(period - 1, 1);
+      const after = positions(period + 1, 0);
+      animation.play();
+      return { running, drift: Math.max(...before.map((x, i) => Math.abs(after[i] - x))) };
+    });
+    assert.ok(seam.running && seam.drift < 0.2, JSON.stringify(seam));
     const chapters = page.locator('[data-chapter]');
     const videos = page.locator('video');
     const watch = async i => {

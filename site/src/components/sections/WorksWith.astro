@@ -17,72 +17,47 @@ const apps = [
 ---
 
 <section class="works" aria-label="Apps Mico Mic shows up in">
-
-  <div class="track">
-    <ul>
-      {
-        [...apps, ...apps].map((a, i) => (
-          <li aria-hidden={i >= apps.length ? 'true' : undefined}>
-            <Icon name={a.icon} aria-hidden="true" />
-            <span>{a.name}</span>
-          </li>
-        ))
-      }
-    </ul>
+  <div class="viewport">
+    <div class="track">
+      {[false, true].map(copy => (
+        <ul aria-hidden={copy ? 'true' : undefined}>
+          {apps.map(app => (
+            <li>
+              <Icon name={app.icon} aria-hidden="true" />
+              <span>{app.name}</span>
+            </li>
+          ))}
+        </ul>
+      ))}
+    </div>
   </div>
-  <button type="button" aria-label="Pause scrolling apps" hidden>
-    <Icon name="ph:pause-fill" aria-hidden="true" />
-    <Icon name="ph:play-fill" aria-hidden="true" />
-  </button>
 </section>
-<script>
-  const works = document.querySelector<HTMLElement>('.works')!;
-  const control = works.querySelector('button')!;
-  control.hidden = false;
-  control.onclick = () => {
-    const paused = works.classList.toggle('paused');
-    control.setAttribute('aria-label', paused ? 'Resume scrolling apps' : 'Pause scrolling apps');
-  };
-</script>
 
 <style>
   .works {
-    display: flex;
-    gap: .65rem;
-    align-items: center;
     margin-top: 3rem;
     padding-top: 2rem;
     border-top: 1px solid var(--line-strong);
   }
-  button {
-    cursor: pointer;
-    border-radius: 50%;
-    background: transparent;
-    border: 1px solid var(--line-strong);
-    width: 36px;
-    height: 36px;
-    flex: none;
-    padding: 9px;
-    color: var(--muted);
-  }
-  button:hover { background: var(--raised-2); }
-  .paused button :global(svg:first-child),
-  .works:not(.paused) button :global(svg:last-child) { display: none; }
-  .track {
+  .viewport {
     overflow: hidden;
     mask: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
+  }
+  .track {
+    display: flex;
+    width: max-content;
+    min-width: 200%;
+    animation: scroll 50s linear infinite;
   }
   ul {
     display: flex;
     gap: var(--s-8);
-    width: max-content;
+    flex: 1 0 auto;
+    justify-content: space-around;
     margin: 0;
-    padding: 0;
+    /* Each copy includes its trailing gap, so the repeat is exactly one width. */
+    padding: 0 var(--s-8) 0 0;
     list-style: none;
-    animation: scroll 50s linear infinite;
-  }
-  .paused ul, .track:hover ul {
-    animation-play-state: paused;
   }
   li {
     display: inline-flex;
@@ -102,15 +77,15 @@ const apps = [
   }
   @keyframes scroll {
     to {
-      transform: translateX(calc(-50% - var(--s-8) / 2));
+      transform: translateX(-50%);
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    button, li[aria-hidden] { display: none; }
-    .track { mask: none; width: 100%; }
+    ul[aria-hidden] { display: none; }
+    .viewport { mask: none; }
+    .track { animation: none; width: 100%; min-width: 0; }
     ul {
-      animation: none;
-      width: auto;
+      padding: 0;
       justify-content: center;
       display: grid;
       grid-template-columns: repeat(5, max-content);

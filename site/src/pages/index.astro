@@ -49,7 +49,6 @@ const tools = [
 ---
 <Base>
   <section class="hero">
-    <Horizon />
     <div class="wrap">
       <div class="signature"><Image src={mark} width={40} alt="" loading="eager" /> Mico</div>
       <h1>Give your microphone<br/>superpowers.</h1>
@@ -60,6 +59,7 @@ const tools = [
       </div>
     </div>
     <div class="stage">
+      <Horizon />
       <div class="screen">
         <Film scene="hero" description="Mico connects a microphone, two effects and a soundboard. Mico Mic is selected in the browser and the Mico avatar lights up as you speak." />
       </div>
@@ -262,7 +262,9 @@ const tools = [
     color: var(--text);
   }
   .stage {
-    padding: clamp(3rem, 6vw, 6.25rem) 6% 0;
+    position: relative;
+    --headroom: clamp(3rem, 6vw, 6.25rem);
+    padding: var(--headroom) 6% 0;
   }
   .screen,
   .player,
@@ -507,7 +509,8 @@ const tools = [
       font-size: clamp(1.6rem, 7.75vw, 2.3rem);
     }
     .stage {
-      padding: 2.5rem 4% 0;
+      --headroom: 2.5rem;
+      padding-inline: 4%;
     }
     .studio article {
       display: block;
