@@ -243,6 +243,10 @@ impl Plugin for Voice {
                 self.ratios[0],
                 self.color,
             );
+            // A transposition can leave a fractional cycle of offset. Fade back
+            // to the exact dry tap when the pitch controls return to neutral.
+            let amount = ((self.ratios[0] - 1.).abs() + (self.color - 1.).abs()) * 1000.;
+            voice = dry + (voice - dry) * amount.min(1.);
             let backing = second.sample(
                 &self.input,
                 self.latency as f32,

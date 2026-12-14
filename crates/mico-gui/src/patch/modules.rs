@@ -77,8 +77,8 @@ impl MicoApp {
             NodeKind::Mix | NodeKind::Add | NodeKind::MicoMic { .. } | NodeKind::Output { .. } => {
                 m.mixes.get(&node.id).copied().or(m.ports.get(end).copied())
             }
-            NodeKind::Microphone { .. }
-            | NodeKind::Soundboard { .. }
+            NodeKind::Microphone { .. } => Some(m.ports.get(end).copied().unwrap_or(m.mic)),
+            NodeKind::Soundboard { .. }
             | NodeKind::Player { .. }
             | NodeKind::Application { .. }
             | NodeKind::Plugin { .. }
