@@ -595,12 +595,22 @@ impl Status {
 }
 
 /// Peak/RMS readings in dBFS (`null` = silence).
-#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct MeterPair {
     #[serde(with = "db_or_null")]
     pub peak: f32,
     #[serde(with = "db_or_null")]
     pub rms: f32,
+}
+
+// Missing telemetry is silence. A numeric default of 0 dBFS means full scale.
+impl Default for MeterPair {
+    fn default() -> Self {
+        Self {
+            peak: f32::NEG_INFINITY,
+            rms: f32::NEG_INFINITY,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -904,6 +914,17 @@ pub fn decode<'a, T: Deserialize<'a>>(line: &'a str) -> Result<T, serde_json::Er
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn silent_meters_and_capture_pause_round_trip() {
+        let silence = MeterPair::default();
+        assert_eq!(silence.peak, f32::NEG_INFINITY);
+        assert_eq!(silence.rms, f32::NEG_INFINITY);
+        assert_eq!(decode::<MeterPair>(&encode(&silence)).unwrap(), silence);
+        roundtrip_req(Request::Record {
+            action: RecordAction::SetPaused { paused: true },
+        });
+    }
 
     fn roundtrip_req(r: Request) {
         let env = RequestEnvelope {

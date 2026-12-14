@@ -247,12 +247,8 @@ impl MicoApp {
                 let c = to_canvas * p;
                 match ports.iter().rev().find(|q| {
                     q.center.distance(c) < PORT_R * 2.5
-                        && !graph
-                            .nodes
-                            .iter()
-                            .rev()
-                            .take_while(|n| n.id != q.end.node)
-                            .any(|n| self.patch.rects.get(&n.id).is_some_and(|r| r.contains(c)))
+                        && !self.port_covered(graph, q, c)
+                        && !self.port_covered(graph, q, q.center)
                 }) {
                     Some(target) => self.connect_ports(&wire, target.end.clone(), target.output),
                     None if canvas_rect.contains(p) => {
@@ -527,6 +523,21 @@ impl MicoApp {
         }
     }
 
+    // An obscured jack must not react to clicks or drops through the covering card.
+    fn port_covered(&self, graph: &Graph, port: &Port, point: Pos2) -> bool {
+        graph
+            .nodes
+            .iter()
+            .rev()
+            .take_while(|n| n.id != port.end.node)
+            .any(|n| {
+                self.patch
+                    .rects
+                    .get(&n.id)
+                    .is_some_and(|r| r.contains(point))
+            })
+    }
+
     /// The port circles: drag (or click, then click another port) to connect.
     fn port_widgets(
         &mut self,
@@ -536,6 +547,9 @@ impl MicoApp {
         ports: &[Port],
     ) {
         for p in ports.iter().filter(|p| p.end.node == node.id) {
+            if self.port_covered(graph, p, p.center) {
+                continue;
+            }
             let rect = Rect::from_center_size(p.center, Vec2::splat(PORT_R * 3.0));
             let id = ui.scope_id().with(("port", &p.end, p.output));
             let r = ui.interact(rect, id, Sense::click_and_drag());
