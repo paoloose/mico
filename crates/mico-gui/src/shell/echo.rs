@@ -7,7 +7,7 @@ use crate::app::MicoApp;
 pub(super) const ADVICE: &str = "Play the audio in a different app or browser from the call. If you use headphones, you can also turn off echo cancellation in the call app. “Only to Mico” controls local playback.";
 
 impl MicoApp {
-    pub(super) fn echo_warning(&self) -> Option<String> {
+    pub(crate) fn echo_warning(&self) -> Option<String> {
         let status = self.status.as_ref()?;
         if !self.running() || self.virtual_mic_unavailable() || status.consumers == 0 {
             return None;

@@ -4,8 +4,8 @@
 //! Controls on the Patch canvas are activated through their accessibility actions: the canvas
 //! zooms, and egui reports their positions before its transform.
 //!
-//! The Patch is the default tab: modules with their controls, an on/off light each, the
-//! add menu, cables between ports. Each Soundboard has its own tab with its pads.
+//! These fixtures start on Patch: modules with their controls, an on/off light each, the
+//! add menu, cables between ports. Sounds groups boards and players.
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -667,7 +667,7 @@ fn favorites_are_starred_on_pads_and_played_from_the_module() {
         "only favorites are in the module"
     );
     // a pad's star marks it
-    tab(&mut h, "Soundboard");
+    tab(&mut h, "Sounds");
     h.get_by_label("Favorite bruh").click_accesskit();
     h.run_steps(2);
     assert!(mock.sent().iter().any(|r| matches!(
@@ -691,6 +691,7 @@ fn each_soundboard_has_a_tab_with_its_own_pads() {
     let mut secret = clip("P1", "whisper");
     secret.board = "private".into();
     let mut h = loaded_with(&mock, 0, g, vec![clip("A1", "airhorn"), secret]);
+    tab(&mut h, "Sounds");
     tab(&mut h, "Private");
     h.get_by_label("whisper");
     assert!(h.query_by_label("airhorn").is_none());
@@ -703,7 +704,7 @@ fn each_soundboard_has_a_tab_with_its_own_pads() {
 fn empty_library_explains_how_to_add_clips() {
     let mock = Mock::default();
     let mut h = loaded_with(&mock, 0, patch(), vec![]);
-    tab(&mut h, "Soundboard");
+    tab(&mut h, "Sounds");
     h.get_by_label_contains("A soundboard plays short sounds");
     h.get_by_label("Add applause, chime and pop");
     h.get_by_label("Add clips…");
@@ -713,7 +714,7 @@ fn empty_library_explains_how_to_add_clips() {
 fn clicking_a_pad_plays_the_clip() {
     let mock = Mock::default();
     let mut h = loaded(&mock, 0);
-    tab(&mut h, "Soundboard");
+    tab(&mut h, "Sounds");
     h.get_by_label("airhorn").click();
     h.run_steps(2);
     assert!(
@@ -731,7 +732,7 @@ fn clicking_a_pad_plays_the_clip() {
 fn stop_all_button_stops_everything() {
     let mock = Mock::default();
     let mut h = loaded(&mock, 0);
-    tab(&mut h, "Soundboard");
+    tab(&mut h, "Sounds");
     h.get_by_label("Stop all").click();
     h.run_steps(2);
     assert!(mock.sent().contains(&Request::StopAll));
@@ -745,15 +746,15 @@ fn shows_whether_apps_are_using_the_virtual_mic() {
     drop(h);
     let mock = Mock::default();
     let h = loaded(&mock, 2);
-    h.get_by_label("Mico Mic on air");
-    h.get_by_label_contains("On air · 2 apps");
+    h.get_by_label("Mico Mic in use");
+    h.get_by_label_contains("In use · 2 apps");
 }
 
 #[test]
 fn the_status_opens_session_details() {
     let mock = Mock::default();
     let mut h = loaded(&mock, 1);
-    h.get_by_label("Mico Mic on air").click();
+    h.get_by_label("Mico Mic in use").click();
     h.run_steps(3);
     h.get_by_label("Session details");
     h.get_by_label("1 app is using Mico Mic");
@@ -832,7 +833,7 @@ fn playing_clips_are_tracked() {
 fn editing_a_clip_sends_an_update() {
     let mock = Mock::default();
     let mut h = loaded(&mock, 0);
-    tab(&mut h, "Soundboard");
+    tab(&mut h, "Sounds");
     h.get_by_label("bruh").click_secondary();
     h.run_steps(2);
     h.get_by_label("Edit…").click();
@@ -874,7 +875,7 @@ fn editing_a_clip_sends_an_update() {
 fn removing_a_clip_asks_for_confirmation() {
     let mock = Mock::default();
     let mut h = loaded(&mock, 0);
-    tab(&mut h, "Soundboard");
+    tab(&mut h, "Sounds");
     h.get_by_label("airhorn").click_secondary();
     h.run_steps(2);
     h.get_by_label("Remove clip…").click();
@@ -922,7 +923,7 @@ fn only_audio_files_are_imported() {
 fn imported_clip_reply_adds_a_pad() {
     let mock = Mock::default();
     let mut h = loaded(&mock, 0);
-    tab(&mut h, "Soundboard");
+    tab(&mut h, "Sounds");
     mock.push(Incoming::Reply(Response::Clip(clip("C3", "applause"))));
     h.run_steps(2);
     h.get_by_label("applause");
@@ -1108,6 +1109,7 @@ fn a_player_has_a_transport_and_a_playlist_to_play_from() {
         NodeKind::Player { settings, .. } if settings.repeat == mico_graph::Repeat::One
     ));
     // its tab lists the tracks; a click plays one
+    tab(&mut h, "Sounds");
     tab(&mut h, "Player");
     h.get_by_label("second song").click_accesskit();
     h.run_steps(2);
@@ -1323,4 +1325,40 @@ fn copying_a_plugin_uses_its_live_values_and_bypass_state() {
             .iter()
             .all(|l| l.to.node != copy.id && l.from.node != copy.id)
     );
+}
+
+#[test]
+fn mix_holds_only_during_check_and_mutes_the_selected_scope() {
+    let mock = Mock::default();
+    let mut h = loaded(&mock, 1);
+    tab(&mut h, "Mix");
+    h.get_by_label("Check level").click();
+    h.run_steps(2);
+    assert!(mock.sent().contains(&Request::HoldMic { on: true }));
+    h.get_by_label("Mute voice").click();
+    h.run_steps(2);
+    assert!(mock.sent().iter().any(|r|matches!(r,Request::SetNode{node,patch} if node==mico_graph::MIC && patch.enabled==Some(false))));
+    tab(&mut h, "Sounds");
+    assert!(mock.sent().contains(&Request::HoldMic { on: false }));
+    h.get_by_label("Mute Mico Mic").click();
+    h.run_steps(2);
+    assert!(mock.sent().iter().any(|r|matches!(r,Request::SetNode{node,patch} if node==mico_graph::CALL && patch.enabled==Some(false))));
+    assert!(h.query_by_label("Unmute Mico Mic").is_none());
+    h.get_by_label("Turn off").click();
+    h.run_steps(2);
+    h.get_by_label("Turn off device");
+}
+
+#[test]
+fn fresh_profile_starts_in_mix_and_restores_workspace() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("desktop.toml");
+    let mock = Mock::default();
+    let app = || MicoApp::new(Box::new(mock.clone())).with_desktop_file(path.clone());
+    mock.push(Incoming::Event(Event::Status(status(0, vec![]))));
+    mock.push(Incoming::Event(Event::Graph(graph_info(patch()))));
+    let mut h = harness_with(app(), egui::vec2(480., 420.));
+    assert_eq!(h.state().view, mico_gui::shell::View::Mix);
+    tab(&mut h, "Patch");
+    assert_eq!(app().view, mico_gui::shell::View::Patch);
 }

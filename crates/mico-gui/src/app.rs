@@ -88,6 +88,8 @@ pub struct MicoApp {
     pub diag: crate::diagnostics::DiagnosticsState,
     /// "Mico Mic is in use" dialog shown when the window is closed during a call.
     pub quit_prompt: bool,
+    pub(crate) confirm_power: bool,
+    pub(crate) mix: crate::mix::MixState,
     /// The tab shown.
     pub view: crate::shell::View,
     /// `desktop.toml`: module positions and the canvas view.
@@ -244,6 +246,8 @@ impl MicoApp {
             fx: Default::default(),
             diag: Default::default(),
             quit_prompt: false,
+            confirm_power: false,
+            mix: Default::default(),
             view: Default::default(),
             desktop: Default::default(),
             desktop_path: None,
@@ -273,8 +277,13 @@ impl MicoApp {
     /// Loads and saves module positions in `desktop.toml` at `path` (without one, they live
     /// in memory only).
     pub fn with_desktop_file(mut self, path: PathBuf) -> Self {
-        self.show_guide = !path.exists();
+        let first = !path.exists();
         self.desktop = crate::desktop::Desktop::load(&path);
+        self.view = self.desktop.workspace.clone().unwrap_or(if first {
+            crate::shell::View::Mix
+        } else {
+            crate::shell::View::Patch
+        });
         self.patch.collapsed = self.desktop.collapsed.clone();
         if let Some([a, b, c, d]) = self.desktop.patch_view {
             self.patch.view = egui::Rect::from_min_max(egui::pos2(a, b), egui::pos2(c, d));
@@ -436,6 +445,9 @@ impl MicoApp {
         let incoming = self.link.poll();
         if !self.running() {
             self.patch.clear();
+            self.status = None;
+            self.mix = Default::default();
+            self.confirm_power = false;
             self.spectrograms.clear();
             self.recorder = Default::default();
             self.now_playing.clear();
@@ -497,6 +509,7 @@ impl MicoApp {
                 }
                 Incoming::Event(Event::Devices { devices }) => self.devices = devices,
                 Incoming::Event(Event::Meters(m)) => {
+                    self.mix.observe(&m);
                     self.meters = m;
                     self.record_meters();
                 }
@@ -970,6 +983,7 @@ impl MicoApp {
         self.pump();
         let ctx = ui.ctx().clone();
         self.handle_close(&ctx);
+        self.tick_mix();
         let busy = self.consumers() > 0 || self.unsaved_take();
         if let Some(updates) = &mut self.updates
             && updates.show(ui, busy)
@@ -1019,15 +1033,40 @@ impl MicoApp {
             .show(ui, |ui| match self.view.clone() {
                 _ if !running => self.not_running(ui),
                 crate::shell::View::Patch => self.patch_view(ui),
-                crate::shell::View::Board(id) if self.is_player(&id) => self.player_view(ui, &id),
-                crate::shell::View::Board(id) => self.board_view(ui, &id),
+                crate::shell::View::Mix => self.mix_view(ui),
+                crate::shell::View::Board(id) => self.sounds_view(ui, id),
                 crate::shell::View::Settings => self.settings_view(ui),
             });
+        if running
+            && self.patch.graph().is_some()
+            && self.view != crate::shell::View::Settings
+            && self.desktop.workspace.as_ref() != Some(&self.view)
+        {
+            if let crate::shell::View::Board(id) = &self.view {
+                self.desktop.last_board = Some(id.clone());
+            }
+            self.desktop.workspace = Some(self.view.clone());
+            self.save_desktop();
+        }
         self.review_recording(&ctx);
         self.secondary_windows(&ctx);
         self.remove_dialog(&ctx);
         if running && self.show_guide && self.patch.graph().is_some() && !self.quit_prompt {
             self.guide(&ctx);
+        }
+        if self.confirm_power && !self.quit_prompt {
+            let modal=egui::Modal::new(egui::Id::unique("confirm-stop")).show(&ctx,|ui|{
+                ui.set_max_width(330.);
+                ui.heading("Turn off Mico?");
+                ui.label("Apps using Mico Mic will lose the device. Mute Mico Mic to silence it without disconnecting.");
+                ui.horizontal(|ui|{
+                    if ui.button("Cancel").clicked(){self.confirm_power=false;}
+                    if ui.add_enabled(!self.unsaved_take(),egui::Button::new("Turn off device")).clicked(){self.confirm_power=false;self.power_off();}
+                });
+            });
+            if modal.should_close() {
+                self.confirm_power = false;
+            }
         }
         self.quit_dialog(&ctx);
         // Meter updates arrive at 30 Hz. Budget fewer redraws on WARP.

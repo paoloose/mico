@@ -18,6 +18,7 @@ mod board;
 mod emoji;
 mod icons;
 mod meter_views;
+mod mix;
 mod now_playing;
 mod patch;
 mod player;

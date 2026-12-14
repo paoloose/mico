@@ -144,7 +144,7 @@ fn the_window_imports_and_plays_a_clip_and_patches_real_effects() {
     h.input_mut()
         .dropped_files
         .push(std::sync::Arc::new(Dropped(wav.clone())));
-    show_tab(&mut h, "Soundboard");
+    show_tab(&mut h, "Sounds");
     run_until(&mut h, 15, "the beep pad", |h| {
         h.state()
             .clips

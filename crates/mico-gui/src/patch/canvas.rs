@@ -149,6 +149,7 @@ impl MicoApp {
         self.patch.hint = self.recorder.hover.take();
         self.patch.hint_param_shown = self.patch.hint_param.take();
 
+        let focus = self.mix.focus.take();
         let measure =
             self.patch.rects.is_empty() && !graph.nodes.is_empty() && self.patch.view == Rect::ZERO;
         let mut view = self.patch.view;
@@ -344,6 +345,15 @@ impl MicoApp {
                 .fold(Rect::NOTHING, Rect::union)
                 .expand(52.);
             ui.ctx().request_discard("Fit measured patch");
+        }
+        if let Some(id) = focus
+            && let Some(r) = self.patch.rects.get(&id)
+        {
+            let target = layout(&graph, &self.desktop.routing, &self.patch.rects);
+            let center = target.get(&id).copied().unwrap_or(r.min) + r.size() * 0.5;
+            view =
+                Rect::from_center_size(center, canvas_rect.size().max(r.size() + Vec2::splat(42.)));
+            ui.ctx().request_discard("Frame selected source");
         }
         if view != self.patch.view {
             self.patch.view = view;

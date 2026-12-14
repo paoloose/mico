@@ -60,6 +60,7 @@ fn main() -> eframe::Result {
                         app.fx.inspectors.insert("B".into());
                     }
                     "guide" => app.show_guide = true,
+                    "mix" => app.view = mico_gui::shell::View::Mix,
                     "board" => app.view = mico_gui::shell::View::Board("board".into()),
                     "classic" => app.desktop.theme = mico_gui::theme::Palette::Classic,
                     "glacier" => app.desktop.theme = mico_gui::theme::Palette::Glacier,

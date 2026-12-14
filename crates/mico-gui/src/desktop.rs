@@ -24,6 +24,10 @@ pub struct Desktop {
     pub desktop_version: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recording_folder: Option<std::path::PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<crate::shell::View>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_board: Option<String>,
     pub theme: crate::theme::Palette,
     /// Module positions by node id. Modules without one are laid out automatically.
     pub routing: BTreeMap<String, NodePos>,
@@ -45,6 +49,8 @@ impl Default for Desktop {
     fn default() -> Self {
         Self {
             desktop_version: DESKTOP_VERSION,
+            workspace: None,
+            last_board: None,
             theme: Default::default(),
             recording_folder: None,
             routing: BTreeMap::new(),

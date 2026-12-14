@@ -10,8 +10,10 @@ use crate::link::LinkState;
 use crate::{icons::Icon, theme};
 
 /// What the main window shows (one tab each).
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum View {
+    Mix,
     /// The whole signal flow.
     #[default]
     Patch,
@@ -87,87 +89,94 @@ pub fn native_window(
 
 impl MicoApp {
     pub(crate) fn toolbar(&mut self, ui: &mut Ui) {
-        let logo = self.logo(ui.ctx());
-        ui.allocate_ui_with_layout(
-            Vec2::new(ui.available_width(), 32.0),
-            egui::Layout::left_to_right(egui::Align::Center),
-            |ui| {
-                let size = logo.size * (27.0 / logo.size.y);
-                ui.add(egui::Image::from_texture(logo).fit_to_exact_size(size));
-                ui.label(RichText::new("Mico").size(16.0).strong());
-                ui.add_space(14.0);
-                egui::Frame::new()
-                    .fill(theme::CARD)
-                    .corner_radius(8)
-                    .inner_margin(3)
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 2.;
-                            self.tabs(ui);
-                        });
-                    });
+        let compact = ui.available_width() < 840.;
+        ui.horizontal(|ui| {
+            ui.set_height(32.);
+            if ui.available_width() > 570. {
+                let logo = self.logo(ui.ctx());
+                ui.add(
+                    egui::Image::from_texture(logo)
+                        .fit_to_exact_size(logo.size * (27. / logo.size.y)),
+                );
+                ui.label(RichText::new("Mico").size(16.).strong());
+                ui.add_space(10.);
+            }
+            self.tabs(ui);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if self.running() {
+                    self.output_toggle(ui);
+                }
+                if !compact {
+                    self.workspace_actions(ui);
+                }
+            });
+        });
+        if compact {
+            ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if self.running() {
-                        self.record_button(ui);
-                    }
-                    ui.separator();
-                    if self.view == View::Patch && self.running() {
-                        let redo = ui
-                            .add_enabled_ui(self.patch.can_redo(), |ui| {
-                                Icon::Redo.button(ui, "Redo")
-                            })
-                            .inner;
-                        if redo.clicked() {
-                            for r in self.patch.step(false) {
-                                self.link.send(r);
-                            }
-                        }
-                        let undo = ui
-                            .add_enabled_ui(self.patch.can_undo(), |ui| {
-                                Icon::Undo.button(ui, "Undo")
-                            })
-                            .inner;
-                        if undo.clicked() {
-                            for r in self.patch.step(true) {
-                                self.link.send(r);
-                            }
-                        }
-                        if Icon::Fit.button(ui, "Show everything").clicked() {
-                            self.fit_patch();
-                        }
-                        ui.separator();
-                    }
-                    let library =
-                        ui.add(egui::Button::new("Plugin library").min_size(Vec2::new(0.0, 26.0)));
-                    if library
-                        .on_hover_text("Browse and install plugins from Mico's registry")
-                        .clicked()
-                    {
-                        let ctx = ui.ctx().clone();
-                        self.open_library(&ctx);
-                    }
-                    if self.view != View::Patch || !self.running() {
-                        return;
-                    }
-                    let add = ui.add(
-                        egui::Button::new(RichText::new("+  Add").color(theme::ON_ACCENT).strong())
-                            .fill(theme::accent()),
-                    );
-                    add.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Add"));
-                    let r = add.rect;
-                    if add
-                        .on_hover_text("Add a module (or right-click / type on the canvas)")
-                        .clicked()
-                    {
-                        let at = self.patch.view.center();
-                        self.open_spawn(crate::patch::Spawn::new(
-                            at,
-                            r.left_bottom() + Vec2::new(-220.0, 6.0),
-                        ));
-                    }
+                    self.workspace_actions(ui)
                 });
-            },
+            });
+        }
+    }
+
+    fn workspace_actions(&mut self, ui: &mut Ui) {
+        if self.running() {
+            self.record_button(ui);
+        }
+        if self.view != View::Patch && self.view != View::Settings {
+            return;
+        }
+        ui.separator();
+        if self.view == View::Patch && self.running() {
+            let redo = ui
+                .add_enabled_ui(self.patch.can_redo(), |ui| Icon::Redo.button(ui, "Redo"))
+                .inner;
+            if redo.clicked() {
+                for r in self.patch.step(false) {
+                    self.link.send(r);
+                }
+            }
+            let undo = ui
+                .add_enabled_ui(self.patch.can_undo(), |ui| Icon::Undo.button(ui, "Undo"))
+                .inner;
+            if undo.clicked() {
+                for r in self.patch.step(true) {
+                    self.link.send(r);
+                }
+            }
+            if Icon::Fit.button(ui, "Show everything").clicked() {
+                self.fit_patch();
+            }
+            ui.separator();
+        }
+        let library = ui.add(egui::Button::new("Plugin library").min_size(Vec2::new(0.0, 26.0)));
+        if library
+            .on_hover_text("Browse and install plugins from Mico's registry")
+            .clicked()
+        {
+            let ctx = ui.ctx().clone();
+            self.open_library(&ctx);
+        }
+        if self.view != View::Patch || !self.running() {
+            return;
+        }
+        let add = ui.add(
+            egui::Button::new(RichText::new("+  Add").color(theme::ON_ACCENT).strong())
+                .fill(theme::accent()),
         );
+        add.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Add"));
+        let r = add.rect;
+        if add
+            .on_hover_text("Add a module (or right-click / type on the canvas)")
+            .clicked()
+        {
+            let at = self.patch.view.center();
+            self.open_spawn(crate::patch::Spawn::new(
+                at,
+                r.left_bottom() + Vec2::new(-220.0, 6.0),
+            ));
+        }
     }
 
     /// The footer: a quiet, clickable status (opens Session details), messages, Turn off.
@@ -176,9 +185,12 @@ impl MicoApp {
             LinkState::Connected { .. } if self.virtual_mic_unavailable() => {
                 ("Mico Mic unavailable".to_string(), theme::WARN)
             }
+            LinkState::Connected { .. } if self.status.is_none() => {
+                ("Checking Mico Mic…".into(), theme::DIM)
+            }
             LinkState::Connected { .. } => match self.consumers() {
                 0 => ("Mico Mic ready".to_string(), theme::OK),
-                _ => ("Mico Mic on air".to_string(), theme::LIVE),
+                _ => ("Mico Mic in use".to_string(), theme::OK),
             },
             LinkState::Connecting => ("Connecting…".to_string(), theme::DIM),
             LinkState::Off => ("Off".to_string(), theme::DIM),
@@ -241,6 +253,8 @@ impl MicoApp {
                 {
                     if self.unsaved_take() {
                         self.toast("Save or discard your recording before turning off Mico.");
+                    } else if self.consumers() > 0 || self.status.is_none() {
+                        self.confirm_power = true;
                     } else {
                         self.power_off();
                     }
@@ -249,30 +263,30 @@ impl MicoApp {
         });
     }
 
-    /// One tab per view: Patch, each Soundboard, Settings.
+    /// Stable navigation, independent of the number of soundboards.
     fn tabs(&mut self, ui: &mut Ui) {
-        let mut tabs = vec![(View::Patch, "Patch".to_string(), theme::accent())];
-        if let Some(g) = self.patch.graph() {
-            for b in g.boards() {
-                tabs.push((
-                    View::Board(b.id.clone()),
-                    b.title().to_string(),
-                    theme::accent(),
-                ));
-            }
-        }
-        tabs.push((View::Settings, "Settings".to_string(), theme::accent()));
-        if let View::Board(id) = &self.view
-            && !tabs
-                .iter()
-                .any(|(v, _, _)| matches!(v, View::Board(b) if b == id))
-        {
-            self.view = View::Patch;
-        }
-        for (view, label, color) in tabs {
-            let on = self.view == view;
+        let board = self
+            .patch
+            .graph()
+            .and_then(|g| {
+                let selected = self.desktop.last_board.as_deref();
+                g.boards()
+                    .find(|n| Some(n.id.as_str()) == selected)
+                    .or_else(|| g.boards().next())
+                    .map(|n| n.id.clone())
+            })
+            .unwrap_or_else(|| mico_graph::BOARD.into());
+        let color = theme::accent();
+        for (view, label) in [
+            (View::Mix, "Mix"),
+            (View::Board(board), "Sounds"),
+            (View::Patch, "Patch"),
+            (View::Settings, "Settings"),
+        ] {
+            let on = self.view == view
+                || matches!((&self.view, &view), (View::Board(_), View::Board(_)));
             let r = ui.add(
-                egui::Button::new(RichText::new(&label).color(if on { color } else { theme::DIM }))
+                egui::Button::new(RichText::new(label).color(if on { color } else { theme::TEXT }))
                     .fill(if on {
                         theme::mix(theme::CARD, color, 0.23)
                     } else {
@@ -288,7 +302,7 @@ impl MicoApp {
                     ))
                     .min_size(Vec2::new(0.0, 26.0)),
             );
-            r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, &label));
+            r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, label));
             if r.clicked() {
                 self.view = view;
             }
@@ -296,6 +310,52 @@ impl MicoApp {
     }
 
     /// Native secondary windows owned by the shell.
+    pub(crate) fn sounds_view(&mut self, ui: &mut Ui, mut id: String) {
+        let Some(g) = self.patch.graph() else {
+            ui.spinner();
+            return;
+        };
+        let boards: Vec<_> = g
+            .boards()
+            .map(|n| (n.id.clone(), n.title().to_owned()))
+            .collect();
+        let Some(first) = boards.first() else {
+            ui.heading("Sounds");
+            ui.label("Add a Soundboard or Player to your patch to play audio.");
+            if ui.button("Open Patch").clicked() {
+                self.view = View::Patch;
+            }
+            return;
+        };
+        if !boards.iter().any(|(key, _)| *key == id) {
+            id = first.0.clone();
+        }
+        if boards.len() > 1 {
+            egui::ScrollArea::horizontal()
+                .id_salt("boards")
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        for (key, name) in boards {
+                            let r = ui.selectable_label(key == id, &name);
+                            r.widget_info(|| {
+                                egui::WidgetInfo::selected(egui::Role::Tab, true, key == id, &name)
+                            });
+                            if r.clicked() {
+                                id = key;
+                            }
+                        }
+                    });
+                });
+            ui.separator();
+        }
+        self.open_board(&id);
+        if self.is_player(&id) {
+            self.player_view(ui, &id)
+        } else {
+            self.board_view(ui, &id)
+        }
+    }
+
     pub(crate) fn secondary_windows(&mut self, ctx: &egui::Context) {
         if self.session_open {
             let closed = native_window(

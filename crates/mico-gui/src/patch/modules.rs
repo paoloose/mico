@@ -1071,8 +1071,8 @@ impl MicoApp {
                             (theme::WARN, "Unavailable in Windows".to_string())
                         }
                         0 => (theme::DIM, "No app is listening".to_string()),
-                        1 => (theme::LIVE, "On air · 1 app".to_string()),
-                        n => (theme::LIVE, format!("On air · {n} apps")),
+                        1 => (theme::LIVE, "In use · 1 app".to_string()),
+                        n => (theme::LIVE, format!("In use · {n} apps")),
                     };
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
                     ui.painter().circle_filled(r.center(), 3.5, dot);
