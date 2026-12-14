@@ -237,7 +237,7 @@ fn compact_row(
                     .mini(
                         ui,
                         &format!("Loop {name}"),
-                        if looping { theme::ACCENT } else { theme::DIM },
+                        if looping { theme::accent() } else { theme::DIM },
                     )
                     .clicked()
                 {
@@ -284,7 +284,7 @@ fn compact_row(
 fn clip_color(clip: Option<&ClipInfo>) -> Color32 {
     clip.and_then(|c| c.color.as_deref())
         .and_then(|hex| Color32::from_hex(hex).ok())
-        .unwrap_or(theme::ACCENT)
+        .unwrap_or(theme::accent())
 }
 
 /// One playing instance: name and state, the waveform to seek on, times and controls.
@@ -398,7 +398,11 @@ fn card(
                             ui,
                             "Loop",
                             looping,
-                            if looping { theme::ACCENT } else { theme::TEXT },
+                            if looping {
+                                theme::accent()
+                            } else {
+                                theme::TEXT
+                            },
                         )
                         .clicked()
                     {

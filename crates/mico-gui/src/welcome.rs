@@ -24,7 +24,7 @@ impl MicoApp {
                 ("2   Play a sound", "A soundboard is a set of buttons called pads. Click a pad to play a clip. By default, you and everyone in the call hear it."),
                 ("3   Control who hears you", "Follow the cables on Patch. Mico Mic goes to the call. Headphones is what you hear."),
             ] {
-                ui.label(RichText::new(title).strong().color(theme::ACCENT));
+                ui.label(RichText::new(title).strong().color(theme::accent()));
                 ui.label(body);
                 ui.add_space(10.0);
             }
@@ -34,7 +34,7 @@ impl MicoApp {
                 if let Some(board) = board {
                     let empty = self.board_clips(&board).next().is_none();
                     let action = if empty {"Add 3 starter sounds"} else {"Open soundboard"};
-                    if ui.add(egui::Button::new(RichText::new(action).strong().color(theme::ON_ACCENT)).fill(theme::ACCENT)).clicked() {
+                    if ui.add(egui::Button::new(RichText::new(action).strong().color(theme::ON_ACCENT)).fill(theme::accent())).clicked() {
                         self.open_board(&board);
                         if empty { self.add_starters(&board); }
                         done = true;

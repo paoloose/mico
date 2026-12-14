@@ -109,12 +109,23 @@ impl MicoApp {
             (Page::Session, "Session", Icon::Power),
         ] {
             let selected = self.settings_page == page;
-            let text =
-                RichText::new(label).color(if selected { theme::ACCENT } else { theme::TEXT });
+            let text = RichText::new(label).color(if selected {
+                theme::accent()
+            } else {
+                theme::TEXT
+            });
             let button = if narrow {
                 egui::Button::new(text)
             } else {
-                let image = icon.image(ui, if selected { theme::ACCENT } else { theme::DIM }, 17.0);
+                let image = icon.image(
+                    ui,
+                    if selected {
+                        theme::accent()
+                    } else {
+                        theme::DIM
+                    },
+                    17.0,
+                );
                 egui::Button::image_and_text(image, text).min_size(egui::vec2(174.0, 36.0))
             };
             if ui
@@ -150,7 +161,25 @@ impl MicoApp {
                     section(ui, "Installed plugins", |ui| self.plugin_settings(ui));
                     section(ui, "Mico Picks", |ui| self.pick_settings(ui));
                 }
-                Page::Workspace => section(ui, "Patch layout", |ui| self.layout_settings(ui)),
+                Page::Workspace => {
+                    section(ui, "Color theme", |ui| {
+                        use theme::Palette::*;
+                        ui.horizontal_wrapped(|ui| {
+                            for (palette, name) in
+                                [(Mico, "Mico"), (Classic, "Classic"), (Glacier, "Glacier")]
+                            {
+                                if ui
+                                    .selectable_value(&mut self.desktop.theme, palette, name)
+                                    .changed()
+                                {
+                                    self.save_desktop();
+                                    ui.ctx().request_repaint();
+                                }
+                            }
+                        });
+                    });
+                    section(ui, "Patch layout", |ui| self.layout_settings(ui));
+                }
                 Page::Session => unreachable!(),
             });
     }

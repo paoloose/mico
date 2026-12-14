@@ -217,7 +217,7 @@ impl MicoApp {
         let ring = if self.capturing(&node.id) {
             Stroke::new(2., theme::LIVE)
         } else if selected {
-            Stroke::new(1.5, theme::ACCENT)
+            Stroke::new(1.5, theme::FOCUS)
         } else if r.hovered() {
             Stroke::new(1.0, theme::TEXT)
         } else {
@@ -267,7 +267,7 @@ impl MicoApp {
         let outline = if self.capturing(&node.id) {
             theme::LIVE
         } else if selected {
-            theme::ACCENT
+            theme::FOCUS
         } else if endpoint {
             theme::mix(theme::LINE, tint, 0.85)
         } else {
@@ -413,7 +413,7 @@ impl MicoApp {
             if role.is_some() {
                 theme::mix(theme::CARD, tint, 0.32)
             } else {
-                theme::mix(theme::CARD, tint, 0.28)
+                theme::mix(theme::CARD, tint, 0.35)
             },
         );
         let mut row = ui.new_child(
@@ -532,20 +532,6 @@ impl MicoApp {
 
     fn module_menu(&mut self, ui: &mut Ui, graph: &Graph, node: &Node) {
         let id = node.id.clone();
-        if node.kind.recordable() && !self.capturing(&id) {
-            if ui
-                .add_enabled(
-                    self.recorder.take.is_none(),
-                    egui::Button::new(RichText::new("Record output").color(theme::LIVE)),
-                )
-                .on_disabled_hover_text("Finish your current take first")
-                .clicked()
-            {
-                self.start_take(&id);
-                ui.close();
-            }
-            ui.separator();
-        }
         if ui.button("Rename").clicked() {
             self.patch.start_rename(&id, self.title(node));
             ui.close();
@@ -612,7 +598,33 @@ impl MicoApp {
             self.send(r);
             ui.close();
         }
-        if !matches!(node.kind, NodeKind::MicoMic { .. }) && ui.button("Delete").clicked() {
+        ui.separator();
+        if !matches!(
+            node.kind,
+            NodeKind::Note { .. } | NodeKind::Mix | NodeKind::Keyboard | NodeKind::Add
+        ) && ui.button("Reset to defaults").clicked()
+        {
+            self.reset_controls(node);
+            ui.close();
+        }
+        if node.kind.recordable() && !self.capturing(&id) {
+            if ui
+                .add_enabled(
+                    self.recorder.take.is_none(),
+                    egui::Button::new(RichText::new("Record output").color(theme::TEXT)),
+                )
+                .on_disabled_hover_text("Finish your current take first")
+                .clicked()
+            {
+                self.start_take(&id);
+                ui.close();
+            }
+        }
+        if !matches!(node.kind, NodeKind::MicoMic { .. })
+            && ui
+                .button(RichText::new("Delete").color(theme::LIVE))
+                .clicked()
+        {
             let r = self.patch.edit(|g| {
                 g.remove_node(&id);
             });
@@ -620,6 +632,63 @@ impl MicoApp {
             self.patch.selected.remove(&id);
             ui.close();
         }
+    }
+
+    fn reset_controls(&mut self, node: &Node) {
+        let mut kind = node.kind.clone();
+        match &mut kind {
+            NodeKind::Plugin { .. } => {
+                // Retained plugins ignore structural parameter changes. Use
+                // their live controls, leaving automation assignments intact.
+                if let Some(e) = self.fx.effects.iter_mut().find(|e| e.id == node.id) {
+                    for (p, v) in e.params.iter().zip(&mut e.values) {
+                        if *v != p.default {
+                            *v = p.default;
+                            self.link.send(Request::SetEffectParam {
+                                effect: node.id.clone(),
+                                key: p.key.clone(),
+                                value: p.default,
+                            });
+                        }
+                    }
+                }
+                return;
+            }
+            NodeKind::Application { exclusive, .. } => *exclusive = false,
+            NodeKind::Pan { pan } => *pan = 0.,
+            NodeKind::Meter { .. } => kind = NodeKind::meter(),
+            NodeKind::Player { .. } => kind = NodeKind::player(),
+            NodeKind::Vocoder { settings } => *settings = Default::default(),
+            NodeKind::Lfo {
+                rate_hz,
+                shape,
+                phase,
+                skew,
+                ..
+            } => {
+                *rate_hz = 1.;
+                *shape = Default::default();
+                *phase = 0.;
+                *skew = 0.5;
+            }
+            NodeKind::Follower {
+                attack_ms,
+                release_ms,
+                ..
+            } => {
+                *attack_ms = 10.;
+                *release_ms = 200.;
+            }
+            _ => {
+                kind.set_gain_db(0.);
+            }
+        }
+        let req = self.patch.edit(|g| {
+            if let Some(n) = g.node_mut(&node.id) {
+                n.kind = kind;
+            }
+        });
+        self.send(req);
     }
 
     /// A node's own level as a value bar.
@@ -695,7 +764,8 @@ impl MicoApp {
         if fill > 0. {
             let mut clip = capsule;
             clip.set_top(capsule.bottom() - fill * capsule.height());
-            p.with_clip_rect(clip).rect_filled(capsule, 4.5, color);
+            p.with_clip_rect(clip)
+                .rect_filled(capsule, 4.5, crate::app::zone_color(level.rms));
         }
         let stroke = Stroke::new(1.45, color);
         p.rect_stroke(capsule, 4.5, stroke, egui::StrokeKind::Middle);
@@ -1010,7 +1080,7 @@ impl MicoApp {
                         egui::WidgetInfo::labeled(egui::Role::Button, true, "Listening apps")
                     });
                     let tint = if info.hovered() || info.has_focus() {
-                        theme::ACCENT
+                        theme::FOCUS
                     } else {
                         theme::TEXT
                     };

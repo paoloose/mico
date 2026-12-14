@@ -379,7 +379,7 @@ impl MicoApp {
                 });
                 let r = ui.add(
                     egui::Button::new(text)
-                        .fill(if on { theme::ACCENT } else { theme::CONTROL })
+                        .fill(if on { theme::accent() } else { theme::CONTROL })
                         .corner_radius(12.0)
                         .min_size(Vec2::new(0.0, 24.0)),
                 );
@@ -514,7 +514,7 @@ impl MicoApp {
             let r = ui.add_enabled(
                 !other_busy,
                 egui::Button::new(RichText::new(label).color(theme::ON_ACCENT).strong())
-                    .fill(theme::ACCENT)
+                    .fill(theme::accent())
                     .min_size(Vec2::new(78.0, 26.0)),
             );
             let a11y = format!("{label} {name}");

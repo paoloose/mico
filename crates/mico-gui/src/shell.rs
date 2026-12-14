@@ -151,7 +151,7 @@ impl MicoApp {
                     }
                     let add = ui.add(
                         egui::Button::new(RichText::new("+  Add").color(theme::ON_ACCENT).strong())
-                            .fill(theme::ACCENT),
+                            .fill(theme::accent()),
                     );
                     add.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Add"));
                     let r = add.rect;
@@ -251,17 +251,17 @@ impl MicoApp {
 
     /// One tab per view: Patch, each Soundboard, Settings.
     fn tabs(&mut self, ui: &mut Ui) {
-        let mut tabs = vec![(View::Patch, "Patch".to_string(), theme::ACCENT)];
+        let mut tabs = vec![(View::Patch, "Patch".to_string(), theme::accent())];
         if let Some(g) = self.patch.graph() {
             for b in g.boards() {
                 tabs.push((
                     View::Board(b.id.clone()),
                     b.title().to_string(),
-                    theme::Category::Sources.color(),
+                    theme::accent(),
                 ));
             }
         }
-        tabs.push((View::Settings, "Settings".to_string(), theme::DIM));
+        tabs.push((View::Settings, "Settings".to_string(), theme::accent()));
         if let View::Board(id) = &self.view
             && !tabs
                 .iter()

@@ -30,7 +30,7 @@ impl<'a> ValueBar<'a> {
             max,
             off_at_min: false,
             unit: "",
-            color: theme::ACCENT,
+            color: theme::accent(),
             default: min.max(0.0).min(max),
             integer: false,
         }
@@ -129,7 +129,16 @@ impl<'a> ValueBar<'a> {
         let before = v;
         if r.dragged() {
             let fine = ui.input(|i| i.modifiers.shift);
-            let dx = r.drag_delta().x / rect.width() * span * if fine { 0.1 } else { 1.0 };
+            // Vertical travel progressively lowers sensitivity without jumping
+            // the value when the pointer returns to the bar.
+            let distance = r
+                .interact_pointer_pos()
+                .map_or(0., |p| (p.y - rect.center().y).abs() - rect.height() / 2.);
+            let precision = 1. / (1. + (distance.max(0.) / 55.).powi(2));
+            let dx = r.drag_delta().x / rect.width()
+                * span
+                * precision.max(0.01)
+                * if fine { 0.1 } else { 1.0 };
             if self.integer {
                 // follow the pointer unrounded and show the nearest whole step, so slow drags
                 // still get there
@@ -260,7 +269,7 @@ impl<'a> ValueBar<'a> {
             painter.rect_stroke(
                 rect,
                 CornerRadius::same(theme::RADIUS),
-                Stroke::new(1.0, theme::ACCENT),
+                Stroke::new(1.0, theme::FOCUS),
                 egui::StrokeKind::Inside,
             );
         }
@@ -349,13 +358,7 @@ pub(crate) fn paint_meter(ui: &Ui, rect: egui::Rect, peak_db: f32, rms_db: f32) 
     p.rect_filled(rect, CornerRadius::same(2), theme::LED_OFF);
     let level = db_to_bar(rms_db);
     if level > 0.0 {
-        let color = if rms_db > -3.0 {
-            theme::LIVE
-        } else if rms_db > -12.0 {
-            theme::WARN
-        } else {
-            theme::OK
-        };
+        let color = crate::app::zone_color(rms_db);
         let mut fill = rect;
         fill.set_width(rect.width() * level);
         p.rect_filled(fill, CornerRadius::same(2), color);

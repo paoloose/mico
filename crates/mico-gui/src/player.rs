@@ -401,7 +401,7 @@ impl MicoApp {
             );
             ui.painter().line_segment(
                 [pos2(first.left(), y), pos2(first.right(), y)],
-                Stroke::new(2.0, theme::ACCENT),
+                Stroke::new(2.0, theme::FOCUS),
             );
         }
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);

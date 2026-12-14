@@ -304,7 +304,7 @@ impl MicoApp {
         p.rect_stroke(
             r.expand(5.0),
             theme::RADIUS + 5,
-            Stroke::new(2.5, theme::ACCENT),
+            Stroke::new(2.5, theme::FOCUS),
             egui::StrokeKind::Middle,
         );
     }
@@ -472,7 +472,7 @@ impl Curve {
                 None => live.phase,
             };
             let at = pos2(plot.left() + x * plot.width(), y_of(live.value));
-            p.circle_filled(at, 3.5, theme::ACCENT);
+            p.circle_filled(at, 3.5, theme::accent());
             ui.ctx().request_repaint();
         }
         r.on_hover_text(

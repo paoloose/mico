@@ -225,11 +225,11 @@ impl MicoApp {
             if let Some((a, b)) = self.patch.lasso {
                 let r = Rect::from_two_pos(a, b);
                 ui.painter()
-                    .rect_filled(r, 0.0, theme::ACCENT.gamma_multiply(0.08));
+                    .rect_filled(r, 0.0, theme::FOCUS.gamma_multiply(0.08));
                 ui.painter().rect_stroke(
                     r,
                     0.0,
-                    Stroke::new(1.0, theme::ACCENT.gamma_multiply(0.6)),
+                    Stroke::new(1.0, theme::FOCUS.gamma_multiply(0.6)),
                     egui::StrokeKind::Inside,
                 );
             }
@@ -403,7 +403,7 @@ impl MicoApp {
                 p.rect_stroke(
                     Rect::from_min_max(to_map(view.min), to_map(view.max)).intersect(map),
                     1.0,
-                    Stroke::new(1.0, theme::ACCENT),
+                    Stroke::new(1.0, theme::FOCUS),
                     egui::StrokeKind::Inside,
                 );
                 ((r.clicked() || r.dragged()).then(|| r.interact_pointer_pos()))
@@ -535,7 +535,7 @@ impl MicoApp {
             let hovered = self.patch.hover_cable.as_deref() == Some(&l.id);
             let base = crate::theme::Category::from(a.kind).color();
             let color = if selected {
-                theme::ACCENT
+                theme::FOCUS
             } else if !l.gain_db.is_finite() {
                 theme::DIM.gamma_multiply(0.5)
             } else {
@@ -574,7 +574,7 @@ impl MicoApp {
                     Stroke::NONE,
                 );
                 let at: Vec<Pos2> = (0..=48).map(|i| curve.sample(i as f32 / 48.0)).collect();
-                let color = if selected { theme::ACCENT } else { base };
+                let color = if selected { theme::FOCUS } else { base };
                 for seg in at.windows(2).step_by(2) {
                     painter.line_segment([seg[0], seg[1]], Stroke::new(2.0, color));
                 }
@@ -746,7 +746,7 @@ impl MicoApp {
                 bezier(a, b),
                 false,
                 Color32::TRANSPARENT,
-                Stroke::new(2.0, theme::ACCENT),
+                Stroke::new(2.0, theme::FOCUS),
             ));
     }
 
@@ -764,22 +764,24 @@ impl MicoApp {
             return;
         };
         let mid = bezier_point(&bezier(a.center, b.center), 0.5);
-        let rect = Rect::from_center_size(mid, vec2(170.0, 24.0));
+        let rect = Rect::from_center_size(mid, vec2(168.0, 36.0));
         let mut gain = l.gain_db;
         ui.scope_builder(
             UiBuilder::new().max_rect(rect).id_salt(("cable", &id)),
             |ui| {
                 egui::Frame::new()
                     .fill(theme::CARD)
-                    .stroke(Stroke::new(1.0, theme::ACCENT))
+                    .stroke(Stroke::new(1.0, theme::FOCUS))
                     .corner_radius(theme::RADIUS)
                     .inner_margin(3)
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.set_width(160.0);
+                            ui.spacing_mut().interact_size.y = 28.;
+                            ui.spacing_mut().item_spacing.x = 4.;
                             let r = ui
                                 .scope(|ui| {
-                                    ui.set_width(130.0);
+                                    ui.set_width(128.0);
                                     crate::widgets::ValueBar::db(
                                         "Cable gain",
                                         &mut gain,
@@ -1065,10 +1067,7 @@ impl Snap<'_> {
     }
     fn preview(&self, ui: &Ui, zoom: f32) {
         for (a, b) in [(self.source, self.input), (self.output, self.destination)] {
-            for (width, color) in [
-                (9., theme::ACCENT.gamma_multiply(0.26)),
-                (3., theme::ACCENT),
-            ] {
+            for (width, color) in [(9., theme::FOCUS.gamma_multiply(0.26)), (3., theme::FOCUS)] {
                 ui.painter()
                     .add(egui::epaint::CubicBezierShape::from_points_stroke(
                         bezier(a.center, b.center),
@@ -1085,7 +1084,7 @@ impl Snap<'_> {
             painter.circle_stroke(
                 p.center,
                 PORT_R + 5. / zoom,
-                Stroke::new(2. / zoom, theme::ACCENT),
+                Stroke::new(2. / zoom, theme::FOCUS),
             );
         }
         let at = self.input.center.lerp(self.output.center, 0.5)
@@ -1096,7 +1095,7 @@ impl Snap<'_> {
             "Release to connect"
         };
         let rect = Rect::from_center_size(at, vec2(136., 23.) / zoom);
-        painter.rect_filled(rect, 4., theme::ACCENT);
+        painter.rect_filled(rect, 4., theme::FOCUS);
         painter.text(
             at,
             egui::Align2::CENTER_CENTER,

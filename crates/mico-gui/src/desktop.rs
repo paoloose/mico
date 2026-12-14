@@ -22,6 +22,7 @@ pub struct NodePos {
 #[serde(default)]
 pub struct Desktop {
     pub desktop_version: u32,
+    pub theme: crate::theme::Palette,
     /// Module positions by node id. Modules without one are laid out automatically.
     pub routing: BTreeMap<String, NodePos>,
     /// Modules showing only their title bar.
@@ -42,6 +43,7 @@ impl Default for Desktop {
     fn default() -> Self {
         Self {
             desktop_version: DESKTOP_VERSION,
+            theme: Default::default(),
             routing: BTreeMap::new(),
             collapsed: BTreeSet::new(),
             patch_view: None,

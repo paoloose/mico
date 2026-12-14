@@ -106,7 +106,7 @@ impl MicoApp {
             .filter(|n| n.kind.recordable())
             .map(|n| (n.id.clone(), self.title(n)))
             .collect();
-        let button = ui.button(RichText::new("Record").strong().color(theme::LIVE));
+        let button = ui.button(RichText::new("Record").strong().color(theme::TEXT));
         let popup = egui::Popup::menu(&button);
         let popup = if show_sources {
             popup.open(true)
@@ -168,7 +168,7 @@ impl MicoApp {
                         ui,
                         "recording",
                         Some(&t.peaks),
-                        theme::ACCENT,
+                        theme::accent(),
                         &mut pos,
                         t.duration,
                         58.0,

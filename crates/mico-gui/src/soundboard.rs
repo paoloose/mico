@@ -67,12 +67,13 @@ impl MicoApp {
             .inner_margin(egui::Margin::symmetric(12, 8))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
+                ui.spacing_mut().interact_size.y = 28.;
                 ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(&title).size(18.0).strong());
                     ui.add_space(12.0);
                     if let (Some(graph), Some(node)) = (graph, node.as_ref()) {
                         ui.allocate_ui(
-                            Vec2::new(ui.available_width().clamp(120.0, 200.0), 30.0),
+                            Vec2::new(ui.available_width().clamp(120.0, 200.0), 28.0),
                             |ui| {
                                 ui.vertical(|ui| {
                                     self.gain_bar(ui, node, "Level", 12.0);
@@ -82,7 +83,7 @@ impl MicoApp {
                         );
                     }
                     ui.allocate_ui(
-                        Vec2::new(ui.available_width().clamp(120.0, 170.0), 18.0),
+                        Vec2::new(ui.available_width().clamp(120.0, 170.0), 28.0),
                         |ui| {
                             ValueBar::db("Next play", &mut self.board.next_gain_db, -30.0, 12.0)
                                 .color(color)
@@ -93,7 +94,7 @@ impl MicoApp {
                         },
                     );
                     ui.allocate_ui(
-                        Vec2::new(ui.available_width().clamp(120.0, 150.0), 18.0),
+                        Vec2::new(ui.available_width().clamp(120.0, 150.0), 28.0),
                         |ui| {
                             ValueBar::new("Fade time", &mut self.board.fade_secs, 0.2, 10.0)
                                 .unit("s")
@@ -300,10 +301,10 @@ fn star_button(ui: &mut Ui, pad: egui::Rect, clip: &ClipInfo) -> Option<bool> {
     if shown {
         let p = ui.painter();
         let (fill, edge) = if fav {
-            (theme::ACCENT, theme::ON_ACCENT)
+            (theme::FOCUS, theme::ON_ACCENT)
         } else if r.hovered() {
             (
-                theme::mix(theme::ACCENT, Color32::BLACK, 0.3),
+                theme::mix(theme::FOCUS, Color32::BLACK, 0.3),
                 theme::ON_ACCENT,
             )
         } else {
@@ -326,7 +327,7 @@ fn pad(ui: &mut Ui, clip: &ClipInfo, width: f32, progress: Option<f32>) -> egui:
         .color
         .as_deref()
         .and_then(|hex| Color32::from_hex(hex).ok())
-        .unwrap_or(theme::ACCENT);
+        .unwrap_or(theme::accent());
     let (rect, r) = ui.allocate_exact_size(Vec2::new(width, 96.0), egui::Sense::click_and_drag());
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, clip.loaded, &clip.name));
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
@@ -348,7 +349,7 @@ fn pad(ui: &mut Ui, clip: &ClipInfo, width: f32, progress: Option<f32>) -> egui:
         if clip.playing {
             egui::Stroke::new(2.0, theme::OK)
         } else if r.has_focus() {
-            egui::Stroke::new(1.5, theme::ACCENT)
+            egui::Stroke::new(1.5, theme::FOCUS)
         } else {
             egui::Stroke::new(1.0, theme::mix(base, Color32::BLACK, 0.35))
         },
@@ -486,7 +487,7 @@ impl MicoApp {
             p.rect_stroke(
                 rect.expand(3.0),
                 theme::RADIUS,
-                egui::Stroke::new(1.0, theme::ACCENT),
+                egui::Stroke::new(1.0, theme::FOCUS),
                 egui::StrokeKind::Outside,
             );
         }
@@ -497,17 +498,17 @@ impl MicoApp {
                 .color
                 .as_deref()
                 .and_then(|h| Color32::from_hex(h).ok())
-                .unwrap_or(theme::ACCENT);
+                .unwrap_or(theme::accent());
             if ghost {
                 p.rect_filled(
                     r,
                     theme::RADIUS,
-                    theme::mix(theme::CARD, theme::ACCENT, 0.15),
+                    theme::mix(theme::CARD, theme::accent(), 0.15),
                 );
                 p.rect_stroke(
                     r,
                     theme::RADIUS,
-                    egui::Stroke::new(1.5, theme::ACCENT),
+                    egui::Stroke::new(1.5, theme::FOCUS),
                     egui::StrokeKind::Inside,
                 );
             } else {
@@ -556,12 +557,12 @@ impl MicoApp {
                 painter.rect_filled(
                     r,
                     theme::RADIUS,
-                    theme::mix(theme::CARD, theme::ACCENT, 0.4),
+                    theme::mix(theme::CARD, theme::accent(), 0.4),
                 );
                 painter.rect_stroke(
                     r,
                     theme::RADIUS,
-                    egui::Stroke::new(1.5, theme::ACCENT),
+                    egui::Stroke::new(1.5, theme::FOCUS),
                     egui::StrokeKind::Inside,
                 );
                 if let Some(e) = c.emoji.as_deref() {

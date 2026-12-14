@@ -136,7 +136,7 @@ fn db_to_bar(db: f32) -> f32 {
     }
 }
 
-fn zone_color(db: f32) -> Color32 {
+pub(crate) fn zone_color(db: f32) -> Color32 {
     if db > -3.0 {
         theme::LIVE
     } else if db > -12.0 {
@@ -655,7 +655,7 @@ impl MicoApp {
                 };
                 let b =
                     egui::Button::new(RichText::new(action).strong().color(theme::ON_ACCENT))
-                        .fill(theme::ACCENT)
+                        .fill(theme::accent())
                         .min_size(Vec2::new(140.0, 36.0));
                 if ui.add(b).clicked() {
                     self.link.set_power(true);
@@ -949,6 +949,7 @@ impl MicoApp {
 
     /// Draws the whole window.
     pub fn draw(&mut self, ui: &mut Ui) {
+        theme::select(ui.ctx(), self.desktop.theme);
         self.pump();
         let ctx = ui.ctx().clone();
         self.handle_close(&ctx);

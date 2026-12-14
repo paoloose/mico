@@ -245,7 +245,7 @@ impl MicoApp {
             ui.painter().rect_stroke(
                 row.response.rect.expand(2.0),
                 theme::RADIUS,
-                egui::Stroke::new(2.0, theme::ACCENT),
+                egui::Stroke::new(2.0, theme::FOCUS),
                 egui::StrokeKind::Outside,
             );
         }

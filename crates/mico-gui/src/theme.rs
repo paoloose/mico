@@ -1,38 +1,67 @@
 //! Design tokens and the global style (ADR 0002, *Visual system*).
 //!
 //! Flat and dark: Bespoke's modules on GarageBand's charcoal. No gradients or shadows,
-//! soft corners, 1 px lines. One lavender accent for selection and focus, green meters, and one
+//! 3 px corners, 1 px lines. One warm accent for selection and focus, green meters, and one
 //! hue per node category, used only on module title bars, outlines and cables.
 
 use egui::{Color32, CornerRadius, Margin, Shadow, Stroke, Theme, Vec2};
 
 /// Window background and bars.
-pub const BG: Color32 = Color32::from_rgb(0x12, 0x12, 0x15);
+pub const BG: Color32 = Color32::from_rgb(0x14, 0x14, 0x16);
 /// The patch canvas behind the modules.
-pub const CANVAS: Color32 = Color32::from_rgb(0x17, 0x18, 0x1c);
+pub const CANVAS: Color32 = Color32::from_rgb(0x1a, 0x1b, 0x1e);
 /// Dots of the canvas grid.
-pub const CANVAS_DOT: Color32 = Color32::from_rgb(0x26, 0x27, 0x2c);
+pub const CANVAS_DOT: Color32 = Color32::from_rgb(0x26, 0x27, 0x2b);
 /// Module bodies, panels and windows.
-pub const CARD: Color32 = Color32::from_rgb(0x23, 0x24, 0x28);
+pub const CARD: Color32 = Color32::from_rgb(0x23, 0x24, 0x27);
 /// Controls at rest.
-pub const CONTROL: Color32 = Color32::from_rgb(0x2f, 0x2f, 0x36);
+pub const CONTROL: Color32 = Color32::from_rgb(0x2c, 0x2d, 0x31);
 /// Controls under the pointer.
-pub const CONTROL_HOVER: Color32 = Color32::from_rgb(0x38, 0x38, 0x3f);
+pub const CONTROL_HOVER: Color32 = Color32::from_rgb(0x36, 0x37, 0x3c);
 /// Hairlines between things.
-pub const LINE: Color32 = Color32::from_rgb(0x3e, 0x3e, 0x46);
-pub const TEXT: Color32 = Color32::from_rgb(0xec, 0xea, 0xea);
-pub const DIM: Color32 = Color32::from_rgb(0xa2, 0xa2, 0xaa);
-/// Selection, focus and the value fill of controls.
-pub const ACCENT: Color32 = Color32::from_rgb(0xc6, 0xa6, 0xf5);
-/// Text drawn on the accent.
-pub const ON_ACCENT: Color32 = Color32::from_rgb(0x20, 0x17, 0x2d);
+pub const LINE: Color32 = Color32::from_rgb(0x34, 0x36, 0x3b);
+pub const TEXT: Color32 = Color32::from_rgb(0xe6, 0xe6, 0xe6);
+pub const DIM: Color32 = Color32::from_rgb(0x8a, 0x8d, 0x93);
+/// Focus rings and favorite stars stay gold across palettes.
+pub const FOCUS: Color32 = Color32::from_rgb(0xf2, 0xc2, 0x30);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Palette {
+    #[default]
+    Mico,
+    Classic,
+    Glacier,
+}
+
+// The desktop paints on one thread. Resolve tokens once per frame for
+// all patch widgets, including detached windows and custom painters.
+thread_local! { static PALETTE: std::cell::Cell<Palette> = const { std::cell::Cell::new(Palette::Mico) }; }
+
+pub fn select(ctx: &egui::Context, palette: Palette) {
+    PALETTE.set(palette);
+    let id = egui::Id::unique("mico-palette");
+    if ctx.data(|d| d.get_temp::<Palette>(id)) != Some(palette) {
+        ctx.data_mut(|d| d.insert_temp(id, palette));
+        apply(ctx);
+    }
+}
+
+pub fn accent() -> Color32 {
+    match PALETTE.get() {
+        Palette::Classic => FOCUS,
+        Palette::Mico => Color32::from_rgb(0xc6, 0xa6, 0xf5),
+        Palette::Glacier => Color32::from_rgb(0x74, 0xe2, 0xda),
+    }
+}
+pub const ON_ACCENT: Color32 = Color32::from_rgb(0x1a, 0x14, 0x04);
 /// Tally light: something is recording Mico Mic.
-pub const LIVE: Color32 = Color32::from_rgb(0xee, 0x5f, 0x56);
+pub const LIVE: Color32 = Color32::from_rgb(0xe8, 0x4a, 0x3c);
 /// Meters and healthy state.
-pub const OK: Color32 = Color32::from_rgb(0x5a, 0xd0, 0x7e);
-pub const WARN: Color32 = Color32::from_rgb(0xf1, 0xaa, 0x4b);
+pub const OK: Color32 = Color32::from_rgb(0x3c, 0xcf, 0x5a);
+pub const WARN: Color32 = Color32::from_rgb(0xf0, 0xa2, 0x30);
 /// Unlit LED segment.
-pub const LED_OFF: Color32 = Color32::from_rgb(0x2a, 0x2b, 0x30);
+pub const LED_OFF: Color32 = Color32::from_rgb(0x2a, 0x2b, 0x2e);
 
 /// The category of a patch node: its spawn-menu group and its color.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -55,18 +84,36 @@ impl Category {
 
     /// Title bar, outline and cable color.
     pub fn color(self) -> Color32 {
+        if PALETTE.get() == Palette::Classic {
+            return match self {
+                Category::Inputs => Color32::from_rgb(0xd9, 0x8a, 0x3a),
+                Category::Sources => Color32::from_rgb(0xc9, 0xa9, 0x3a),
+                Category::Effects => Color32::from_rgb(0x3a, 0xa6, 0xa0),
+                Category::Utilities => Color32::from_rgb(0x8a, 0x6f, 0xd1),
+                Category::Outputs => Color32::from_rgb(0x5a, 0xa8, 0x4f),
+            };
+        }
+        if PALETTE.get() == Palette::Glacier {
+            return match self {
+                Self::Inputs => Color32::from_rgb(112, 205, 246),
+                Self::Sources => Color32::from_rgb(141, 164, 235),
+                Self::Effects => Color32::from_rgb(202, 157, 228),
+                Self::Utilities => Color32::from_rgb(224, 161, 121),
+                Self::Outputs => Color32::from_rgb(92, 200, 182),
+            };
+        }
         match self {
             Category::Inputs => Color32::from_rgb(0x81, 0xc8, 0xf5),
             Category::Sources => Color32::from_rgb(0x89, 0x9f, 0xf0),
-            Category::Effects => Color32::from_rgb(0x5f, 0xbc, 0xb5),
-            Category::Utilities => Color32::from_rgb(0xa0, 0x89, 0xd6),
-            Category::Outputs => Color32::from_rgb(0x78, 0xc2, 0x7e),
+            Category::Effects => Color32::from_rgb(0x3a, 0xa6, 0xa0),
+            Category::Utilities => Color32::from_rgb(0x8a, 0x6f, 0xd1),
+            Category::Outputs => Color32::from_rgb(0x5a, 0xa8, 0x4f),
         }
     }
 
     /// The color darkened for a title bar background.
     pub fn title_fill(self) -> Color32 {
-        mix(CARD, self.color(), 0.28)
+        mix(CARD, self.color(), 0.35)
     }
 
     pub fn label(self) -> &'static str {
@@ -94,8 +141,8 @@ impl From<mico_graph::Group> for Category {
 
 /// Only the virtual mic uses the brand color. Other sinks keep their output hue.
 pub fn node_color(kind: &mico_graph::NodeKind) -> Color32 {
-    if matches!(kind, mico_graph::NodeKind::MicoMic { .. }) {
-        ACCENT
+    if PALETTE.get() != Palette::Classic && matches!(kind, mico_graph::NodeKind::MicoMic { .. }) {
+        accent()
     } else {
         Category::from(kind.group()).color()
     }
@@ -140,9 +187,9 @@ fn visuals() -> egui::Visuals {
     v.menu_corner_radius = r;
     v.extreme_bg_color = Color32::from_rgb(0x10, 0x10, 0x12);
     v.faint_bg_color = CARD;
-    v.selection.bg_fill = mix(CARD, ACCENT, 0.35);
-    v.selection.stroke = Stroke::new(1.0, ACCENT);
-    v.hyperlink_color = ACCENT;
+    v.selection.bg_fill = mix(CARD, accent(), 0.35);
+    v.selection.stroke = Stroke::new(1.0, FOCUS);
+    v.hyperlink_color = accent();
     v.warn_fg_color = WARN;
     v.error_fg_color = LIVE;
     v.slider_trailing_fill = true;
@@ -169,7 +216,7 @@ fn visuals() -> egui::Visuals {
 
     w.active.bg_fill = CONTROL_HOVER;
     w.active.weak_bg_fill = CONTROL_HOVER;
-    w.active.bg_stroke = Stroke::new(1.0, ACCENT);
+    w.active.bg_stroke = Stroke::new(1.0, FOCUS);
     w.active.fg_stroke = Stroke::new(1.5, TEXT);
     w.active.corner_radius = r;
     w.active.expansion = 0.0;
@@ -210,7 +257,7 @@ mod tests {
 
     #[test]
     fn mix_blends_endpoints() {
-        assert_eq!(mix(BG, ACCENT, 0.0), BG);
-        assert_eq!(mix(BG, ACCENT, 1.0), ACCENT);
+        assert_eq!(mix(BG, accent(), 0.0), BG);
+        assert_eq!(mix(BG, accent(), 1.0), accent());
     }
 }

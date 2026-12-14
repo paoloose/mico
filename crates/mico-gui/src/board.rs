@@ -41,7 +41,7 @@ fn tile(ui: &mut Ui, active: bool, name: &str, count: usize) -> egui::Response {
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, active, name));
     let hover = r.hovered() || r.dragged();
     let fill = if active {
-        theme::mix(theme::CONTROL, theme::ACCENT, 0.22)
+        theme::mix(theme::CONTROL, theme::accent(), 0.22)
     } else if hover {
         theme::mix(theme::CONTROL, theme::TEXT, 0.06)
     } else {
@@ -52,7 +52,7 @@ fn tile(ui: &mut Ui, active: bool, name: &str, count: usize) -> egui::Response {
     p.rect_stroke(
         rect,
         theme::RADIUS,
-        egui::Stroke::new(1.0, if active { theme::ACCENT } else { theme::LINE }),
+        egui::Stroke::new(1.0, if active { theme::accent() } else { theme::LINE }),
         egui::StrokeKind::Inside,
     );
     p.text(
@@ -235,7 +235,7 @@ impl Board {
             ui.painter().rect_stroke(
                 r.rect,
                 8,
-                egui::Stroke::new(2.0, theme::ACCENT),
+                egui::Stroke::new(2.0, theme::FOCUS),
                 egui::StrokeKind::Inside,
             );
         }
@@ -327,7 +327,7 @@ impl Board {
 }
 
 pub(crate) fn edit_color(ui: &mut Ui, color: &mut String) {
-    let mut picked = Color32::from_hex(color).unwrap_or(theme::ACCENT);
+    let mut picked = Color32::from_hex(color).unwrap_or(theme::accent());
     if ui.color_edit_button_srgba(&mut picked).changed() {
         *color = format!("#{:02x}{:02x}{:02x}", picked.r(), picked.g(), picked.b());
     }
