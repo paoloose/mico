@@ -4,7 +4,7 @@ later.
 
 ## Controls
 
-- **Time**: the slider covers 10–5000 ms. Click **Time** to type any delay up to ten minutes,
+- **Time**: the slider covers 0–5000 ms. Click **Time** to type any delay up to ten minutes,
   decimals included. Changing the time clears the buffer and starts again.
 
 When its input goes quiet, Mico Delay still plays out what it holds before Mico lets the

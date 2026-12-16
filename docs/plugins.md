@@ -27,7 +27,7 @@ Mico ships **Input Sensitivity** (a voice gate), **Mico Compressor** and **Mico 
 Choose **Add** on Patch. Drop Mico Compressor onto the microphone cable to soften
 loud words without downloading another plugin. Mico Delay buffers
 the audio and plays it once after the set time (250 ms by default). The slider covers
-10–5000 ms; click **Time** to type any delay up to ten minutes, including decimals. Changing
+0–5000 ms; click **Time** to type any delay up to ten minutes, including decimals. Changing
 the time clears the previous buffer and starts buffering at the new setting. When its input
 falls silent, a delay still plays out what it holds: effects keep running for their *tail*
 (CLAP `clap.tail`) before Mico lets an idle lane rest.

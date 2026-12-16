@@ -5,7 +5,7 @@
 
 use mico_clap::{Info, Param, Plugin, export_clap};
 
-const MIN_MS: f64 = 10.0;
+const MIN_MS: f64 = 0.0;
 /// Ten minutes. Mico's window slides up to five seconds; longer delays are typed.
 const MAX_MS: f64 = 600_000.0;
 const DEFAULT_MS: f64 = 250.0;
@@ -52,9 +52,7 @@ impl Plugin for Delay {
 
     fn set_param(&mut self, id: u32, value: f64) {
         if id == 0 && value.is_finite() {
-            let frames = (value.clamp(MIN_MS, MAX_MS) * self.samples_per_ms)
-                .round()
-                .max(1.0) as usize;
+            let frames = (value.clamp(MIN_MS, MAX_MS) * self.samples_per_ms).round() as usize;
             if self.frames != frames {
                 self.frames = frames;
                 self.reset();
@@ -71,6 +69,10 @@ impl Plugin for Delay {
             .zip(right.iter())
             .zip(left_out.iter_mut().zip(right_out.iter_mut()))
         {
+            if self.frames == 0 {
+                [*left_out, *right_out] = [left, right];
+                continue;
+            }
             let slot = &mut self.buffer[self.cursor];
             if self.buffered == self.frames {
                 [*left_out, *right_out] = *slot;
@@ -102,6 +104,16 @@ export_clap!(Delay);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zero_passes_both_channels_without_a_tail() {
+        let mut delay = Delay::new(48000., 64);
+        delay.set_param(0, 0.);
+        let (mut left, mut right) = ([0.; 2], [0.; 2]);
+        delay.process(&[&[1., 2.], &[3., 4.]], &mut [&mut left, &mut right]);
+        assert_eq!((left, right), ([1., 2.], [3., 4.]));
+        assert_eq!(delay.tail(), 0);
+    }
 
     #[test]
     fn buffers_one_copy_at_the_selected_delay_without_leaking_old_audio() {
