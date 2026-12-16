@@ -4,13 +4,11 @@ import { Icon } from 'astro-icon/components';
 import StatusLed from '~/components/ui/StatusLed.astro';
 import { platforms } from '~/data/platforms';
 
-interface Props {
-  detailed?: boolean;
-}
-const { detailed = false } = Astro.props;
+import CopyCommand from '~/components/ui/CopyCommand.astro';
+import { installSh, installPs1 } from '~/data/site';
 ---
 
-<div class:list={['cards', { detailed }]}>
+<div class="cards">
   {
     platforms.map((p) => (
       <article class="card" id={p.id} data-platform={p.id}>
@@ -32,11 +30,30 @@ const { detailed = false } = Astro.props;
                 <span class="file">{d.file}</span>
                 <Icon name="ph:download-simple" class="go" aria-hidden="true" />
               </a>
-              {detailed && <code class="how">{d.how}</code>}
             </li>
           ))}
         </ul>
-        {detailed && p.note && <p class="note">{p.note}</p>}
+        {p.note && <p class="note">{p.note}</p>}
+        {p.id === 'macos' && (
+          <>
+            <p class="warning">Preview requires extra setup. You’ll need an admin password. Audio will pause briefly.</p>
+            <details>
+              <summary>How to install on macOS</summary>
+              <ol>
+                <li>Open the disk image. Copy <strong>Install Mico.pkg</strong> to Downloads and open the copy.</li>
+                <li>If Apple can’t verify it, click <strong>Done</strong>. In <strong>System Settings → Privacy &amp; Security</strong>, scroll down to <strong>“Install Mico.pkg” was blocked to protect your Mac</strong>. Click <strong>Open Anyway</strong> and confirm.</li>
+                <li>Finish installation and allow microphone access.</li>
+              </ol>
+              <p>If Open Anyway is missing or does nothing, use Terminal below.</p>
+            </details>
+          </>
+        )}
+        <details>
+          <summary>{p.id === 'windows' ? 'Install with PowerShell' : 'Install with Terminal'}</summary>
+          {p.id === 'linux' && p.downloads.map(d => <code class="how">{d.how}</code>)}
+          {p.id === 'linux' && <p>Or install automatically</p>}
+          <CopyCommand command={p.id === 'windows' ? installPs1 : installSh} prompt={p.id === 'windows' ? 'PS>' : '$'} />
+        </details>
         {p.checksums && (
           <a class="sums" href={p.checksums}>
             Checksums
@@ -103,8 +120,33 @@ const { detailed = false } = Astro.props;
     color: var(--muted);
     font-size: var(--text-sm);
   }
-  .note {
-    color: var(--faint);
+  .warning {
+    color: var(--signal);
+    border-left: 2px solid currentColor;
+    padding-left: var(--s-3);
+    font-size: var(--text-sm);
+  }
+  details {
+    min-width: 0;
+    font-size: var(--text-sm);
+    overflow-wrap: anywhere;
+  }
+  summary {
+    cursor: pointer;
+  }
+  details[open] summary, details p, ol {
+    margin-bottom: var(--s-3);
+  }
+  ol {
+    padding-left: 1.25rem;
+    display: grid;
+    gap: var(--s-2);
+  }
+  .card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .file {
+    overflow-wrap: anywhere;
   }
   .files {
     display: grid;
@@ -151,6 +193,7 @@ const { detailed = false } = Astro.props;
   }
   .how {
     display: block;
+    white-space: pre-wrap;
     margin: var(--s-2) 0 var(--s-2) var(--s-4);
     color: var(--muted);
     font-size: 0.75rem;

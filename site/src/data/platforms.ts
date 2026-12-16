@@ -7,7 +7,7 @@ export interface Download {
   file: string;
   href: string;
   icon: string;
-  how: string;
+  how?: string;
 }
 
 export interface Platform {
@@ -27,7 +27,7 @@ export const platforms: Platform[] = [
     name: 'Linux',
     icon: 'simple-icons:linux',
     status: 'released',
-    requires: 'x86-64 with PipeWire. Built on Debian 12 (glibc 2.36).',
+    requires: 'x86-64 · PipeWire · glibc 2.36+',
     checksums: `${latest}/SHA256SUMS`,
     downloads: [
       {
@@ -66,10 +66,8 @@ export const platforms: Platform[] = [
         file: 'mico-macos.dmg',
         href: `${latest}/mico-macos.dmg`,
         icon: 'simple-icons:apple',
-        how: 'Open it and run Install Mico.pkg',
       },
     ],
-    note: 'For this preview, you may need to choose Open Anyway in System Settings → Privacy & Security.',
   },
   {
     id: 'windows',
@@ -83,16 +81,14 @@ export const platforms: Platform[] = [
         file: 'mico-windows-x86_64-setup.exe',
         href: `${latest}/mico-windows-x86_64-setup.exe`,
         icon: 'ph:windows-logo',
-        how: 'Run the setup program',
       },
       {
         label: 'ARM64 installer',
         file: 'mico-windows-arm64-setup.exe',
         href: `${latest}/mico-windows-arm64-setup.exe`,
         icon: 'ph:windows-logo',
-        how: 'Run the setup program',
       },
     ],
-    note: 'Setup needs administrator access to install the usbip-win2 driver. USB devices may pause briefly. Windows may warn about the unsigned preview installer.',
+    note: 'Unsigned installer. Driver setup requires admin access and may briefly pause USB devices.',
   },
 ];
