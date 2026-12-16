@@ -3,6 +3,30 @@
 The working list after the patch redesign ([ADR 0002](adr/0002-patch-model.md)), in the order
 we intend to do it. Strike items as they land; the code wins over this list.
 
+## Studio and Live Deck follow-up
+
+- [ ] **Walkthrough testing**: provide a documented environment variable that starts the
+      getting-started walkthrough for testing, including on an existing profile. Make its
+      effect predictable across launches without permanently changing the user's progress.
+- [ ] **Scene reliability and workflow**: investigate and fix scene creation, saving,
+      selection and application end to end. Ensure the selected scene and live studio state
+      are clear, changes persist across restarts, and switching handles active playback and
+      recording safely. Cover the workflow with GUI and daemon tests.
+- [ ] **Scene navigation**: always provide a default scene and show the current selection
+      in a control such as **Scene: Default**. Make switching, managing and creating scenes
+      discoverable in a coherent menu shared by Studio and Live Deck. New scenes should
+      start fresh by default; offer an explicit, easy-to-find way to copy the current scene
+      as part of the creation flow, without adding a separate button solely for copying.
+- [ ] **Output defaults**: new Output modules should select **System default** instead of
+      **None**, follow system device changes, and preserve existing explicit selections on
+      upgrade. Verify behavior when the default device changes or disappears.
+- [ ] **Live Deck queue and styling**: add a right sidebar combining the queue for
+      Soundboard and Player modules. Reuse the Sound Library queue's familiar information
+      and controls, adapted to Live Deck and its available space. Replace the undifferentiated
+      black appearance with clear sections and visual separation consistent with the main
+      Mico interface. Represent Soundboard controls with the same recognizable icons used in
+      Soundboard modules, with accessible labels and tooltips.
+
 ## 1. Finish the new window
 
 - [x] **Soundboard view**: a deck of Now Playing cards (waveform with seek playhead, elapsed /
