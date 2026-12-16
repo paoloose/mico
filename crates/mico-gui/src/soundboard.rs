@@ -333,64 +333,70 @@ impl MicoApp {
             let columns = columns as usize;
             for (line, clips) in visible.chunks(columns).enumerate() {
                 ui.horizontal(|ui| {
-                for (col, &c) in clips.iter().enumerate() {
-                let i = line * columns + col;
-                let progress = self.now_playing.progress(&c.id);
-                let r = ui
-                    .push_id(&c.id, |ui| pad(ui, c, pad_width, progress))
-                    .inner;
-                if self.board.preview && self.cue.as_ref() == Some(&c.id) {
-                    ui.painter().rect_stroke(
-                        r.rect,
-                        theme::RADIUS,
-                        egui::Stroke::new(2., theme::accent()),
-                        egui::StrokeKind::Inside,
-                    );
-                }
-                self.board
-                    .configure_pad(ui, &r, name, c, visible.get(i + 1).copied(), actions);
-                if let Some(on) = star_button(ui, r.rect, c) {
-                    actions.push(Request::UpdateClip {
-                        clip: c.id.clone(),
-                        patch: mico_ipc::ClipPatch {
-                            favorite: Some(on),
-                            ..Default::default()
-                        },
-                    });
-                }
-                let mut tip = format!(
-                    "{} · {:.1}s · {}",
-                    c.name,
-                    c.duration_secs,
-                    board_label(self.patch.graph(), board)
-                );
-                if let Some(h) = &c.hotkey {
-                    tip.push_str(&format!(" · {h}"));
-                }
-                if let Some(e) = &c.error {
-                    tip.push_str(&format!("\n{e}"));
-                }
-                if self.board.preview {
-                    self.preview_pad(r.clone(), c);
-                } else if r.clone().hint(tip).clicked() && c.loaded {
-                    self.play_sound(&c.id, board);
-                }
-                crate::board::context_menu(&r, |ui| {
-                    if ui.button("Edit…").clicked() {
-                        self.edit_clip(&c.id);
-                        ui.close();
+                    for (col, &c) in clips.iter().enumerate() {
+                        let i = line * columns + col;
+                        let progress = self.now_playing.progress(&c.id);
+                        let r = ui
+                            .push_id(&c.id, |ui| pad(ui, c, pad_width, progress))
+                            .inner;
+                        if self.board.preview && self.cue.as_ref() == Some(&c.id) {
+                            ui.painter().rect_stroke(
+                                r.rect,
+                                theme::RADIUS,
+                                egui::Stroke::new(2., theme::accent()),
+                                egui::StrokeKind::Inside,
+                            );
+                        }
+                        self.board.configure_pad(
+                            ui,
+                            &r,
+                            name,
+                            c,
+                            visible.get(i + 1).copied(),
+                            actions,
+                        );
+                        if let Some(on) = star_button(ui, r.rect, c) {
+                            actions.push(Request::UpdateClip {
+                                clip: c.id.clone(),
+                                patch: mico_ipc::ClipPatch {
+                                    favorite: Some(on),
+                                    ..Default::default()
+                                },
+                            });
+                        }
+                        let mut tip = format!(
+                            "{} · {:.1}s · {}",
+                            c.name,
+                            c.duration_secs,
+                            board_label(self.patch.graph(), board)
+                        );
+                        if let Some(h) = &c.hotkey {
+                            tip.push_str(&format!(" · {h}"));
+                        }
+                        if let Some(e) = &c.error {
+                            tip.push_str(&format!("\n{e}"));
+                        }
+                        if self.board.preview {
+                            self.preview_pad(r.clone(), c);
+                        } else if r.clone().hint(tip).clicked() && c.loaded {
+                            self.play_sound(&c.id, board);
+                        }
+                        crate::board::context_menu(&r, |ui| {
+                            if ui.button("Edit…").clicked() {
+                                self.edit_clip(&c.id);
+                                ui.close();
+                            }
+                            if ui.button("Stop").clicked() {
+                                self.link.send(Request::Stop { clip: c.id.clone() });
+                                ui.close();
+                            }
+                            self.board.pad_menu(ui, c, name, visible, actions);
+                            if ui.button("Remove sound…").clicked() {
+                                self.confirm_remove = Some(c.id.clone());
+                                ui.close();
+                            }
+                        });
                     }
-                    if ui.button("Stop").clicked() {
-                        self.link.send(Request::Stop { clip: c.id.clone() });
-                        ui.close();
-                    }
-                    self.board.pad_menu(ui, c, name, visible, actions);
-                    if ui.button("Remove sound…").clicked() {
-                        self.confirm_remove = Some(c.id.clone());
-                        ui.close();
-                    }
-                });
-                }
                 });
             }
         });
