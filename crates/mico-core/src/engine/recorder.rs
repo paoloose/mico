@@ -42,6 +42,10 @@ pub enum Recorder {
         tx: rtrb::Producer<Frame>,
         overflow: Arc<AtomicBool>,
     },
+    Stream {
+        frames: rtrb::Consumer<Frame>,
+        cursor: Arc<AtomicUsize>,
+    },
     Preview {
         frames: Arc<Vec<Frame>>,
         cursor: Arc<AtomicUsize>,
@@ -68,7 +72,41 @@ impl Recorder {
         )
     }
 
-    pub(super) fn preview(&self, monitor: &mut [Vec<f32>; 2], n: usize) {
+    /// The reader exits when the engine retires this player, including on seek.
+    pub fn stream(
+        mut read: impl FnMut() -> Option<Frame> + Send + 'static,
+        cursor: Arc<AtomicUsize>,
+    ) -> std::io::Result<Self> {
+        let (mut tx, frames) = rtrb::RingBuffer::new(ENGINE_RATE as usize);
+        std::thread::Builder::new()
+            .name("recording preview".into())
+            .spawn(move || {
+                while !tx.is_abandoned() {
+                    if tx.slots() == 0 {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                        continue;
+                    }
+                    let Some(frame) = read() else { break };
+                    let _ = tx.push(frame);
+                }
+            })?;
+        Ok(Self::Stream { frames, cursor })
+    }
+
+    pub(super) fn preview(&mut self, monitor: &mut [Vec<f32>; 2], n: usize) {
+        if let Self::Stream { frames, cursor } = self {
+            let count = frames.slots().min(n);
+            if let Ok(chunk) = frames.read_chunk(count) {
+                for (i, frame) in chunk.into_iter().enumerate() {
+                    monitor[0][i] += frame[0];
+                    monitor[1][i] += frame[1];
+                }
+                cursor.fetch_add(count, Ordering::Release);
+            }
+            if frames.is_abandoned() && frames.slots() == 0 {
+                cursor.store(usize::MAX, Ordering::Release);
+            }
+        }
         if let Self::Preview { frames, cursor } = self {
             let start = cursor.load(Ordering::Relaxed).min(frames.len());
             let end = (start + n).min(frames.len());

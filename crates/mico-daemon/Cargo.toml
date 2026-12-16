@@ -17,6 +17,7 @@ wasapi = ["dep:mico-backend-wasapi"]
 rt-check = ["mico-core/rt-check", "mico-backend-pipewire?/rt-check", "mico-backend-coreaudio?/rt-check", "mico-backend-wasapi?/rt-check", "dep:assert_no_alloc"]
 
 [dependencies]
+tempfile.workspace = true
 mico-core.workspace = true
 hound.workspace = true
 mico-clip.workspace = true
@@ -57,7 +58,6 @@ windows = { version = "0.62", features = [
 ] }
 
 [dev-dependencies]
-tempfile.workspace = true
 mico-fx.workspace = true
 mico-testkit.workspace = true
 mico-registry.workspace = true

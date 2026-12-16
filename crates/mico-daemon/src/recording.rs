@@ -1,4 +1,4 @@
-//! The controller owns the take. No disk I/O until Save, no sample data on IPC.
+//! The controller owns the take. Private scratch file until Save, no sample data on IPC.
 //! Disconnecting the owner releases the capture and any on-demand mic hold.
 use super::{ClientId, Controller};
 use mico_core::{
@@ -16,7 +16,9 @@ use std::sync::{
     mpsc,
 };
 
-const LIMIT: usize = ENGINE_RATE as usize * 300;
+use std::io::{Read, Seek, SeekFrom, Write};
+use tempfile::NamedTempFile;
+const FRAME_BYTES: u64 = 8;
 const RATE: f64 = ENGINE_RATE as f64;
 
 pub(super) struct Cue {
@@ -32,7 +34,9 @@ pub(super) struct Take {
     client: ClientId,
     node: String,
     capture: Option<Capture>,
-    frames: Arc<Vec<Frame>>,
+    file: Arc<NamedTempFile>,
+    length: usize,
+    peak_width: usize,
     peaks: Vec<u8>,
     cursor: Arc<AtomicUsize>,
     playing: bool,
@@ -46,13 +50,37 @@ impl Take {
         let Some(rx) = &mut self.capture else {
             return false;
         };
-        let frames = Arc::get_mut(&mut self.frames).expect("only a finished take can be shared");
-        if rx.drain(frames, LIMIT) {
-            self.notice = Some("Recording stopped because the audio buffer filled.".into());
+        let mut frames = Vec::new();
+        let overflow = rx.drain(&mut frames, usize::MAX);
+        // Only the control thread handles storage. A partial write is never
+        // counted or exposed to the review player.
+        let bytes: Vec<_> = frames
+            .iter()
+            .flatten()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        if let Err(e) = self.file.as_file().write_all(&bytes) {
+            self.notice = Some(format!("Recording storage unavailable: {e}"));
+            rx.set_paused(true);
             return true;
         }
-        if frames.len() == LIMIT {
-            self.notice = Some("Reached the five-minute limit.".into());
+        for [l, r] in frames {
+            if self.length.is_multiple_of(self.peak_width) {
+                if self.peaks.len() == 512 {
+                    for i in 0..256 {
+                        self.peaks[i] = self.peaks[i * 2].max(self.peaks[i * 2 + 1]);
+                    }
+                    self.peaks.truncate(256);
+                    self.peak_width *= 2;
+                }
+                self.peaks.push(0);
+            }
+            let peak = self.peaks.last_mut().unwrap();
+            *peak = (*peak).max((l.abs().max(r.abs()) * 255.) as u8);
+            self.length += 1;
+        }
+        if overflow {
+            self.notice = Some("Recording stopped because the audio buffer filled.".into());
             return true;
         }
         false
@@ -62,9 +90,9 @@ impl Take {
             node: self.node.clone(),
             recording: self.capture.is_some(),
             paused: self.capture.as_ref().is_some_and(Capture::paused),
-            duration: self.frames.len() as f64 / RATE,
+            duration: self.length as f64 / RATE,
             playing: self.playing,
-            position: self.cursor.load(Ordering::Acquire) as f64 / RATE,
+            position: self.cursor.load(Ordering::Acquire).min(self.length) as f64 / RATE,
             peaks: self.peaks.clone(),
             notice: self.notice.clone(),
             saving: self.saving.is_some(),
@@ -74,18 +102,6 @@ impl Take {
 }
 
 impl Controller {
-    pub(super) fn recording_needs_mic(&self) -> bool {
-        use mico_graph::{Endpoint, MIC};
-        self.take.as_ref().is_some_and(|t| {
-            t.capture.as_ref().is_some_and(|c| !c.paused())
-                && (t.node == MIC
-                    || self
-                        .routing
-                        .graph()
-                        .audible(&Endpoint::new(MIC, "out"), &t.node))
-        })
-    }
-
     fn notify_recorder(&self, client: ClientId) {
         self.send_to(
             client,
@@ -241,6 +257,9 @@ impl Controller {
                 .node(&node)
                 .filter(|n| n.kind.recordable())
                 .ok_or("Choose an audio output")?;
+            let file = Arc::new(
+                NamedTempFile::new().map_err(|e| format!("Recording storage unavailable: {e}"))?,
+            );
             let split =
                 matches!(source.kind, mico_graph::NodeKind::Plugin { .. }).then(|| node.clone());
             self.routing
@@ -255,7 +274,9 @@ impl Controller {
                 client,
                 node,
                 capture: Some(capture),
-                frames: Arc::default(),
+                file,
+                length: 0,
+                peak_width: 1,
                 peaks: Vec::new(),
                 cursor: Arc::default(),
                 playing: false,
@@ -285,19 +306,10 @@ impl Controller {
                     if take.capture.is_some() {
                         take.drain();
                         take.capture = None;
-                        if take.frames.is_empty() {
+                        if take.length == 0 {
                             take.notice =
                                 Some("No audio arrived. Check the device and try again.".into());
                         }
-                        take.peaks = take
-                            .frames
-                            .chunks(take.frames.len().div_ceil(512).max(1))
-                            .map(|chunk| {
-                                (255.0
-                                    * chunk.iter().flatten().map(|x| x.abs()).fold(0.0, f32::max))
-                                    as u8
-                            })
-                            .collect();
                     }
                     take.playing = false;
                     take.cursor = Arc::default();
@@ -306,7 +318,7 @@ impl Controller {
                 self.routing
                     .set_tap(None, &mut self.engine, self.fx.as_mut())?;
             }
-            _ if take.capture.is_some() || take.frames.is_empty() => {
+            _ if take.capture.is_some() || take.length == 0 => {
                 return Err("Stop recording before reviewing a take".into());
             }
             Action::Save { name } => {
@@ -314,12 +326,13 @@ impl Controller {
                     return Err("Already saving".into());
                 }
                 let dir = self.opts.paths.clips_dir.with_file_name("recordings");
-                let frames = take.frames.clone();
+                let file = take.file.clone();
+                let length = take.length;
                 let (tx, rx) = mpsc::channel();
                 std::thread::Builder::new()
                     .name("save recording".into())
                     .spawn(move || {
-                        let _ = tx.send(save(&dir, &name, &frames));
+                        let _ = tx.send(save(&dir, &name, &file, length));
                     })
                     .map_err(|e| e.to_string())?;
                 take.saving = Some(rx);
@@ -333,7 +346,7 @@ impl Controller {
                 if playing && self.monitor.is_none() {
                     return Err("Select a connected headphones output to listen".into());
                 }
-                let n = take.frames.len();
+                let n = take.length;
                 let pos = match action {
                     Action::Seek { seconds } => ((seconds * RATE) as usize).min(n),
                     _ => take.cursor.load(Ordering::Acquire),
@@ -343,12 +356,30 @@ impl Controller {
                 } else {
                     pos
                 }));
-                let preview = playing.then(|| {
-                    Box::new(Recorder::Preview {
-                        frames: take.frames.clone(),
-                        cursor: cursor.clone(),
-                    })
-                });
+                let preview = if playing {
+                    let mut file = take.file.reopen().map_err(|e| e.to_string())?;
+                    file.seek(SeekFrom::Start(
+                        cursor.load(Ordering::Relaxed) as u64 * FRAME_BYTES,
+                    ))
+                    .map_err(|e| e.to_string())?;
+                    let mut reader = std::io::BufReader::new(file);
+                    Some(Box::new(
+                        Recorder::stream(
+                            move || {
+                                let mut bytes = [0; 8];
+                                reader.read_exact(&mut bytes).ok()?;
+                                Some([
+                                    f32::from_le_bytes(bytes[..4].try_into().unwrap()),
+                                    f32::from_le_bytes(bytes[4..].try_into().unwrap()),
+                                ])
+                            },
+                            cursor.clone(),
+                        )
+                        .map_err(|e| e.to_string())?,
+                    ))
+                } else {
+                    None
+                };
                 self.engine
                     .send(Command::Recorder(preview))
                     .map_err(|_| busy)?;
@@ -387,7 +418,7 @@ impl Controller {
             }
         }
         if take.playing
-            && (take.cursor.load(Ordering::Acquire) >= take.frames.len()
+            && (take.cursor.load(Ordering::Acquire) >= take.length
                 || self.monitor.is_none()
                 || self.backend.is_none())
         {
@@ -413,9 +444,9 @@ impl Controller {
 }
 
 /// Bare names go to Mico's recordings folder. Never overwrite an existing file.
-fn save(dir: &Path, name: &str, frames: &[Frame]) -> Result<String, String> {
+fn save(dir: &Path, name: &str, take: &NamedTempFile, length: usize) -> Result<String, String> {
     use std::fs::{self, OpenOptions};
-    use std::io::BufWriter;
+
     let mut path = PathBuf::from(name.trim());
     if !path.is_absolute() {
         if path.file_name() != Some(path.as_os_str()) {
@@ -435,22 +466,77 @@ fn save(dir: &Path, name: &str, frames: &[Frame]) -> Result<String, String> {
         .create_new(true)
         .open(&path)
         .map_err(|e| format!("{} · {e}", path.display()))?;
-    let write = || -> Result<(), hound::Error> {
-        let spec = hound::WavSpec {
-            channels: 2,
-            sample_rate: ENGINE_RATE,
-            bits_per_sample: 32,
-            sample_format: hound::SampleFormat::Float,
-        };
-        let mut wav = hound::WavWriter::new(BufWriter::new(file), spec)?;
-        for x in frames.iter().flatten() {
-            wav.write_sample(*x)?;
+    let write = || -> std::io::Result<()> {
+        let mut file = file;
+        let bytes = length as u64 * FRAME_BYTES;
+        write_header(&mut file, bytes)?;
+        if std::io::copy(&mut take.reopen()?.take(bytes), &mut file)? != bytes {
+            return Err(std::io::ErrorKind::UnexpectedEof.into());
         }
-        wav.finalize()
+        file.sync_all()
     };
     if let Err(e) = write() {
         let _ = fs::remove_file(&path);
         return Err(e.to_string());
     }
     Ok(path.to_string_lossy().into_owned())
+}
+
+/// IEEE float stereo WAV. RF64 carries 64-bit sizes once RIFF would overflow.
+fn write_header(mut out: impl Write, bytes: u64) -> std::io::Result<()> {
+    let large = bytes + 36 > u32::MAX as u64;
+    if large {
+        out.write_all(b"RF64\xff\xff\xff\xffWAVEds64")?;
+        out.write_all(&28u32.to_le_bytes())?;
+        for n in [bytes + 72, bytes, bytes / FRAME_BYTES] {
+            out.write_all(&n.to_le_bytes())?;
+        }
+        out.write_all(&0u32.to_le_bytes())?;
+    } else {
+        out.write_all(b"RIFF")?;
+        out.write_all(&((bytes + 36) as u32).to_le_bytes())?;
+        out.write_all(b"WAVE")?;
+    }
+    out.write_all(b"fmt ")?;
+    for n in [
+        16u32,
+        3 | (2 << 16),
+        ENGINE_RATE,
+        ENGINE_RATE * 8,
+        8 | (32 << 16),
+    ] {
+        out.write_all(&n.to_le_bytes())?;
+    }
+    out.write_all(b"data")?;
+    out.write_all(&u32::try_from(bytes).unwrap_or(u32::MAX).to_le_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn long_takes_and_large_files() {
+        let mut header = Vec::new();
+        let size = u64::from(ENGINE_RATE) * 301 * FRAME_BYTES;
+        write_header(&mut header, size).unwrap();
+        assert_eq!(&header[40..44], &(size as u32).to_le_bytes());
+        header.clear();
+        write_header(&mut header, 1 << 33).unwrap();
+        assert_eq!(&header[..4], b"RF64");
+        assert_eq!(&header[28..36], &(1u64 << 33).to_le_bytes());
+        assert_eq!(header.len(), 80);
+        let mut take = NamedTempFile::new().unwrap();
+        take.write_all(&0.25f32.to_le_bytes().repeat(2)).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = save(dir.path(), "take", &take, 1).unwrap();
+        assert_eq!(
+            hound::WavReader::open(path)
+                .unwrap()
+                .samples::<f32>()
+                .next()
+                .unwrap()
+                .unwrap(),
+            0.25
+        );
+    }
 }

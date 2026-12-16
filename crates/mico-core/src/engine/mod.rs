@@ -827,7 +827,7 @@ impl EngineRt {
         omr.copy_from_slice(&self.bus[1][..n]);
 
         // Local preview enters only the monitor limiter, never the patch or call bus.
-        if let Some(recorder) = &self.recorder {
+        if let Some(recorder) = &mut self.recorder {
             recorder.preview(&mut self.mon, n);
         }
         // 5. headphones: limiter
