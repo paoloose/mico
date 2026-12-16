@@ -572,7 +572,7 @@ impl MicoApp {
             .any(|l| l.from.node == id || l.to.node == id);
         if unconnected && node.kind.takes_sound() && !node.kind.outputs().is_empty() {
             ui.menu_button("Put on a cable", |ui| {
-                for l in &graph.links {
+                for l in graph.links.iter().filter(|l| l.to.port != "notes") {
                     let name = |e: &Endpoint| {
                         graph
                             .node(&e.node)
@@ -951,7 +951,7 @@ impl MicoApp {
                     let source = graph
                         .node(&l.from.node)
                         .map_or(l.from.node.clone(), |n| self.title(n));
-                    self.cable_gain_bar(ui, &l.id, &source);
+                    ui.add(egui::Label::new(RichText::new(&source).size(11.)).truncate());
                     let m = self
                         .meters
                         .mix_inputs
@@ -1213,41 +1213,6 @@ impl MicoApp {
                     6.0,
                 );
             }
-        }
-    }
-
-    /// The gain of cable `id` (a structural setting: applied when the drag ends).
-    fn cable_gain_bar(&mut self, ui: &mut Ui, id: &str, label: &str) {
-        let Some(mut gain) = self
-            .patch
-            .graph()
-            .and_then(|g| g.link(id))
-            .map(|l| l.gain_db)
-        else {
-            return;
-        };
-        let r = ui
-            .push_id(("cable-gain", id), |ui| {
-                ValueBar::db(label, &mut gain, -60.0, 24.0)
-                    .color(Category::Utilities.color())
-                    .show(ui)
-            })
-            .inner;
-        if r.drag_started() || (r.changed() && !r.dragged()) {
-            self.patch.cable_drag_base = self.patch.graph().cloned();
-        }
-        if r.changed() {
-            self.patch.preview(|g| {
-                if let Some(l) = g.link_mut(id) {
-                    l.gain_db = gain;
-                }
-            });
-        }
-        if (r.drag_stopped() || (r.changed() && !r.dragged()))
-            && let Some(before) = self.patch.cable_drag_base.take()
-        {
-            let req = self.patch.commit(before);
-            self.send(req);
         }
     }
 
