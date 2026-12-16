@@ -95,8 +95,6 @@ impl MicoApp {
             }
         } else if self.clips.is_empty() {
             ui.label(theme::caption("Add music in Sound Library."));
-        } else {
-            ui.label(theme::caption("Choose a backing track or loop."));
         }
     }
 }

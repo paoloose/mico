@@ -28,7 +28,7 @@ pub(crate) struct Board {
 #[derive(Clone)]
 enum Drag {
     Bank(String),
-    Pad(String, bool),
+    Pad(String),
 }
 
 pub(crate) fn bank_label(bank: &str) -> &str {
@@ -157,8 +157,8 @@ impl Board {
                 &p,
                 rect.left_center() + Vec2::new(35., 0.),
                 7.,
-                theme::FOCUS,
-                theme::FOCUS,
+                theme::GOLD,
+                Color32::BLACK,
             );
             49.
         } else {
@@ -212,13 +212,31 @@ impl Board {
                 }
             });
         }
+        if name == FAVORITES {
+            if !dragging(ui) {
+                r.hint("Star sounds to show them here");
+            }
+            return !self.collapsed.contains(name);
+        }
+        if r.dragged() && index.is_some() {
+            p.rect_filled(rect, theme::RADIUS, Color32::from_black_alpha(145));
+        }
         let lower = ui.input(|i| {
             i.pointer
                 .interact_pos()
                 .is_some_and(|pos| pos.y > rect.center().y)
         });
+        let bank_target = index.map(|i| i + usize::from(lower));
+        let accepts_bank = |from: &str| {
+            bank_target.is_some_and(|target| {
+                self.names
+                    .iter()
+                    .position(|s| s == from)
+                    .is_some_and(|i| target != i && target != i + 1)
+            })
+        };
         match r.dnd_hover_payload::<Drag>().as_deref() {
-            Some(Drag::Bank(from)) if index.is_some() && from != name => {
+            Some(Drag::Bank(from)) if accepts_bank(from) => {
                 let y = if lower {
                     rect.bottom() - 1.
                 } else {
@@ -227,6 +245,7 @@ impl Board {
                 p.hline(rect.x_range(), y, (2., theme::accent()));
             }
             Some(Drag::Pad(..)) => {
+                p.rect_filled(rect, theme::RADIUS, theme::accent().gamma_multiply(0.15));
                 p.rect_stroke(
                     rect,
                     theme::RADIUS,
@@ -239,25 +258,27 @@ impl Board {
         if let Some(drag) = r.dnd_release_payload::<Drag>() {
             match &*drag {
                 Drag::Bank(bank) => {
-                    if let Some(i) = index
-                        && name != bank
+                    if let Some(i) = bank_target
+                        && accepts_bank(bank)
                     {
                         actions.push(Request::EditBoard {
                             edit: BoardEdit::MoveBank {
                                 bank: bank.clone(),
-                                before: self.names.get(i + usize::from(lower)).cloned(),
+                                before: self.names.get(i).cloned(),
                             },
                         });
                     }
                 }
-                Drag::Pad(id, fav) => drop_pad(actions, name, id, *fav, None),
+                Drag::Pad(id) => drop_pad(actions, name, id, None),
             }
         }
-        r.hint(if index.is_some() {
-            format!("{title} · Drag to reorder or drop sounds here")
-        } else {
-            format!("{title} · Drop sounds here")
-        });
+        if !dragging(ui) {
+            r.hint(if index.is_some() {
+                format!("{title} · Drag to reorder or drop sounds here")
+            } else {
+                format!("{title} · Drop sounds here")
+            });
+        }
         !self.collapsed.contains(name)
     }
 
@@ -277,43 +298,6 @@ impl Board {
             visible.sort_by_key(|c| c.favorite);
         }
         visible
-    }
-
-    pub fn configure_pad(
-        &self,
-        ui: &mut Ui,
-        r: &egui::Response,
-        name: &str,
-        clip: &ClipInfo,
-        next: Option<&ClipInfo>,
-        actions: &mut Vec<Request>,
-    ) {
-        r.dnd_set_drag_payload(Drag::Pad(clip.id.clone(), clip.favorite.is_some()));
-        let after = ui.input(|i| {
-            i.pointer
-                .interact_pos()
-                .is_some_and(|pos| pos.x > r.rect.center().x)
-        });
-        if let Some(drag) = r.dnd_hover_payload::<Drag>()
-            && matches!(&*drag, Drag::Pad(id,_) if id != &clip.id)
-        {
-            ui.painter().vline(
-                if after {
-                    r.rect.right() + 2.
-                } else {
-                    r.rect.left() - 2.
-                },
-                r.rect.y_range(),
-                (3., theme::accent()),
-            );
-        }
-        if let Some(drag) = r.dnd_release_payload::<Drag>()
-            && let Drag::Pad(id, fav) = &*drag
-            && id != &clip.id
-        {
-            let before = if after { next } else { Some(clip) };
-            drop_pad(actions, name, id, *fav, before.map(|c| c.id.clone()));
-        }
     }
 
     pub fn pad_menu(
@@ -392,45 +376,144 @@ impl Board {
     }
 }
 
-fn drop_pad(
-    actions: &mut Vec<Request>,
-    name: &str,
-    id: &str,
-    favorite: bool,
-    before: Option<String>,
-) {
-    if name == FAVORITES {
-        if !favorite {
-            actions.push(Request::UpdateClip {
-                clip: id.into(),
-                patch: mico_ipc::ClipPatch {
-                    favorite: Some(true),
-                    ..Default::default()
-                },
-            });
-            if before.is_none() {
-                return;
+pub(crate) fn dragging(ui: &Ui) -> bool {
+    egui::DragAndDrop::has_payload_of_type::<Drag>(ui.ctx())
+}
+
+pub(crate) fn paint_drag(ui: &mut Ui, clips: &[ClipInfo]) {
+    let Some(drag) = egui::DragAndDrop::payload::<Drag>(ui.ctx()) else {
+        return;
+    };
+    let Some(pos) = ui.input(|i| i.pointer.interact_pos()) else {
+        return;
+    };
+    let clip = ui.clip_rect();
+    if clip.contains(pos) {
+        let speed = (28. - (pos.y - clip.top())).max(0.) - (28. - (clip.bottom() - pos.y)).max(0.);
+        if speed != 0. {
+            ui.scroll_with_delta(Vec2::new(0., speed * 0.35));
+            ui.ctx().request_repaint();
+        }
+    }
+    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+    let layer = egui::LayerId::new(egui::Order::Tooltip, ui.scope_id().with("library-drag"));
+    let p = ui.ctx().layer_painter(layer);
+    let size = match &*drag {
+        Drag::Bank(_) => Vec2::new(205., 34.),
+        Drag::Pad(_) => Vec2::new(150., 96.),
+    };
+    let screen = ui.ctx().content_rect();
+    let x = if pos.x + size.x + 12. > screen.right() {
+        pos.x - size.x - 12.
+    } else {
+        pos.x + 12.
+    };
+    let origin = egui::pos2(x, (pos.y + 12.).min(screen.bottom() - size.y));
+    let rect = egui::Rect::from_min_size(origin, size);
+    p.rect_filled(rect.expand(3.), theme::RADIUS, theme::CANVAS);
+    match &*drag {
+        Drag::Pad(id) => {
+            if let Some(c) = clips.iter().find(|c| c.id == *id) {
+                let mut tile = ui.new_child(
+                    egui::UiBuilder::new()
+                        .layer_id(layer)
+                        .max_rect(rect)
+                        .disabled(),
+                );
+                tile.set_clip_rect(rect);
+                tile.set_opacity(1.);
+                crate::soundboard::paint_pad(&tile, c, rect, None, true, false);
             }
         }
-        actions.push(Request::EditBoard {
-            edit: BoardEdit::MoveFavorite {
-                clip: id.into(),
-                before,
-            },
-        });
-    } else {
-        actions.push(Request::EditBoard {
-            edit: BoardEdit::MovePad {
-                clip: id.into(),
-                bank: if name == UNFILED {
-                    String::new()
-                } else {
-                    name.into()
-                },
-                before,
-            },
-        });
+        Drag::Bank(name) => {
+            p.rect_filled(rect, theme::RADIUS, theme::CONTROL);
+            p.with_clip_rect(rect.shrink(5.)).text(
+                rect.left_center() + Vec2::new(8., 0.),
+                egui::Align2::LEFT_CENTER,
+                name,
+                egui::FontId::proportional(14.),
+                theme::TEXT,
+            );
+        }
     }
+}
+
+pub(crate) fn start_pad(r: &egui::Response, name: &str, clip: &ClipInfo) {
+    if name != FAVORITES && r.drag_started() {
+        r.dnd_set_drag_payload(Drag::Pad(clip.id.clone()));
+    }
+}
+
+/// Resolve against the original grid. The preview never changes the hit boxes.
+pub(crate) fn pad_order<'a>(
+    ui: &Ui,
+    name: &str,
+    visible: &[&'a ClipInfo],
+    columns: usize,
+    stride: Vec2,
+    actions: &mut Vec<Request>,
+) -> (Vec<&'a ClipInfo>, Option<usize>, Option<usize>) {
+    let mut order = visible.to_vec();
+    let Some(drag) = egui::DragAndDrop::payload::<Drag>(ui.ctx()) else {
+        return (order, None, None);
+    };
+    let Drag::Pad(id) = &*drag else {
+        return (order, None, None);
+    };
+    if name == FAVORITES {
+        return (order, None, None);
+    }
+    let source = order.iter().position(|c| c.id == *id);
+    let origin = ui.next_widget_position();
+    let area = egui::Rect::from_min_size(
+        origin,
+        Vec2::new(
+            ui.available_width(),
+            stride.y * order.len().div_ceil(columns) as f32 - 8.,
+        ),
+    )
+    .intersect(ui.clip_rect());
+    let Some(pos) = ui
+        .input(|i| i.pointer.interact_pos())
+        .filter(|p| area.contains(*p))
+    else {
+        return (order, source, None);
+    };
+    let local = pos - origin;
+    let row = (local.y / stride.y) as usize;
+    let col = ((local.x + 4.) / stride.x).round() as usize;
+    let mut index = (row * columns + col.min(columns)).min(order.len());
+    if let Some(from) = source {
+        let moving = order.remove(from);
+        if from < index {
+            index -= 1;
+        }
+        order.insert(index, moving);
+    }
+    if ui.input(|i| i.pointer.primary_released()) && source != Some(index) {
+        let next = order
+            .get(index + usize::from(source.is_some()))
+            .map(|c| c.id.clone());
+        drop_pad(actions, name, id, next);
+    }
+    (order, source.map(|_| index), Some(index))
+}
+
+fn drop_pad(actions: &mut Vec<Request>, name: &str, id: &str, before: Option<String>) {
+    if name == FAVORITES || before.as_deref() == Some(id) {
+        return;
+    }
+    actions.push(Request::EditBoard {
+        edit: BoardEdit::MovePad {
+            clip: id.into(),
+            bank: if name == UNFILED {
+                String::new()
+            } else {
+                name.into()
+            },
+            before,
+        },
+    });
 }
 
 pub(crate) fn edit_color(ui: &mut Ui, color: &mut String) {

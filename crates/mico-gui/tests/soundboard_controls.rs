@@ -359,3 +359,49 @@ fn collapsing_favorites_keeps_the_originals_in_their_collections() {
     assert!(ui.query_by_label("Second").is_none());
     assert!(ui.query_by_label("Third").is_none());
 }
+
+#[test]
+fn dragging_a_pad_previews_its_new_slot_and_favorites_reject_drops() {
+    let link = Link::default();
+    let mut next = clip("");
+    next.name = "Second".into();
+    next.id = "two".into();
+    let mut last = clip("");
+    last.name = "Third".into();
+    last.id = "three".into();
+    link.emit(Event::Clips {
+        clips: vec![clip(""), next, last],
+    });
+    let mut ui = workspace(&link);
+    let first = ui.get_by_label("Night ambience").rect().center();
+    let second = ui.get_by_label("Second").rect().center();
+    let favorites = ui.get_by_label("Favorites").rect().center();
+    pointer(&mut ui, first, true);
+    ui.input_mut()
+        .events
+        .push(egui::Event::PointerMoved(favorites));
+    ui.run_steps(3);
+    pointer(&mut ui, favorites, false);
+    assert!(
+        !link
+            .sent
+            .borrow()
+            .iter()
+            .any(|r| matches!(r, Request::UpdateClip { .. } | Request::EditBoard { .. }))
+    );
+    pointer(&mut ui, first, true);
+    let target = second + egui::vec2(25., 0.);
+    ui.input_mut()
+        .events
+        .push(egui::Event::PointerMoved(target));
+    ui.run_steps(3);
+    assert_eq!(ui.get_by_label("Second").rect().center(), first);
+    pointer(&mut ui, target, false);
+    assert!(link.sent.borrow().contains(&Request::EditBoard {
+        edit: BoardEdit::MovePad {
+            clip: "bed".into(),
+            bank: String::new(),
+            before: Some("three".into())
+        }
+    }));
+}

@@ -103,13 +103,6 @@ impl MicoApp {
         self.view = crate::shell::View::Board(self.default_board().unwrap_or_default());
     }
 
-    pub(crate) fn browse_button(&mut self) {
-        let b = &mut self.board.browser;
-        b.open = true;
-        let path = (!b.path.as_os_str().is_empty()).then(|| b.path.clone());
-        b.load(path, false, false);
-    }
-
     pub(crate) fn folders(&mut self, ui: &mut Ui) {
         let mut b = std::mem::take(&mut self.board.browser);
         if let Some(rx) = &b.pending {

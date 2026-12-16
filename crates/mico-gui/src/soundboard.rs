@@ -37,15 +37,16 @@ impl MicoApp {
         }
         // Never let a long title or a new transport reflow the pad grid.
         let deck = (ui.available_width() * 0.32).clamp(300., 410.);
-        egui::Panel::right(("deck", board))
-            .resizable(false)
-            .exact_size(deck)
+        egui::Panel::left("library-queue")
+            .resizable(true)
+            .default_size(deck)
+            .size_range(260.0..=(ui.available_width() - 330.).min(560.))
             .frame(egui::Frame::new().inner_margin(egui::Margin {
-                left: 12,
+                right: 12,
                 ..Default::default()
             }))
             .show(ui, |ui| {
-                ui.set_width((deck - 12.).min(ui.available_width()));
+                ui.set_width(ui.available_width());
                 ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
                 egui::ScrollArea::vertical()
                     .id_salt("deck")
@@ -54,7 +55,7 @@ impl MicoApp {
             });
         egui::CentralPanel::default()
             .frame(egui::Frame::new().inner_margin(egui::Margin {
-                right: 12,
+                left: 12,
                 ..Default::default()
             }))
             .show(ui, |ui| {
@@ -135,7 +136,7 @@ impl MicoApp {
                                 }
                             }).response.hint("Choose the default soundboard for library pads");
                         if let Some(node)=graph.and_then(|g|g.node(board)) {
-                            ui.allocate_ui(Vec2::new(158.,28.), |ui| {self.gain_bar(ui,node,"Level");});
+                            ui.allocate_ui(Vec2::new(158.,28.), |ui| {self.gain_bar_tinted(ui,node,"Level",theme::accent());});
                         }
                         self.pause_option(ui);
                     }
@@ -155,15 +156,8 @@ impl MicoApp {
             if ui
                 .add(egui::Button::image_and_text(
                     Icon::Import.image(ui, theme::accent(), 16.),
-                    "Browse folders",
+                    "Add sounds…",
                 ))
-                .hint("Explore your Music folder or open another location")
-                .clicked()
-            {
-                self.browse_button();
-            }
-            if ui
-                .button("Add sounds…")
                 .hint("Choose files to add to Unsorted")
                 .clicked()
                 && self.picker.is_none()
@@ -182,7 +176,7 @@ impl MicoApp {
             self.board.search(ui);
         });
         if self.picker_missing {
-            ui.label(RichText::new("Drop files here or use Browse folders.").color(theme::DIM));
+            ui.label(RichText::new("Drop files or a folder here to add sounds.").color(theme::DIM));
         }
         let mut actions = Vec::new();
         self.board.new_collection(ui, &mut actions);
@@ -277,11 +271,13 @@ impl MicoApp {
                     ui.vertical_centered(|ui| {
                         ui.label(
                             RichText::new(
-                                "Drop audio or video files here, browse your Music folder or try three starter sounds.",
+                                "Drop audio, video or a folder here, or try three starter sounds.",
                             )
                             .color(theme::DIM),
                         );
-                        if ui.button("Add applause, chime and pop").clicked() { self.add_starters(board); }
+                        if ui.button("Add applause, chime and pop").clicked() {
+                            self.add_starters(board);
+                        }
                     });
                 });
         }
@@ -293,6 +289,7 @@ impl MicoApp {
             .filter(|s| !s.is_empty())
             .map(String::from)
             .collect();
+        let drag = crate::board::dragging(ui);
         for name in groups {
             let visible = self.board.visible(&clips, &name);
             if visible.is_empty() && self.board.searching() {
@@ -300,6 +297,9 @@ impl MicoApp {
             }
             found = true;
             ui.push_id(&name, |ui| {
+                if drag && name == FAVORITES {
+                    ui.set_opacity(0.3);
+                }
                 if self.board.section(ui, &name, visible.len(), &mut actions) && !visible.is_empty()
                 {
                     ui.add_space(3.);
@@ -308,6 +308,7 @@ impl MicoApp {
                 ui.add_space(6.);
             });
         }
+        crate::board::paint_drag(ui, &clips);
         if !found {
             ui.label(RichText::new("No matching sounds").color(theme::DIM));
         }
@@ -331,7 +332,15 @@ impl MicoApp {
             let columns = ((width + gap) / (150.0 + gap)).floor().clamp(1.0, 8.0);
             let pad_width = ((width - gap * (columns - 1.0)) / columns).floor();
             let columns = columns as usize;
-            for (line, clips) in visible.chunks(columns).enumerate() {
+            let (order, ghost, target) = crate::board::pad_order(
+                ui,
+                name,
+                visible,
+                columns,
+                Vec2::new(pad_width + gap, 96. + gap),
+                actions,
+            );
+            for (line, clips) in order.chunks(columns).enumerate() {
                 ui.horizontal(|ui| {
                     for (col, &c) in clips.iter().enumerate() {
                         let i = line * columns + col;
@@ -347,14 +356,40 @@ impl MicoApp {
                                 egui::StrokeKind::Inside,
                             );
                         }
-                        self.board.configure_pad(
-                            ui,
-                            &r,
-                            name,
-                            c,
-                            visible.get(i + 1).copied(),
-                            actions,
-                        );
+                        crate::board::start_pad(&r, name, c);
+                        if ghost == Some(i) {
+                            ui.painter().rect_filled(
+                                r.rect,
+                                theme::RADIUS,
+                                Color32::from_black_alpha(162),
+                            );
+                            if target.is_some() {
+                                ui.painter().rect_stroke(
+                                    r.rect,
+                                    theme::RADIUS,
+                                    (2., theme::accent()),
+                                    egui::StrokeKind::Inside,
+                                );
+                            }
+                        } else if ghost.is_none()
+                            && let Some(index) = target
+                            && (index == i || index == visible.len() && i + 1 == index)
+                        {
+                            let x = if index == i {
+                                r.rect.left() - 2.
+                            } else {
+                                r.rect.right() + 2.
+                            };
+                            ui.painter()
+                                .vline(x, r.rect.y_range(), (3., theme::accent()));
+                            for y in [r.rect.top(), r.rect.bottom()] {
+                                ui.painter()
+                                    .circle_filled(egui::pos2(x, y), 3., theme::accent());
+                            }
+                        }
+                        if crate::board::dragging(ui) {
+                            continue;
+                        }
                         if let Some(on) = star_button(ui, r.rect, c) {
                             actions.push(Request::UpdateClip {
                                 clip: c.id.clone(),
@@ -445,12 +480,9 @@ fn star_button(ui: &mut Ui, pad: egui::Rect, clip: &ClipInfo) -> Option<bool> {
     if shown {
         let p = ui.painter();
         let (fill, edge) = if fav {
-            (theme::FOCUS, Color32::WHITE)
+            (theme::GOLD, Color32::BLACK)
         } else if r.hovered() {
-            (
-                theme::mix(theme::FOCUS, Color32::BLACK, 0.3),
-                Color32::WHITE,
-            )
+            (theme::mix(theme::GOLD, Color32::BLACK, 0.3), Color32::BLACK)
         } else {
             (Color32::TRANSPARENT, Color32::WHITE)
         };
@@ -472,15 +504,28 @@ pub(crate) fn pad(
     width: f32,
     progress: Option<f32>,
 ) -> egui::Response {
+    let (rect, r) = ui.allocate_exact_size(Vec2::new(width, 96.0), egui::Sense::click_and_drag());
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, clip.loaded, &clip.name));
+    paint_pad(ui, clip, rect, progress, r.hovered(), r.has_focus());
+    r
+}
+
+/// Paint without allocating a second interactive pad for the dragged copy.
+pub(crate) fn paint_pad(
+    ui: &Ui,
+    clip: &ClipInfo,
+    rect: egui::Rect,
+    progress: Option<f32>,
+    hovered: bool,
+    focused: bool,
+) {
     let color = clip
         .color
         .as_deref()
         .and_then(|hex| Color32::from_hex(hex).ok())
         .unwrap_or(theme::accent());
-    let (rect, r) = ui.allocate_exact_size(Vec2::new(width, 96.0), egui::Sense::click_and_drag());
-    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, clip.loaded, &clip.name));
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-    let base = theme::mix(theme::CARD, color, if r.hovered() { 0.5 } else { 0.42 });
+    let base = theme::mix(theme::CARD, color, if hovered { 0.5 } else { 0.42 });
     painter.rect_filled(rect, theme::RADIUS, base);
     if let Some(f) = progress.filter(|_| clip.playing) {
         let done = egui::Rect::from_min_max(
@@ -492,18 +537,18 @@ pub(crate) fn pad(
         );
         painter.rect_filled(done, theme::RADIUS, theme::mix(base, Color32::WHITE, 0.14));
     }
-    painter.rect_stroke(
-        rect,
-        theme::RADIUS,
-        if clip.playing {
-            egui::Stroke::new(2.0, theme::OK)
-        } else if r.has_focus() {
-            egui::Stroke::new(1.5, theme::FOCUS)
-        } else {
-            egui::Stroke::new(1.0, theme::mix(base, Color32::BLACK, 0.35))
-        },
-        egui::StrokeKind::Inside,
-    );
+    if clip.playing || focused {
+        painter.rect_stroke(
+            rect,
+            theme::RADIUS,
+            if clip.playing {
+                egui::Stroke::new(2.0, theme::OK)
+            } else {
+                egui::Stroke::new(1.5, theme::FOCUS)
+            },
+            egui::StrokeKind::Inside,
+        );
+    }
     let icon_rect = egui::Rect::from_min_size(rect.min + Vec2::new(10.0, 10.0), Vec2::splat(30.0));
     if !clip
         .emoji
@@ -534,7 +579,6 @@ pub(crate) fn pad(
         galley,
         theme::TEXT,
     );
-    r
 }
 
 /// While a favorite is dragged in the module: the one dragged and where it would land.
