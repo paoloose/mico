@@ -362,7 +362,14 @@ pub fn import(
     opts: &ImportOptions,
     ctl: &mut Control,
 ) -> Result<Imported, ClipError> {
-    let c = cache::prepare(path, cache_dir, ctl)?;
+    let c = if path.extension().is_some_and(|e| e == "micopcm") {
+        cache::read_header(path).ok_or_else(|| ClipError::Decode {
+            path: path.into(),
+            reason: "invalid extracted audio".into(),
+        })?
+    } else {
+        cache::prepare(path, cache_dir, ctl)?
+    };
     let gain_db = norm_gain_db(c.loudness_lufs, c.peak, opts);
     let norm_gain = 10f64.powf(gain_db / 20.0) as f32;
     let info = ClipInfo {
@@ -648,6 +655,8 @@ mod tests {
             ("flac", "flac"),
             ("mp3", "libmp3lame"),
             ("ogg", "libvorbis"),
+            ("m4a", "aac"),
+            ("m4a", "alac"),
         ] {
             let out = dir.path().join(format!("t.{ext}"));
             let ok = std::process::Command::new("ffmpeg")

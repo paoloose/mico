@@ -223,6 +223,25 @@ fn load_job(
         .suffix(&suffix)
         .tempfile_in(parent)
         .map_err(copying)?;
+    if suffix == ".micopcm" {
+        // Save only the audio, in the same seekable format the playback engine
+        // streams. No duplicate video or dependence on the original after import.
+        extract_audio(source, &mut staged, &job.cancel, progress)?;
+        staged.as_file().sync_all().map_err(copying)?;
+        if job.cancel.load(Ordering::Acquire) {
+            return Err(ClipError::Cancelled.to_string());
+        }
+        staged
+            .persist_noclobber(&job.path)
+            .map_err(|e| copying(e.error))?;
+        let result = load_clip(&job.path, cache, opts, &job.cancel, progress);
+        if result.is_err() || job.cancel.load(Ordering::Acquire) {
+            let _ = std::fs::remove_file(&job.path);
+            let _ = std::fs::remove_file(mico_clip::peaks::sidecar(&job.path));
+            return result.and(Err(ClipError::Cancelled.to_string()));
+        }
+        return result;
+    }
     copy_input(source, staged.as_file_mut(), &job.cancel, progress).map_err(copying)?;
     let loaded = load_clip(staged.path(), cache, opts, &job.cancel, &mut |f, stage| {
         progress(0.05 + f * 0.95, stage);
@@ -239,6 +258,91 @@ fn load_job(
         return Err(ClipError::Cancelled.to_string());
     }
     Ok(loaded)
+}
+
+/// MP4/MOV and Matroska decode natively for supported codecs. An optional local
+/// FFmpeg handles additional containers and codecs, such as WebM with Opus.
+fn extract_audio(
+    source: &Path,
+    staged: &mut tempfile::NamedTempFile,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(f32, &'static str),
+) -> Result<(), String> {
+    use std::io::Seek;
+    use std::process::{Command, Stdio};
+    let mut ctl = mico_clip::Control {
+        cancel: Some(cancel),
+        progress,
+    };
+    let err = match mico_clip::cache::decode_into(source, staged.as_file(), &mut ctl) {
+        Ok(_) => return Ok(()),
+        Err(e @ (ClipError::Decode { .. } | ClipError::Empty { .. })) => e,
+        Err(e) => return Err(e.to_string()),
+    };
+    let io = |e: io::Error| e.to_string();
+    let wav = tempfile::Builder::new()
+        .suffix(".wav")
+        .tempfile_in(staged.path().parent().expect("staged in library"))
+        .map_err(io)?;
+    let mut command = Command::new("ffmpeg");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    (ctl.progress)(0., "extracting audio");
+    let mut child = command
+        .args([
+            "-nostdin",
+            "-v",
+            "error",
+            "-y",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "mov,matroska,webm,avi,asf",
+            "-i",
+        ])
+        .arg(source.canonicalize().map_err(io)?)
+        .args([
+            "-map",
+            "0:a:0",
+            "-vn",
+            "-ac",
+            "2",
+            "-ar",
+            "48000",
+            "-c:a",
+            "pcm_f32le",
+        ])
+        .arg(wav.path())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| format!("{err}. Install FFmpeg for additional video codecs."))?;
+    loop {
+        if cancel.load(Ordering::Acquire) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(ClipError::Cancelled.to_string());
+        }
+        if let Some(status) = child.try_wait().map_err(io)? {
+            if !status.success() {
+                return Err(format!(
+                    "Could not extract an audio track from {}",
+                    source.display()
+                ));
+            }
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(35));
+    }
+    staged.as_file().set_len(0).map_err(io)?;
+    staged.as_file_mut().rewind().map_err(io)?;
+    mico_clip::cache::decode_into(wav.path(), staged.as_file(), &mut ctl)
+        .map(drop)
+        .map_err(|e| e.to_string())
 }
 
 fn copy_input(
@@ -745,6 +849,10 @@ impl Soundboard {
         if let Some(b) = board {
             entry.board = b.into();
         }
+        let ext = match ext.as_str() {
+            "mp4" | "m4v" | "mov" | "mkv" | "webm" | "avi" | "wmv" => "micopcm",
+            audio => audio,
+        };
         entry.file = format!("{}.{}", entry.id, ext);
         let id = entry.id.clone();
         self.library.clips.push(entry);

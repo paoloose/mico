@@ -10,7 +10,7 @@ authors.workspace = true
 
 [dependencies]
 mico-core.workspace = true
-symphonia = { workspace = true, features = ["wav", "pcm", "flac", "mp3", "ogg", "vorbis", "adpcm"] }
+symphonia = { workspace = true, features = ["wav", "pcm", "flac", "mp3", "ogg", "vorbis", "adpcm", "aac", "alac", "isomp4", "mkv"] }
 rubato.workspace = true
 ebur128.workspace = true
 blake3.workspace = true

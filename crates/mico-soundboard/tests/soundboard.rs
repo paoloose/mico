@@ -568,3 +568,42 @@ fn local_previews_are_bounded_and_leave_pads_idle() {
         assert!(!r.sb.info(&id).unwrap().playing);
     }
 }
+
+#[test]
+fn video_import_keeps_only_seekable_local_audio() {
+    let mut r = Rig::new();
+    for (ext, codec) in [("mp4", "aac"), ("webm", "libopus")] {
+        let file = r._dir.path().join(format!("example.{ext}"));
+        if !std::process::Command::new("ffmpeg")
+            .args([
+                "-nostdin",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=size=64x64:duration=1",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=duration=1",
+                "-c:a",
+                codec,
+            ])
+            .arg(&file)
+            .status()
+            .is_ok_and(|s| s.success())
+        {
+            continue;
+        }
+        let id = r.sb.import(file.to_str().unwrap(), None).unwrap();
+        assert_eq!(r.next_load(), id);
+        let info = r.sb.finish_import(&mut r.ctl, &id).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        let path = r.paths.clip_file(&info.file);
+        let audio = mico_clip::cache::read_header(&path).unwrap();
+        assert!((audio.duration_secs() - 1.).abs() < 0.1);
+        r.sb.remove(&mut r.ctl, &id).unwrap();
+        assert!(!path.exists());
+    }
+}

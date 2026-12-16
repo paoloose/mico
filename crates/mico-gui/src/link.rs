@@ -374,7 +374,7 @@ fn start_daemon() -> std::io::Result<()> {
 }
 
 /// The AppleScript that asks for audio files on macOS and prints one POSIX path per line.
-const MAC_CHOOSER: &str = r#"set picked to choose file with prompt "Add clips" of type {"public.audio"} with multiple selections allowed
+const MAC_CHOOSER: &str = r#"set picked to choose file with prompt "Add clips" of type {"public.audio", "public.movie"} with multiple selections allowed
 set out to ""
 repeat with f in picked
 set out to out & POSIX path of f & linefeed
@@ -387,7 +387,7 @@ const WINDOWS_CHOOSER: &str = "[Console]::OutputEncoding = [Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Windows.Forms; \
 $d = New-Object System.Windows.Forms.OpenFileDialog; \
 $d.Title = 'Add clips'; $d.Multiselect = $true; \
-$d.Filter = 'Audio|*.wav;*.mp3;*.ogg;*.oga;*.flac'; \
+$d.Filter = 'Media|*.wav;*.mp3;*.ogg;*.oga;*.flac;*.m4a;*.mp4;*.m4v;*.mov;*.webm;*.mkv;*.avi;*.wmv'; \
 if ($d.ShowDialog() -eq 'OK') { $d.FileNames }";
 
 /// Opens a native file chooser: the system one on macOS and Windows, zenity/kdialog/qarma
@@ -426,7 +426,8 @@ pub fn pick_audio_files() -> Option<Vec<PathBuf>> {
                 .collect(),
         );
     }
-    let filters = "*.wav *.mp3 *.ogg *.oga *.flac *.WAV *.MP3 *.OGG *.FLAC";
+    let filters = "*.wav *.mp3 *.ogg *.oga *.flac *.m4a *.mp4 *.m4v *.mov *.mkv *.webm *.avi *.wmv";
+    let filters = format!("{filters} {}", filters.to_uppercase());
     let tries: [(&str, Vec<String>); 3] = [
         (
             "zenity",
@@ -435,7 +436,7 @@ pub fn pick_audio_files() -> Option<Vec<PathBuf>> {
                 "--multiple".into(),
                 "--separator=\n".into(),
                 "--title=Add clips".into(),
-                format!("--file-filter=Audio | {filters}"),
+                format!("--file-filter=Media | {filters}"),
             ],
         ),
         (
@@ -451,7 +452,7 @@ pub fn pick_audio_files() -> Option<Vec<PathBuf>> {
             vec![
                 "--getopenfilename".into(),
                 ".".into(),
-                format!("Audio ({filters})"),
+                format!("Media ({filters})"),
                 "--multiple".into(),
                 "--separate-output".into(),
             ],
@@ -479,7 +480,19 @@ pub fn is_audio(p: &Path) -> bool {
     p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
         matches!(
             e.to_ascii_lowercase().as_str(),
-            "wav" | "mp3" | "ogg" | "oga" | "flac"
+            "wav"
+                | "mp3"
+                | "ogg"
+                | "oga"
+                | "flac"
+                | "m4a"
+                | "mp4"
+                | "m4v"
+                | "mov"
+                | "mkv"
+                | "webm"
+                | "avi"
+                | "wmv"
         )
     })
 }
