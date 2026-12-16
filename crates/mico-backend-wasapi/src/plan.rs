@@ -136,7 +136,9 @@ pub fn decide(cfg: &BackendConfig, snap: &Snapshot) -> Plan {
         )
         .cloned(),
     };
-    let mic_open = mic.is_some() && (cfg.mic_open == MicOpen::Always || snap.consumers > 0);
+    let mic_open = mic.is_some()
+        && cfg.mic_open != MicOpen::Never
+        && (cfg.mic_open == MicOpen::Always || snap.consumers > 0);
     Plan {
         devices: infos,
         mic,

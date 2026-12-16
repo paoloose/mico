@@ -264,9 +264,6 @@ impl Rig {
     fn new() -> Rig {
         use mico_graph::{CALL, Endpoint, HEADPHONES, Node, NodeKind};
         let mut patch = mico_graph::default_graph();
-        for l in &mut patch.links {
-            l.gain_db = 0.0;
-        }
         for (board, to) in [("private", HEADPHONES), ("call-only", CALL)] {
             patch.nodes.push(Node::new(board, NodeKind::soundboard()));
             patch.connect(&Endpoint::new(board, "out"), &Endpoint::new(to, "in"));

@@ -67,9 +67,6 @@ impl Rig {
         assert_eq!(warning, None);
         // the default patch at unity plus a board only you hear
         let mut patch = mico_graph::default_graph();
-        for l in &mut patch.links {
-            l.gain_db = 0.0;
-        }
         patch.nodes.push(mico_graph::Node::new(
             "private",
             mico_graph::NodeKind::soundboard(),

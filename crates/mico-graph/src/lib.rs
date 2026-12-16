@@ -19,8 +19,8 @@
 //! - Every node has `enabled`: off bypasses what sound passes through (effects, Vocoder,
 //!   Gain, Pan: [`NodeKind::bypasses`]) and silences the rest (sources, Mixer, Adder, outputs).
 //!   Node settings (gains, pan, plugin params) live on the node.
-//! - Exactly one Mico Mic ([`CALL`]). At most one Microphone ([`MIC`]) and one Output
-//!   ([`HEADPHONES`]) until the backend opens one stream per device node. Up to
+//! - Exactly one Mico Mic ([`CALL`]). At most one Microphone ([`MIC`]) and one preview
+//!   output ([`HEADPHONES`]). Other device outputs are independent. Up to
 //!   [`MAX_BOARDS`] Soundboards; each clip plays out of the board it belongs to.
 //! - No cycles; every link joins an existing output port to an existing input port.
 //! - Size limits keep the graph within the real-time budget.
@@ -46,7 +46,7 @@ pub const MIC: &str = "mic";
 pub const BOARD: &str = "board";
 /// Mico Mic, what apps record.
 pub const CALL: &str = "call";
-/// The device Output (singleton for now), "Headphones" by default.
+/// The primary preview Output, "Headphones" by default.
 pub const HEADPHONES: &str = "headphones";
 /// The board that migration creates for clips that played only in your headphones.
 pub const BOARD_PRIVATE: &str = "board-private";
@@ -180,6 +180,10 @@ pub enum NodeKind {
     /// limiter. Input `in` (any number of cables).
     #[serde(alias = "headphones")]
     Output {
+        /// Absent for the primary preview output (configured in audio settings).
+        /// Additional outputs store "default", "none" or the persistent device name.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        device: Option<String>,
         #[serde(default, with = "db_or_null")]
         gain_db: f32,
     },
@@ -453,8 +457,19 @@ impl NodeKind {
         Self::MicoMic { gain_db: 0.0 }
     }
 
-    pub const fn output() -> Self {
-        Self::Output { gain_db: 0.0 }
+    pub const fn primary_output() -> Self {
+        Self::Output {
+            device: None,
+            gain_db: 0.0,
+        }
+    }
+
+    /// New playback destinations start silent until explicitly assigned.
+    pub fn output() -> Self {
+        Self::Output {
+            device: Some("none".into()),
+            gain_db: 0.0,
+        }
     }
 
     pub const fn meter() -> Self {
@@ -588,7 +603,7 @@ impl NodeKind {
             | NodeKind::Player { gain_db, .. }
             | NodeKind::Gain { gain_db }
             | NodeKind::MicoMic { gain_db }
-            | NodeKind::Output { gain_db } => Some(gain_db),
+            | NodeKind::Output { gain_db, .. } => Some(gain_db),
             NodeKind::Application { .. }
             | NodeKind::Plugin { .. }
             | NodeKind::Vocoder { .. }
@@ -611,7 +626,7 @@ impl NodeKind {
             | NodeKind::Player { gain_db, .. }
             | NodeKind::Gain { gain_db }
             | NodeKind::MicoMic { gain_db }
-            | NodeKind::Output { gain_db } => {
+            | NodeKind::Output { gain_db, .. } => {
                 *gain_db = db;
                 true
             }
@@ -745,8 +760,11 @@ impl NodeKind {
         match self {
             NodeKind::Microphone { .. } => Some(MIC),
             NodeKind::MicoMic { .. } => Some(CALL),
-            NodeKind::Output { .. } => Some(HEADPHONES),
-            NodeKind::Soundboard { .. }
+            NodeKind::Output { device: None, .. } => Some(HEADPHONES),
+            NodeKind::Output {
+                device: Some(_), ..
+            }
+            | NodeKind::Soundboard { .. }
             | NodeKind::Player { .. }
             | NodeKind::Application { .. }
             | NodeKind::Plugin { .. }
@@ -935,10 +953,15 @@ pub struct Link {
     pub id: String,
     pub from: Endpoint,
     pub to: Endpoint,
-    /// Gain of this cable (dB; `null` = silence).
-    #[serde(default, with = "db_or_null")]
-    pub gain_db: f32,
-    /// Version 1 only; [`migrate_v1`] folds it into `gain_db`.
+    /// Read only during import. Active patches use explicit Gain modules.
+    #[serde(
+        default,
+        rename = "gain_db",
+        with = "db_or_null",
+        skip_serializing_if = "is_zero"
+    )]
+    legacy_gain_db: f32,
+    /// Version 1 only; [`migrate_v1`] folds it into `legacy_gain_db`.
     #[serde(default, rename = "level", skip_serializing)]
     pub v1_level: Option<LinkLevel>,
 }
@@ -949,14 +972,9 @@ impl Link {
             id: id.into(),
             from: Endpoint::new(from.0, from.1),
             to: Endpoint::new(to.0, to.1),
-            gain_db: 0.0,
+            legacy_gain_db: 0.0,
             v1_level: None,
         }
-    }
-
-    pub fn with_gain(mut self, db: f32) -> Self {
-        self.gain_db = db;
-        self
     }
 }
 
@@ -1037,7 +1055,30 @@ impl Graph {
             .filter(|n| matches!(n.kind, NodeKind::Plugin { .. }))
     }
 
-    /// Soundboard and Player nodes (what clips play out of) in graph order.
+    /// Materialize a legacy level once. Keep the original link id on the
+    /// destination side so existing meter and route identities survive.
+    pub fn migrate_levels(&mut self) -> bool {
+        let mut changed = false;
+        for i in 0..self.links.len() {
+            let db = std::mem::take(&mut self.links[i].legacy_gain_db);
+            if db == 0. {
+                continue;
+            }
+            let id = self.add_node(NodeKind::Gain { gain_db: db });
+            let from = std::mem::replace(&mut self.links[i].from, Endpoint::new(&id, "out"));
+            self.connect(&from, &Endpoint::new(&id, "in"));
+            changed = true;
+        }
+        changed
+    }
+
+    /// Boards eligible for library playback, in patch order.
+    pub fn soundboards(&self) -> impl Iterator<Item = &Node> {
+        self.nodes
+            .iter()
+            .filter(|n| matches!(n.kind, NodeKind::Soundboard { .. }))
+    }
+
     pub fn boards(&self) -> impl Iterator<Item = &Node> {
         self.nodes.iter().filter(|n| n.kind.is_board())
     }
@@ -1091,7 +1132,7 @@ impl Graph {
             id: id.clone(),
             from: from.clone(),
             to: to.clone(),
-            gain_db: 0.0,
+            legacy_gain_db: 0.0,
             v1_level: None,
         });
         id
@@ -1280,7 +1321,7 @@ impl Graph {
         };
         open(&from.node, &from.port)
             && self.reaches_through(from, to, |l| {
-                l.gain_db.is_finite() && open(&l.to.node, &l.to.port)
+                l.legacy_gain_db.is_finite() && open(&l.to.node, &l.to.port)
             })
     }
 }
@@ -1497,6 +1538,14 @@ pub fn validate(g: &Graph) -> Vec<Problem> {
                 format!("two nodes are called '{}'", n.id),
             ));
         }
+        if n.id == HEADPHONES && n.kind.singleton_id() != Some(HEADPHONES) {
+            out.push(err(
+                C::DuplicateNode,
+                Some(&n.id),
+                None,
+                "The headphones id is reserved for the primary playback device".into(),
+            ));
+        }
         if let Some(want) = n.kind.singleton_id()
             && n.id != want
         {
@@ -1596,7 +1645,7 @@ pub fn validate(g: &Graph) -> Vec<Problem> {
                 format!("two cables are called '{}'", l.id),
             ));
         }
-        if bad_gain(l.gain_db) {
+        if bad_gain(l.legacy_gain_db) {
             out.push(err(
                 C::BadGain,
                 None,
@@ -1715,12 +1764,12 @@ pub fn default_graph() -> Graph {
             Node::new(MIC, NodeKind::microphone()),
             Node::new(BOARD, NodeKind::soundboard()),
             Node::new(CALL, NodeKind::mico_mic()),
-            Node::new(HEADPHONES, NodeKind::output()).labelled("Headphones"),
+            Node::new(HEADPHONES, NodeKind::primary_output()).labelled("Headphones"),
         ],
         links: vec![
             Link::new("mic-call", (MIC, "out"), (CALL, "in")),
-            Link::new("board-call", (BOARD, "out"), (CALL, "in")).with_gain(-3.0),
-            Link::new("board-headphones", (BOARD, "out"), (HEADPHONES, "in")).with_gain(-6.0),
+            Link::new("board-call", (BOARD, "out"), (CALL, "in")),
+            Link::new("board-headphones", (BOARD, "out"), (HEADPHONES, "in")),
         ],
     }
 }
@@ -1753,8 +1802,8 @@ impl Default for LegacyLevels {
         Self {
             mic_db: 0.0,
             mic_muted: false,
-            clips_to_mic_db: -3.0,
-            clips_to_monitor_db: -6.0,
+            clips_to_mic_db: 0.0,
+            clips_to_monitor_db: 0.0,
             clips_muted: false,
             mic_to_monitor_db: f32::NEG_INFINITY,
             master_db: 0.0,
@@ -1789,7 +1838,7 @@ fn v1_default_graph() -> Graph {
             Node::new(V1_CALL_MIX, NodeKind::Mix).labelled("Call mix"),
             Node::new(V1_HEADPHONES_MIX, NodeKind::Mix).labelled("Headphones mix"),
             Node::new(CALL, NodeKind::mico_mic()),
-            Node::new(HEADPHONES, NodeKind::output()),
+            Node::new(HEADPHONES, NodeKind::primary_output()),
         ],
         links: vec![
             Link::new("mic-call", (MIC, "out"), (V1_CALL_MIX, "in")),
@@ -1847,7 +1896,7 @@ fn summing_input(g: &mut Graph, to: &Endpoint) -> Endpoint {
         id: link,
         from: Endpoint::new(&id, "out"),
         to: to.clone(),
-        gain_db: 0.0,
+        legacy_gain_db: 0.0,
         v1_level: None,
     });
     Endpoint::new(&id, "in")
@@ -1872,7 +1921,9 @@ pub fn migrate_v1(g: &mut Graph, levels: &LegacyLevels, routes: LegacyRoutes) {
                 n.enabled &= !levels.mic_muted;
             }
             NodeKind::MicoMic { ref mut gain_db } => *gain_db = levels.master_db,
-            NodeKind::Output { ref mut gain_db } => {
+            NodeKind::Output {
+                ref mut gain_db, ..
+            } => {
                 *gain_db = levels.monitor_db;
                 n.enabled &= !levels.monitor_muted;
             }
@@ -1913,7 +1964,7 @@ pub fn migrate_v1(g: &mut Graph, levels: &LegacyLevels, routes: LegacyRoutes) {
             _ => continue,
         };
         let level = [levels.clips_to_mic_db, levels.clips_to_monitor_db][side];
-        l.gain_db = add_db(l.gain_db, level);
+        l.legacy_gain_db = add_db(l.legacy_gain_db, level);
         l.from.port = "out".into();
         sides[side].push(l.clone());
     }
@@ -1934,7 +1985,7 @@ pub fn migrate_v1(g: &mut Graph, levels: &LegacyLevels, routes: LegacyRoutes) {
                 id: link,
                 from: Endpoint::new(id, "out"),
                 to,
-                gain_db: l.gain_db,
+                legacy_gain_db: l.legacy_gain_db,
                 v1_level: None,
             });
         }
@@ -1943,10 +1994,10 @@ pub fn migrate_v1(g: &mut Graph, levels: &LegacyLevels, routes: LegacyRoutes) {
     // "hear myself" becomes an ordinary cable gain
     for l in g.links.iter_mut().filter(|l| l.v1_level.is_some()) {
         l.v1_level = None;
-        l.gain_db = add_db(l.gain_db, levels.mic_to_monitor_db);
+        l.legacy_gain_db = add_db(l.legacy_gain_db, levels.mic_to_monitor_db);
     }
     g.links
-        .retain(|l| !(l.id == "hear-myself" && l.gain_db == f32::NEG_INFINITY));
+        .retain(|l| !(l.id == "hear-myself" && l.legacy_gain_db == f32::NEG_INFINITY));
 
     // fold the default mixes into the outputs, which now sum
     for mix in [V1_CALL_MIX, V1_HEADPHONES_MIX] {
@@ -1964,7 +2015,7 @@ pub fn migrate_v1(g: &mut Graph, levels: &LegacyLevels, routes: LegacyRoutes) {
         }
         for l in g.links.iter_mut().filter(|l| l.to.node == mix) {
             l.to = out.to.clone();
-            l.gain_db = add_db(l.gain_db, out.gain_db);
+            l.legacy_gain_db = add_db(l.legacy_gain_db, out.legacy_gain_db);
         }
         g.links.retain(|l| l.id != out.id);
         g.nodes.retain(|n| n.id != mix);
@@ -2002,7 +2053,7 @@ pub fn summed(g: &Graph) -> std::borrow::Cow<'_, Graph> {
             id: format!("{id}~out"),
             from: Endpoint::new(&id, "out"),
             to,
-            gain_db: 0.0,
+            legacy_gain_db: 0.0,
             v1_level: None,
         });
     }

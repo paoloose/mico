@@ -1,12 +1,12 @@
 //! Backend-independent pieces of the audio I/O layer.
 //!
-//! A backend (PipeWire or PulseAudio on Linux, Core Audio on macOS, WASAPI on Windows) owns three audio streams:
+//! A backend (PipeWire or PulseAudio on Linux, Core Audio on macOS, WASAPI on Windows) owns several audio streams:
 //!
 //! - **capture** from the real microphone → [`rt::CaptureSide`] pushes mono samples into a ring;
 //! - **source** published as the virtual microphone → its callback drives [`rt::TickSide`],
 //!   which pulls the mic, runs the engine and writes the virtual-mic output;
 //! - **monitor** playback to your headphones → [`rt::MonitorSide`] pulls from a ring that the
-//!   tick fills.
+//!   tick fills. Additional hardware outputs have independent rings and limiters.
 //!
 //! Streams can be recreated at any time (device changes, unplug, server restart): the backend
 //! creates new rings through [`rt::TickControl`], and the old ring halves come back to the
@@ -113,6 +113,8 @@ pub enum MicOpen {
     /// Only while some application records the virtual mic (no mic-in-use indicator otherwise).
     #[default]
     OnDemand,
+    /// The source is disabled even if a call is active.
+    Never,
     Always,
 }
 
@@ -127,6 +129,8 @@ pub struct BackendConfig {
     pub latency_frames: u32,
     pub mic: DeviceSelector,
     pub monitor: DeviceSelector,
+    /// Additional hardware playback nodes and their saved selections.
+    pub outputs: Vec<(String, String)>,
     pub mic_channel_mode: MicChannelMode,
     pub mic_open: MicOpen,
     pub application_sources: Vec<Application>,
@@ -147,6 +151,7 @@ impl Default for BackendConfig {
             latency_frames: 256,
             mic: DeviceSelector::Default,
             monitor: DeviceSelector::Default,
+            outputs: Vec::new(),
             mic_channel_mode: MicChannelMode::MonoMix,
             mic_open: MicOpen::OnDemand,
             application_sources: Vec::new(),
@@ -154,6 +159,38 @@ impl Default for BackendConfig {
             make_default: false,
             instance: format!("pid-{}", std::process::id()),
         }
+    }
+}
+
+/// A resolved hardware destination. Keep the selection alongside the actual device
+/// so changing the system default never changes a persisted node.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutputRoute {
+    pub id: String,
+    pub selector: String,
+    pub target: String,
+}
+
+impl BackendConfig {
+    /// Resolve against a backend's public device list (Mico's own nodes excluded).
+    pub fn output_routes(&self, devices: &[DeviceInfo], default: Option<&str>) -> Vec<OutputRoute> {
+        self.outputs
+            .iter()
+            .filter_map(|(id, selection)| {
+                let selector = match selection.as_str() {
+                    "none" => return None,
+                    "default" | "" => DeviceSelector::Default,
+                    name => DeviceSelector::Named(name.into()),
+                };
+                let output =
+                    resolve_device(&selector, devices, DeviceClass::Sink, default, |_| false)?;
+                Some(OutputRoute {
+                    id: id.clone(),
+                    selector: selection.clone(),
+                    target: output.name.clone(),
+                })
+            })
+            .collect()
     }
 }
 
@@ -200,6 +237,7 @@ pub type EventSink = Box<dyn Fn(BackendEvent) + Send + 'static>;
 pub enum BackendRequest {
     SetMic(DeviceSelector),
     SetMonitor(DeviceSelector),
+    SetOutputs(Vec<(String, String)>),
     SetMicChannelMode(MicChannelMode),
     SetMicOpen(MicOpen),
     /// The applications to capture, and the source keys of those to take over entirely.

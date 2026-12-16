@@ -161,6 +161,8 @@ pub struct Aggregate {
     pub mico: Span,
     /// Headphones output.
     pub monitor: Option<Span>,
+    /// Additional outputs may share a sub-device and its span.
+    pub outputs: Vec<(mico_backend::OutputRoute, Span)>,
 }
 
 /// What [`decide`] wants running.
@@ -209,7 +211,9 @@ pub fn decide(cfg: &BackendConfig, snap: &Snapshot) -> Result<Plan, PlanError> {
         )
         .cloned(),
     };
-    let mic_open = mic.is_some() && (cfg.mic_open == MicOpen::Always || snap.consumers > 0);
+    let mic_open = mic.is_some()
+        && cfg.mic_open != MicOpen::Never
+        && (cfg.mic_open == MicOpen::Always || snap.consumers > 0);
 
     // the clock first, then the others in a stable order; a device used both ways is added
     // once
@@ -227,6 +231,12 @@ pub fn decide(cfg: &BackendConfig, snap: &Snapshot) -> Result<Plan, PlanError> {
     if let Some(m) = &monitor {
         add(&m.name);
     }
+
+    let routes = cfg.output_routes(&infos, snap.default_output.as_deref());
+    for route in &routes {
+        add(&route.target);
+    }
+    let mut outputs = Vec::new();
 
     // buffers come in sub-device order, inputs and outputs counted separately
     let (mut in_buf, mut out_buf) = (0, 0);
@@ -249,6 +259,9 @@ pub fn decide(cfg: &BackendConfig, snap: &Snapshot) -> Result<Plan, PlanError> {
         if mic_open && mic.as_ref().is_some_and(|m| m.name == d.uid) {
             mic_span = Some(ins);
         }
+        for route in routes.iter().filter(|route| route.target == d.uid) {
+            outputs.push((route.clone(), outs.clone()));
+        }
         if monitor.as_ref().is_some_and(|m| m.name == d.uid) {
             monitor_span = Some(outs);
         }
@@ -265,6 +278,7 @@ pub fn decide(cfg: &BackendConfig, snap: &Snapshot) -> Result<Plan, PlanError> {
         mic: mic_span,
         mico: mico_span.expect("the clock device is the first sub-device"),
         monitor: monitor_span,
+        outputs,
     };
     Ok(Plan {
         devices: infos,
@@ -303,6 +317,29 @@ mod tests {
             default_output: Some("BuiltInSpeakers".into()),
             consumers: 1,
         }
+    }
+
+    #[test]
+    fn additional_outputs_follow_default_and_share_subdevices() {
+        let cfg = BackendConfig {
+            outputs: vec![
+                ("cue".into(), "USBHeadset".into()),
+                ("desk".into(), "default".into()),
+                ("absent".into(), "missing".into()),
+                ("off".into(), "none".into()),
+            ],
+            ..Default::default()
+        };
+        let mut snap = mac();
+        let agg = decide(&cfg, &snap).unwrap().aggregate;
+        assert_eq!(agg.outputs.len(), 2);
+        assert_eq!(agg.outputs[0].0.id, "desk");
+        assert_eq!(agg.outputs[0].1, agg.monitor.unwrap());
+        assert_ne!(agg.outputs[0].1, agg.outputs[1].1);
+        snap.default_output = Some("USBHeadset".into());
+        let agg = decide(&cfg, &snap).unwrap().aggregate;
+        assert_eq!(agg.outputs[0].1, agg.outputs[1].1);
+        assert_eq!(agg.outputs[1].0.selector, "default");
     }
 
     #[test]

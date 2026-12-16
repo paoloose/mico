@@ -70,7 +70,8 @@ pub fn load_routing(path: &Path, legacy: &LegacyProfile<'_>) -> Result<Loaded<Gr
                 params: e.params.clone(),
             })
             .collect();
-        let graph = mico_graph::from_legacy(&effects, &legacy.levels, legacy.routes);
+        let mut graph = mico_graph::from_legacy(&effects, &legacy.levels, legacy.routes);
+        graph.migrate_levels();
         return Ok(Loaded {
             migrated: graph != mico_graph::default_graph(),
             value: graph,
@@ -81,10 +82,15 @@ pub fn load_routing(path: &Path, legacy: &LegacyProfile<'_>) -> Result<Loaded<Gr
     if was_v1 {
         mico_graph::migrate_v1(&mut graph, &legacy.levels, legacy.routes);
     }
+    let migrated_levels = graph.migrate_levels();
+    let needs_board = graph.soundboards().next().is_none();
+    if needs_board {
+        graph.add_node(mico_graph::NodeKind::soundboard());
+    }
     Ok(Loaded {
         value: graph,
         created: false,
-        migrated: l.migrated,
+        migrated: l.migrated || needs_board || migrated_levels,
     })
 }
 
@@ -156,6 +162,7 @@ mod tests {
         let legacy = LegacyProfile {
             levels: LegacyLevels {
                 master_db: -4.0,
+                clips_to_monitor_db: -6.0,
                 ..LegacyLevels::default()
             },
             ..LegacyProfile::default()
@@ -164,7 +171,13 @@ mod tests {
         assert!(l.migrated && !l.created);
         assert_eq!(mico_graph::validate(&l.value), vec![]);
         assert_eq!(l.value.node("call").unwrap().kind.gain_db(), Some(-4.0));
-        assert_eq!(l.value.link("b").unwrap().gain_db, -6.0);
+        assert_eq!(
+            l.value
+                .node(&l.value.link("b").unwrap().from.node)
+                .unwrap()
+                .gain_db(),
+            Some(-6.0)
+        );
         // once saved, the levels are not applied again
         save_routing(&p, &l.value).unwrap();
         let again = load_routing(&p, &legacy).unwrap();
@@ -235,7 +248,17 @@ mod v0_1_profile {
         }
         let private = mico_graph::Endpoint::new("board-private", "out");
         assert!(!g.reaches(&private, mico_graph::CALL));
-        assert_eq!(g.link("hear-myself").unwrap().gain_db, -12.0);
-        assert_eq!(g.link("board-call").unwrap().gain_db, -6.0);
+        assert_eq!(
+            g.node(&g.link("hear-myself").unwrap().from.node)
+                .unwrap()
+                .gain_db(),
+            Some(-12.0)
+        );
+        assert_eq!(
+            g.node(&g.link("board-call").unwrap().from.node)
+                .unwrap()
+                .gain_db(),
+            Some(-6.0)
+        );
     }
 }

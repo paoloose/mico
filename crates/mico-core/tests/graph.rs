@@ -31,15 +31,17 @@ fn play(board: u8, samples: Vec<f32>) -> Command {
 /// The unity patch plus "hear myself": the microphone into the headphones at `db`.
 fn hearing_myself(db: f32) -> Graph {
     let mut g = unity();
-    let id = g.connect(&Endpoint::new(MIC, "out"), &Endpoint::new(HEADPHONES, "in"));
-    g.link_mut(&id).unwrap().gain_db = db;
+    g.connect(&Endpoint::new(MIC, "out"), &Endpoint::new(HEADPHONES, "in"));
+    g.node_mut(HEADPHONES).unwrap().set_gain_db(db);
     g
 }
 
 #[test]
 fn sums_meter_each_cable_and_the_total_after_the_level() {
     let mut g = unity();
-    g.link_mut("board-call").unwrap().gain_db = -12.0412;
+    let id = g.add_node(NodeKind::Gain { gain_db: -12.0412 });
+    g.link_mut("board-call").unwrap().from = Endpoint::new(&id, "out");
+    g.connect(&Endpoint::new("board", "out"), &Endpoint::new(&id, "in"));
     let mut h = engine_with(g.clone());
     h.send(play(0, vec![0.25; 5000]));
     h.run(&[0.125; 2048], 256);
@@ -199,7 +201,13 @@ fn lanes_are_maximal_serial_runs() {
         .iter_mut()
         .find(|l| l.from.node == "a" && l.to.node == "b")
         .unwrap();
-    ab.gain_db = -3.0;
+    let id = ab.id.clone();
+    mico_graph::insert_on_link(
+        &mut g,
+        &id,
+        Node::new("trim", NodeKind::Gain { gain_db: -3. }),
+    )
+    .unwrap();
     assert_eq!(lanes(&g).len(), 2);
 }
 
@@ -248,7 +256,7 @@ fn hear_myself_after_the_plugin_hears_it_processed() {
     // v0.1 behaviour: with effects on, "hear myself" plays the processed voice
     let mut g = hearing_myself(-6.0206);
     mico_graph::chain_insert(&mut g, 0, plugin("a")).unwrap();
-    let mut h = harness();
+    let mut h = engine_with(hearing_myself(-6.0206));
     h.ctl.set_lane(2, Some(gain_proc(-6.0206))).unwrap();
     h.ctl.set_graph(compile_with(&g, &[Some(2)])).unwrap();
     h.run(&vec![0.8f32; 4800], 256);
@@ -292,15 +300,9 @@ fn split_and_merge_is_time_aligned() {
     let mut g = unity();
     g.links.push(Link::new("wet", ("mic", "out"), (CALL, "in")));
     mico_graph::insert_on_link(&mut g, "wet", plugin("d")).unwrap();
-    for l in g
-        .links
-        .iter_mut()
-        .filter(|l| l.to.node == CALL && l.from.node != "board")
-    {
-        l.gain_db = -6.0206;
-    }
+    g.node_mut(MIC).unwrap().set_gain_db(-6.0206);
     const D: usize = 100;
-    let mut h = harness();
+    let mut h = engine_with(g.clone());
     h.ctl.set_lane(0, Some(delay(D))).unwrap();
     h.ctl.set_graph(compile_with(&g, &[Some(0)])).unwrap();
     let mic = sine(1000.0, 0.5, 9600);
@@ -492,11 +494,11 @@ fn an_input_with_two_cables_sums_them() {
         &Endpoint::new("board", "out"),
         &Endpoint::new("level", "in"),
     );
-    g.link_mut(&board).unwrap().gain_db = -6.0206;
+
     assert_eq!(mico_graph::validate(&g), vec![]);
     let slots = Slots::for_graph(&g);
     let mut h = harness();
-    for (id, gain) in [("level", 0.5), ("board", 1.0)] {
+    for (id, gain) in [("level", 0.5), ("board", 0.5)] {
         h.send(Command::SetSlot {
             slot: slots.gain(id).unwrap(),
             gains: [gain; 2],

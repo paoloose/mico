@@ -67,15 +67,15 @@ fn legacy_profile_keeps_order_params_bypass_levels_and_wet_monitor() {
     let hear = g.link("hear-myself").unwrap();
     assert_eq!(hear.from, Endpoint::new("c", "out"));
     assert_eq!(hear.to, Endpoint::new(HEADPHONES, "in"));
-    assert_eq!(hear.gain_db, -12.0);
+    assert_eq!(hear.legacy_gain_db, -12.0);
     let call = g.link("mic-call").unwrap();
     assert_eq!(
         (&call.from, &call.to.node),
         (&Endpoint::new("c", "out"), &CALL.into())
     );
-    assert_eq!(g.link("board-call").unwrap().gain_db, -6.0);
+    assert_eq!(g.link("board-call").unwrap().legacy_gain_db, -6.0);
     let hp = g.link("board-headphones").unwrap();
-    assert_eq!((hp.from.port.as_str(), hp.gain_db), ("out", -9.0));
+    assert_eq!((hp.from.port.as_str(), hp.legacy_gain_db), ("out", -9.0));
     // TOML round trip keeps it
     let back: Graph = toml::from_str(&toml::to_string(&g).unwrap()).unwrap();
     assert_eq!(back, g);
@@ -102,8 +102,8 @@ fn one_sided_clips_get_their_own_boards() {
     assert!(g.reaches(&private, HEADPHONES) && !g.reaches(&private, CALL));
     let call_only = Endpoint::new(BOARD_CALL_ONLY, "out");
     assert!(g.reaches(&call_only, CALL) && !g.reaches(&call_only, HEADPHONES));
-    let private_gain = g.links_from(BOARD_PRIVATE).next().unwrap().gain_db;
-    assert_eq!(private_gain, -6.0);
+    let private_gain = g.links_from(BOARD_PRIVATE).next().unwrap().legacy_gain_db;
+    assert_eq!(private_gain, 0.0);
     assert_eq!(g.boards().count(), 3);
 }
 
@@ -191,8 +191,8 @@ fn a_v1_routing_file_loads_and_migrates() {
     assert_eq!(validate(&g), vec![]);
     assert_eq!(g.revision, 7);
     assert_eq!(g.link("mic-call").unwrap().to, Endpoint::new(CALL, "in"));
-    assert_eq!(g.link("mic-call").unwrap().gain_db, -2.0);
-    assert_eq!(g.link("hear-myself").unwrap().gain_db, -12.0);
+    assert_eq!(g.link("mic-call").unwrap().legacy_gain_db, -2.0);
+    assert_eq!(g.link("hear-myself").unwrap().legacy_gain_db, -12.0);
     assert!(!toml::to_string(&g).unwrap().contains("level"));
 }
 
@@ -349,7 +349,7 @@ fn structure_ignores_live_settings() {
     b.node_mut(BOARD).unwrap().kind.set_gain_db(-4.0);
     b.node_mut(HEADPHONES).unwrap().label = Some("Desk".into());
     assert_eq!(a.structure(), b.structure());
-    b.link_mut("board-call").unwrap().gain_db = 0.0;
+    b.links.pop();
     assert_ne!(a.structure(), b.structure());
 }
 
@@ -376,7 +376,7 @@ fn audible_follows_enabled_nodes_and_finite_gains() {
     g.node_mut("m").unwrap().enabled = true;
     g.node_mut("g2").unwrap().enabled = true;
     g.node_mut("g2").unwrap().kind.set_gain_db(0.0);
-    g.link_mut("mic-call").unwrap().gain_db = f32::NEG_INFINITY;
+    g.link_mut("mic-call").unwrap().legacy_gain_db = f32::NEG_INFINITY;
     assert!(!g.audible(&mic, CALL));
 }
 
@@ -401,7 +401,7 @@ fn toml_and_json_round_trip() {
         &hear_myself(),
         LegacyRoutes::default(),
     );
-    g.link_mut("mic-call").unwrap().gain_db = f32::NEG_INFINITY;
+    g.link_mut("mic-call").unwrap().legacy_gain_db = f32::NEG_INFINITY;
     g.node_mut(MIC).unwrap().kind.set_gain_db(f32::NEG_INFINITY);
     let t = toml::to_string(&g).unwrap();
     assert!(
@@ -409,7 +409,10 @@ fn toml_and_json_round_trip() {
         "{t}"
     );
     let back: Graph = toml::from_str(&t).unwrap();
-    assert_eq!(back.link("mic-call").unwrap().gain_db, f32::NEG_INFINITY);
+    assert_eq!(
+        back.link("mic-call").unwrap().legacy_gain_db,
+        f32::NEG_INFINITY
+    );
     assert_eq!(
         back.node(MIC).unwrap().kind.gain_db(),
         Some(f32::NEG_INFINITY)

@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use mico_core::MAX_BLOCK;
+use mico_core::dsp::LookaheadLimiter;
 use mico_core::engine::{ApplicationAudio, EngineIo, EngineRt};
 
 use crate::MicChannelMode;
@@ -18,6 +19,7 @@ pub const MAX_APPLICATION_STREAMS: usize = mico_graph::MAX_APPLICATIONS;
 enum TickMsg {
     Mic(Option<FeedConsumer>),
     Monitor(Option<FeedProducer>),
+    Output(usize, Option<Box<OutputFeed>>),
     Application(usize, Option<ApplicationFeed>),
 }
 
@@ -25,7 +27,34 @@ enum TickMsg {
 enum TickReturn {
     Mic(FeedConsumer),
     Monitor(FeedProducer),
+    Output(Box<OutputFeed>),
     Application(ApplicationFeed),
+}
+
+/// Prepared entirely on the control thread. The graph sum goes through a
+/// separate limiter per playback destination, independent of local previews.
+struct OutputFeed {
+    id: String,
+    selector: String,
+    tx: FeedProducer,
+    limiter: LookaheadLimiter,
+    buf: [Vec<f32>; 2],
+}
+
+impl OutputFeed {
+    fn write(&mut self, engine: &EngineRt, n: usize) {
+        let signal = engine.device_output(&self.id, &self.selector);
+        for (ch, dst) in self.buf.iter_mut().enumerate() {
+            if let Some(samples) = signal {
+                dst[..n].copy_from_slice(&samples[ch][..n]);
+            } else {
+                dst[..n].fill(0.);
+            }
+        }
+        let [l, r] = &mut self.buf;
+        self.limiter.process(&mut [&mut l[..n], &mut r[..n]], n);
+        self.tx.push_with(n, 2, |f, c| self.buf[c][f]);
+    }
 }
 
 struct ApplicationFeed {
@@ -69,6 +98,7 @@ pub fn tick(engine: EngineRt) -> (TickSide, TickControl) {
         engine,
         mic: None,
         monitor: None,
+        outputs: std::array::from_fn(|_| None),
         applications: std::array::from_fn(|_| None),
         msgs: msg_rx,
         returns: ret_tx,
@@ -93,6 +123,8 @@ pub struct TickSide {
     engine: EngineRt,
     mic: Option<FeedConsumer>,
     monitor: Option<FeedProducer>,
+    // Only connected outputs receive feeds. Every one needs at least one cable.
+    outputs: [Option<Box<OutputFeed>>; mico_graph::MAX_LINKS],
     applications: [Option<ApplicationFeed>; MAX_APPLICATION_STREAMS],
     msgs: rtrb::Consumer<TickMsg>,
     returns: rtrb::Producer<TickReturn>,
@@ -134,6 +166,11 @@ impl TickSide {
                 TickMsg::Monitor(new) => {
                     if let Some(old) = std::mem::replace(&mut self.monitor, new) {
                         self.give_back(TickReturn::Monitor(old));
+                    }
+                }
+                TickMsg::Output(slot, new) => {
+                    if let Some(old) = std::mem::replace(&mut self.outputs[slot], new) {
+                        self.give_back(TickReturn::Output(old));
                     }
                 }
                 TickMsg::Application(slot, new) => {
@@ -181,6 +218,9 @@ impl TickSide {
                 fr[0] = ol[i];
                 fr[1] = or[i];
             }
+            for feed in self.outputs.iter_mut().flatten() {
+                feed.write(&self.engine, n);
+            }
             if let Some(mon) = self.monitor.as_mut() {
                 mon.push_with(n, 2, |f, c| if c == 0 { ml[f] } else { mr[f] });
             }
@@ -217,10 +257,65 @@ impl TickSide {
                 },
                 &pull_applications(&mut self.applications, n),
             );
+            for feed in self.outputs.iter_mut().flatten() {
+                feed.write(&self.engine, n);
+            }
             if let Some(mon) = self.monitor.as_mut() {
                 mon.push_with(n, 2, |f, c| if c == 0 { ml[f] } else { mr[f] });
             }
             off += n;
+        }
+    }
+}
+
+/// Native streams keyed by stable feed slot. An unrelated device arriving,
+/// disappearing or failing to open must never reset an active output's clock.
+pub struct OutputStreams<T>(Vec<(usize, crate::OutputRoute, T)>);
+
+impl<T> Default for OutputStreams<T> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<T> OutputStreams<T> {
+    pub fn clear(&mut self, tick: &mut TickControl) {
+        for (slot, _, _) in self.0.drain(..) {
+            tick.clear_output_feed(slot);
+        }
+    }
+
+    pub fn sync(
+        &mut self,
+        tick: &mut TickControl,
+        routes: Vec<crate::OutputRoute>,
+        running: impl Fn(&T) -> bool,
+        mut open: impl FnMut(&str, MonitorSide) -> Option<T>,
+    ) {
+        self.0.retain(|(slot, route, stream)| {
+            let keep = routes.contains(route) && running(stream);
+            if !keep {
+                tick.clear_output_feed(*slot);
+            }
+            keep
+        });
+        for route in routes {
+            if self.0.iter().any(|(_, key, _)| key == &route) {
+                continue;
+            }
+            let Some(slot) =
+                (0..mico_graph::MAX_LINKS).find(|n| self.0.iter().all(|(used, _, _)| used != n))
+            else {
+                break;
+            };
+            let Some(side) = tick.new_output_feed(slot, &route) else {
+                break;
+            };
+            if let Some(stream) = open(&route.target, side) {
+                self.0.push((slot, route, stream));
+            } else {
+                tick.clear_output_feed(slot);
+            }
         }
     }
 }
@@ -260,7 +355,8 @@ impl TickControl {
         let key = |m: &TickMsg| match m {
             TickMsg::Mic(_) => 0,
             TickMsg::Monitor(_) => 1,
-            TickMsg::Application(slot, _) => 2 + slot,
+            TickMsg::Output(slot, _) => 3 + MAX_APPLICATION_STREAMS + slot,
+            TickMsg::Application(slot, _) => 3 + slot,
         };
         self.pending.retain(|old| key(old) != key(&msg));
         if let Err(rtrb::PushError::Full(msg)) = self.msgs.push(msg) {
@@ -295,6 +391,37 @@ impl TickControl {
         self.monitor_stats = Some(tx.stats().clone());
         self.send(TickMsg::Monitor(Some(tx)));
         MonitorSide { rx }
+    }
+
+    /// Start one connected output. The graph bounds the number by MAX_LINKS.
+    pub fn new_output_feed(
+        &mut self,
+        slot: usize,
+        route: &crate::OutputRoute,
+    ) -> Option<MonitorSide> {
+        if slot >= mico_graph::MAX_LINKS {
+            return None;
+        }
+        self.collect();
+        let (tx, rx) = feed(2, FEED_CAPACITY_FRAMES);
+        self.send(TickMsg::Output(
+            slot,
+            Some(Box::new(OutputFeed {
+                id: route.id.clone(),
+                selector: route.selector.clone(),
+                tx,
+                limiter: LookaheadLimiter::new(2, Default::default()),
+                buf: [vec![0.; MAX_BLOCK], vec![0.; MAX_BLOCK]],
+            })),
+        ));
+        Some(MonitorSide { rx })
+    }
+
+    pub fn clear_output_feed(&mut self, slot: usize) {
+        if slot < mico_graph::MAX_LINKS {
+            self.collect();
+            self.send(TickMsg::Output(slot, None));
+        }
     }
 
     pub fn clear_monitor_feed(&mut self) {
@@ -338,6 +465,7 @@ impl TickControl {
             match r {
                 TickReturn::Mic(c) => drop(c),
                 TickReturn::Monitor(p) => drop(p),
+                TickReturn::Output(o) => drop(o),
                 TickReturn::Application(c) => drop(c),
             }
             n += 1;
@@ -493,9 +621,96 @@ mod tests {
             mon.pull_interleaved(&mut heard);
             got = heard[511];
         }
-        // the default patch sends clips to the headphones at -6 dB
-        let want = 0.25 * mico_core::dsp::db_to_lin(-6.0);
+        // The default patch sends clips to the primary output at unity.
+        let want = 0.25;
         assert!((got - want).abs() < 1e-6, "got {got}, want {want}");
+    }
+
+    #[test]
+    fn output_feeds_are_isolated_and_a_stale_device_cannot_receive_audio() {
+        use mico_graph::{Endpoint, MIC, NodeKind};
+        let mut cfg = EngineConfig::default();
+        let mut routes = Vec::new();
+        for selector in ["default", "speaker"] {
+            let id = cfg.patch.add_node(NodeKind::Output {
+                device: Some(selector.into()),
+                gain_db: 0.,
+            });
+            cfg.patch
+                .connect(&Endpoint::new(MIC, "out"), &Endpoint::new(&id, "in"));
+            routes.push(crate::OutputRoute {
+                id,
+                selector: selector.into(),
+                target: selector.into(),
+            });
+        }
+        routes.push(crate::OutputRoute {
+            id: routes[0].id.clone(),
+            selector: "stale".into(),
+            target: "stale".into(),
+        });
+        let (_ctl, rt) = new_engine(cfg);
+        let (mut tick, mut ctl) = tick(rt);
+        let mut outputs: Vec<_> = routes
+            .iter()
+            .enumerate()
+            .map(|(slot, route)| ctl.new_output_feed(slot, route).unwrap())
+            .collect();
+        outputs.push(ctl.new_monitor_feed());
+        let mut mic = ctl.new_mic_feed(MicChannelMode::MonoMix);
+        let mut heard = [[0.; 512]; 4];
+        for _ in 0..12 {
+            mic.push_interleaved(&[0.25; 256], 1);
+            tick.process_planar(&mut [0.; 256], &mut [0.; 256]);
+            for (side, buf) in outputs.iter_mut().zip(&mut heard) {
+                side.pull_interleaved(buf);
+            }
+        }
+        for buf in &heard[..2] {
+            assert!(buf.iter().all(|v| (*v - 0.25).abs() < 1e-6));
+        }
+        assert_eq!(heard[2], [0.; 512], "stale output");
+        assert_eq!(heard[3], [0.; 512], "primary preview device");
+        for slot in 0..routes.len() {
+            ctl.clear_output_feed(slot);
+        }
+        tick.process_interleaved(&mut [0.; 512], 256);
+        assert_eq!(ctl.collect(), routes.len());
+    }
+
+    #[test]
+    fn hotplug_keeps_working_streams_and_retries_failed_outputs() {
+        let (_ctl, rt) = new_engine(EngineConfig::default());
+        let (_tick, mut ctl) = tick(rt);
+        let mut outputs = OutputStreams::default();
+        let route = |name: &str| crate::OutputRoute {
+            id: name.into(),
+            selector: name.into(),
+            target: name.into(),
+        };
+        let mut opened = Vec::new();
+        outputs.sync(
+            &mut ctl,
+            vec![route("a"), route("b")],
+            |_| true,
+            |name, side| {
+                opened.push(name.to_string());
+                (name == "a").then_some(side)
+            },
+        );
+        outputs.sync(
+            &mut ctl,
+            vec![route("b"), route("a")],
+            |_| true,
+            |name, side| {
+                opened.push(name.to_string());
+                Some(side)
+            },
+        );
+        assert_eq!(opened, ["a", "b", "b"]);
+        outputs.sync(&mut ctl, vec![route("b")], |_| true, |_, _| unreachable!());
+        assert_eq!(outputs.0[0].0, 1);
+        outputs.clear(&mut ctl);
     }
 
     #[test]

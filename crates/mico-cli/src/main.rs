@@ -888,12 +888,7 @@ fn print_graph(info: &mico_ipc::GraphInfo) {
     println!("Cables:");
     let w = g.links.iter().map(|l| l.id.len()).max().unwrap_or(4).max(4);
     for l in &g.links {
-        let gain = if l.gain_db == 0.0 {
-            String::new()
-        } else {
-            format!("  {}", fmt_db(l.gain_db))
-        };
-        println!("  {:w$}  {} → {}{gain}", l.id, l.from, l.to);
+        println!("  {:w$}  {} → {}", l.id, l.from, l.to);
     }
     print_problems(&info.problems);
 }

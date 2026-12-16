@@ -124,8 +124,18 @@ pub fn new_engine(cfg: EngineConfig) -> (EngineController, EngineRt) {
         ..Shared::default()
     });
     let buf = || vec![0.0f32; MAX_BLOCK];
-    let default = graph::compile(&cfg.patch, &[], &Slots::for_graph(&cfg.patch))
-        .expect("the initial patch compiles");
+    // Honor stored mutes and trims from the very first block, before any
+    // control-thread updates arrive.
+    let initial = Slots::for_graph(&cfg.patch);
+    let mut gains: Vec<_> = (0..MAX_GAIN_SLOTS)
+        .map(|_| [SmoothedGain::new(1.0), SmoothedGain::new(1.0)])
+        .collect();
+    for n in &cfg.patch.nodes {
+        if let (Some(slot), Some(level)) = (initial.gain(&n.id), graph::node_gain(n)) {
+            gains[usize::from(slot)] = level.map(SmoothedGain::new);
+        }
+    }
+    let default = graph::compile(&cfg.patch, &[], &initial).expect("the initial patch compiles");
     let graph_meters = default.meters.clone();
     let rt = EngineRt {
         recorder: None,
@@ -136,9 +146,7 @@ pub fn new_engine(cfg: EngineConfig) -> (EngineController, EngineRt) {
         voices: cells.into_iter().map(Voice::new).collect(),
         max_voices: cfg.max_voices,
         next_voice_id: 1,
-        gains: (0..MAX_GAIN_SLOTS)
-            .map(|_| [SmoothedGain::new(1.0), SmoothedGain::new(1.0)])
-            .collect(),
+        gains,
         mic_present: SmoothedGain::new(1.0),
         graph: Box::new(default),
         fading: None,
@@ -392,6 +400,12 @@ pub struct ApplicationAudio<'a> {
 }
 
 impl EngineRt {
+    /// Audio for an additional playback stream, valid for the last processed block.
+    /// A stale stream during a device change must never receive the new route.
+    pub fn device_output(&self, id: &str, selector: &str) -> Option<&[Vec<f32>; 2]> {
+        self.graph.device_output(id, selector)
+    }
+
     /// Number of voices currently producing sound (including fading ones).
     pub fn active_voices(&self) -> usize {
         self.voices.iter().filter(|v| !v.is_free()).count()

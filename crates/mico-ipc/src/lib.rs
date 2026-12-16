@@ -48,7 +48,7 @@ pub use settings::{Settings, SettingsPatch};
 /// Envelope version (`"v"`).
 pub const ENVELOPE_VERSION: u32 = 1;
 /// Protocol version spoken by this crate.
-pub const PROTO: Proto = Proto { major: 2, minor: 8 };
+pub const PROTO: Proto = Proto { major: 2, minor: 9 };
 /// Longest line the daemon accepts from a client (a request).
 pub const MAX_LINE: usize = 1 << 20;
 /// Longest line a client accepts from the daemon. Replies can be large: one effect from a
@@ -313,6 +313,11 @@ pub enum Request {
         /// Plays out of this Soundboard instead of the clip's own.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         board: Option<String>,
+    },
+    /// Create an independent paused voice at frame zero, without an audible start.
+    PlayPaused {
+        clip: String,
+        board: String,
     },
     /// Stops every instance of a clip.
     Stop {
@@ -582,6 +587,11 @@ pub struct Status {
     pub mic: Option<Device>,
     /// The monitor output in use.
     pub monitor: Option<Device>,
+    /// User choices, independent of the devices currently resolved by the backend.
+    #[serde(default)]
+    pub mic_selection: String,
+    #[serde(default)]
+    pub monitor_selection: String,
     pub mic_muted: bool,
     pub clips_muted: bool,
     pub monitor_muted: bool,

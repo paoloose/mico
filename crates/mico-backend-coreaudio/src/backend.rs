@@ -160,12 +160,15 @@ impl State {
 
     /// Stops the running aggregate (if any) and takes the tick back.
     fn halt(&mut self) {
-        if let Some((running, _, _)) = self.running.take() {
+        if let Some((running, aggregate, _)) = self.running.take() {
             let state = running.stop();
             self.idle_tick = Some(state.tick);
             // the feeds' other halves come back through the tick and are freed by `collect`
             self.tick_ctl.clear_mic_feed();
             self.tick_ctl.clear_monitor_feed();
+            for slot in 0..aggregate.outputs.len() {
+                self.tick_ctl.clear_output_feed(slot);
+            }
         }
     }
 
@@ -202,7 +205,14 @@ impl State {
                 None
             }
         };
-        let io = IoState::new(tick, capture, monitor, shared, &plan.aggregate);
+        let outputs = plan
+            .aggregate
+            .outputs
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, (route, _))| self.tick_ctl.new_output_feed(slot, route))
+            .collect();
+        let io = IoState::new(tick, capture, monitor, outputs, shared, &plan.aggregate);
         match Running::start(device, io) {
             Ok(running) => {
                 self.running = Some((running, plan.aggregate.clone(), plan.mic_mode));
@@ -212,6 +222,9 @@ impl State {
                 self.idle_tick = Some(io.tick);
                 self.tick_ctl.clear_mic_feed();
                 self.tick_ctl.clear_monitor_feed();
+                for slot in 0..plan.aggregate.outputs.len() {
+                    self.tick_ctl.clear_output_feed(slot);
+                }
                 Err(format!("cannot start audio: {e}"))
             }
         }
@@ -221,6 +234,7 @@ impl State {
         match r {
             BackendRequest::SetMic(s) => self.cfg.mic = s,
             BackendRequest::SetMonitor(s) => self.cfg.monitor = s,
+            BackendRequest::SetOutputs(outputs) => self.cfg.outputs = outputs,
             BackendRequest::SetMicChannelMode(m) => self.cfg.mic_channel_mode = m,
             BackendRequest::SetMicOpen(o) => self.cfg.mic_open = o,
             BackendRequest::SetApplications(apps, exclusive) => {

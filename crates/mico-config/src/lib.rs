@@ -165,8 +165,8 @@ impl Default for MixConfig {
         Self {
             mic_db: 0.0,
             mic_muted: false,
-            clips_to_mic_db: -3.0,
-            clips_to_monitor_db: -6.0,
+            clips_to_mic_db: 0.0,
+            clips_to_monitor_db: 0.0,
             clips_muted: false,
             mic_to_monitor_db: f32::NEG_INFINITY,
             master_db: 0.0,

@@ -58,6 +58,7 @@ pub struct Graph {
 
     capture: Option<Capture>,
     monitor: Option<Monitor>,
+    outputs: mico_backend::rt::OutputStreams<OwnedStream<MonitorSide>>,
     applications: ApplicationInputs,
     playback_listeners: HashMap<u32, (pw::node::NodeListener, pw::node::Node)>,
 
@@ -120,6 +121,7 @@ impl Graph {
             source_node: None,
             capture: None,
             monitor: None,
+            outputs: Default::default(),
             applications: ApplicationInputs::default(),
             playback_listeners: HashMap::new(),
             dirty: true,
@@ -315,6 +317,7 @@ impl Graph {
         match r {
             BackendRequest::SetMic(sel) => self.cfg.mic = sel,
             BackendRequest::SetMonitor(sel) => self.cfg.monitor = sel,
+            BackendRequest::SetOutputs(outputs) => self.cfg.outputs = outputs,
             BackendRequest::SetMicChannelMode(m) => self.cfg.mic_channel_mode = m,
             BackendRequest::SetMicOpen(m) => self.cfg.mic_open = m,
             BackendRequest::SetApplications(applications, exclusive) => {
@@ -414,8 +417,9 @@ impl Graph {
             |d| self.is_own_name(&d.name),
         )
         .cloned();
-        let should_run =
-            wanted_mic.is_some() && (self.cfg.mic_open == MicOpen::Always || consumers > 0);
+        let should_run = wanted_mic.is_some()
+            && self.cfg.mic_open != MicOpen::Never
+            && (self.cfg.mic_open == MicOpen::Always || consumers > 0);
         let target = wanted_mic
             .as_ref()
             .filter(|_| should_run)
@@ -508,6 +512,26 @@ impl Graph {
                 None => self.tick.clear_monitor_feed(),
             }
         }
+        let routes = self
+            .cfg
+            .output_routes(&devices, self.default_sink.as_deref());
+        self.outputs.sync(
+            &mut self.tick,
+            routes,
+            |stream| {
+                !matches!(
+                    stream.stream.state(),
+                    pw::stream::StreamState::Error(_) | pw::stream::StreamState::Unconnected
+                )
+            },
+            |target, side| {
+                streams::create_monitor(&self.core, &self.cfg, Some(target), side)
+                    .inspect_err(
+                        |e| tracing::warn!(error = %e, device = %target, "cannot open output"),
+                    )
+                    .ok()
+            },
+        );
         let mon_name = monitor_dev.as_ref().map(|d| d.name.clone());
         if self.reported_monitor.as_ref() != Some(&mon_name) {
             self.reported_monitor = Some(mon_name);
@@ -529,6 +553,7 @@ impl Graph {
     pub fn teardown(&mut self) {
         self.capture = None;
         self.monitor = None;
+        self.outputs.clear(&mut self.tick);
         let metadata = self.metadata.as_ref().map(|(md, _)| md);
         self.applications.clear(&mut self.tick, metadata);
         self.metadata = None;

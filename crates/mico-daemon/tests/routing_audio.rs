@@ -450,10 +450,15 @@ fn migrated_routing_aligns_parallel_paths_and_rewiring_survives_restart() {
     ));
     let hear = graph.link("hear-myself").unwrap();
     assert_eq!(
-        hear.from.node, GATE_OFF,
+        graph.links_to(&hear.from.node).next().unwrap().from.node,
+        GATE_OFF,
         "legacy monitoring taps after the plugins"
     );
-    assert_eq!(hear.gain_db, -12.0, "the old hear-myself level");
+    assert_eq!(
+        graph.node(&hear.from.node).unwrap().gain_db(),
+        Some(-12.0),
+        "the old hear-myself level"
+    );
     // the headphones-only and call-only clips got their own boards
     for board in [mico_graph::BOARD_PRIVATE, mico_graph::BOARD_CALL_ONLY] {
         assert!(graph.node(board).is_some(), "{board}");
@@ -465,15 +470,10 @@ fn migrated_routing_aligns_parallel_paths_and_rewiring_survives_restart() {
     assert!(config_home.join("mico/routing.toml").is_file());
     assert_recorded_level(&stack, INPUT_DB, "migrated plugin chain");
 
-    let wet = graph
+    graph.node_mut(MIC).unwrap().set_gain_db(HALF_DB);
+    graph
         .links
-        .iter_mut()
-        .find(|link| link.id == "mic-call")
-        .unwrap();
-    wet.gain_db = HALF_DB;
-    let mut dry = Link::new("dry-parallel", (MIC, "out"), (CALL, "in"));
-    dry.gain_db = HALF_DB;
-    graph.links.push(dry);
+        .push(Link::new("dry-parallel", (MIC, "out"), (CALL, "in")));
     let mut parallel = apply(&mut client, graph);
     assert_recorded_level(&stack, INPUT_DB, "delay-aligned parallel sum");
     assert!(

@@ -441,6 +441,7 @@ pub struct IoState {
     pub tick: TickSide,
     pub capture: Option<CaptureSide>,
     pub monitor: Option<MonitorSide>,
+    outputs: Vec<(Span, MonitorSide)>,
     /// Where Mico Mic's apps read the call's audio from.
     shared: Option<mico_mic_driver::shared::Writer>,
     pub mic: Option<Span>,
@@ -457,6 +458,7 @@ impl IoState {
         tick: TickSide,
         capture: Option<CaptureSide>,
         monitor: Option<MonitorSide>,
+        outputs: Vec<MonitorSide>,
         shared: Option<mico_mic_driver::shared::Writer>,
         plan: &Aggregate,
     ) -> IoState {
@@ -469,6 +471,12 @@ impl IoState {
             mic: plan.mic.clone(),
             mico: plan.mico.clone(),
             monitor_span: plan.monitor.clone(),
+            outputs: plan
+                .outputs
+                .iter()
+                .map(|(_, span)| span.clone())
+                .zip(outputs)
+                .collect(),
             mic_buf: vec![0.0; MAX_BLOCK * mic_width],
             left: vec![0.0; MAX_BLOCK],
             right: vec![0.0; MAX_BLOCK],
@@ -517,7 +525,13 @@ impl IoState {
             None => write_stereo(outs, &self.mico, l, r),
         }
 
-        if let (Some(span), Some(monitor)) = (&self.monitor_span, self.monitor.as_mut()) {
+        for (span, monitor) in self
+            .monitor_span
+            .as_ref()
+            .zip(self.monitor.as_mut())
+            .into_iter()
+            .chain(self.outputs.iter_mut().map(|(span, side)| (&*span, side)))
+        {
             let st = &mut self.stereo[..frames * 2];
             monitor.pull_interleaved(st);
             for f in 0..frames {
@@ -594,7 +608,8 @@ fn write_stereo(outs: &mut [AudioBuffer], span: &Span, l: &[f32], r: &[f32]) {
         let data = unsafe { samples_mut(b) };
         for (f, v) in src.iter().enumerate() {
             if let Some(d) = data.get_mut(f * stride + ch as usize) {
-                *d = *v;
+                // The buffers start cleared. Multiple outputs may share a device.
+                *d = (*d + *v).clamp(-1., 1.);
             }
         }
     }

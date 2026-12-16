@@ -368,6 +368,26 @@ impl Routing {
             .collect()
     }
 
+    /// Device assignments for additional physical outputs. Keep the streams alive
+    /// through mute toggles so gain ramps and unmute are immediate.
+    pub fn outputs(&self) -> Vec<(String, String)> {
+        self.graph
+            .nodes
+            .iter()
+            .filter_map(|node| {
+                let NodeKind::Output {
+                    device: Some(device),
+                    ..
+                } = &node.kind
+                else {
+                    return None;
+                };
+                (device != "none" && self.graph.links_to(&node.id).next().is_some())
+                    .then(|| (node.id.clone(), device.clone()))
+            })
+            .collect()
+    }
+
     pub fn application_sources(&self) -> Vec<Application> {
         self.graph
             .nodes
@@ -635,6 +655,18 @@ impl Routing {
     /// Checks a draft (`check_graph`).
     pub fn check(&self, g: &Graph) -> Vec<Problem> {
         let mut problems = mico_graph::validate(g);
+        if g.soundboards().next().is_none() {
+            problems.insert(
+                0,
+                Problem {
+                    severity: Severity::Error,
+                    code: ProblemCode::MissingNode,
+                    node: None,
+                    link: None,
+                    message: "Keep at least one Soundboard for Sound Library playback.".into(),
+                },
+            );
+        }
         if problems.iter().all(|p| p.severity != Severity::Error)
             && let Err(message) = plan_all_lanes(g)
         {
@@ -667,6 +699,7 @@ impl Routing {
                 ),
             ));
         }
+        g.migrate_levels();
         // plugins named by a unique name or suffix become references
         if let Some(fx) = fx.as_deref() {
             for n in &mut g.nodes {
@@ -1094,14 +1127,39 @@ impl Routing {
                 .and_then(|n| n.kind.gain_db())
                 .unwrap_or(f32::NEG_INFINITY);
         }
-        self.level_cable(target)
-            .and_then(|(from, to)| {
-                self.graph
-                    .links
-                    .iter()
-                    .find(|l| l.from == from && l.to == to)
+        let Some((from, to)) = self.level_cable(target) else {
+            return f32::NEG_INFINITY;
+        };
+        if let Some(n) = self.route_trim(&from, &to) {
+            return n.gain_db().unwrap_or_default();
+        }
+        if self
+            .graph
+            .links
+            .iter()
+            .any(|l| l.from == from && l.to == to)
+        {
+            0.
+        } else {
+            f32::NEG_INFINITY
+        }
+    }
+
+    /// Older clients can still adjust a send. Only touch a dedicated Gain
+    /// module, never a shared path.
+    fn route_trim(&self, from: &Endpoint, to: &Endpoint) -> Option<&Node> {
+        self.graph
+            .links
+            .iter()
+            .filter(|l| &l.from == from)
+            .find_map(|l| {
+                let n = self.graph.node(&l.to.node)?;
+                (matches!(n.kind, NodeKind::Gain { .. })
+                    && self.graph.links_to(&n.id).count() == 1
+                    && self.graph.links_from(&n.id).count() == 1
+                    && self.graph.links_from(&n.id).any(|l| &l.to == to))
+                .then_some(n)
             })
-            .map_or(f32::NEG_INFINITY, |l| l.gain_db)
     }
 
     /// Whether a protocol-1 mute is on: a disabled Microphone, Output, or every board.
@@ -1147,16 +1205,29 @@ impl Routing {
         } else {
             db.min(mico_graph::MAX_GAIN_DB)
         };
-        let existing = g.links.iter().position(|l| l.from == from && l.to == to);
-        match existing {
-            Some(i) if target == Target::MicToMonitor && db == f32::NEG_INFINITY => {
-                g.links.remove(i);
+        let off = target == Target::MicToMonitor && !db.is_finite();
+        if let Some(n) = self.route_trim(&from, &to) {
+            if !off {
+                return self.set_node(
+                    &n.id.clone(),
+                    &NodePatch {
+                        gain_db: Some(db),
+                        ..Default::default()
+                    },
+                    engine,
+                    fx,
+                );
             }
-            Some(i) => g.links[i].gain_db = db,
-            None if db == f32::NEG_INFINITY => return Ok(()),
-            None => {
-                let id = g.connect(&from, &to);
-                g.link_mut(&id).expect("just made").gain_db = db;
+            g.remove_node(&n.id);
+        }
+        if off {
+            g.links.retain(|l| l.from != from || l.to != to);
+        } else {
+            let id = g.connect(&from, &to);
+            if db != 0. {
+                let trim = Node::new(g.new_node_id("gain"), NodeKind::Gain { gain_db: db });
+                mico_graph::insert_on_link(&mut g, &id, trim)
+                    .map_err(|e| refuse(ErrorCode::BadRequest, e.to_string()))?;
             }
         }
         self.commit(g, engine, fx)
@@ -1427,7 +1498,7 @@ mod tests {
         b.node_mut(MIC).unwrap().kind.set_gain_db(-6.0);
         b.revision = 9;
         assert_eq!(structure(&a), structure(&b));
-        b.links[0].gain_db = -3.0;
+        b.links.remove(0);
         assert_ne!(structure(&a), structure(&b));
     }
 }

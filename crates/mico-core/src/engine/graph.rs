@@ -2,7 +2,7 @@
 //!
 //! The control thread compiles a validated [`mico_graph::Graph`] into a [`CompiledGraph`]
 //! ([`compile`]): nodes in processing order, one preallocated stereo buffer per output, the
-//! mono microphone duplicated onto both channels, per-cable gains, and a delay line on every
+//! mono microphone duplicated onto both channels, and a delay line on every
 //! summing input that may need one. Each maximal serial run of plugin nodes ([`lanes`])
 //! becomes one *lane*: a [`crate::fx::Processor`] in one of the engine's [`MAX_LANES`] lane
 //! slots (the effects bridge in the daemon), or a plain wire when the lane has nothing to run.
@@ -81,8 +81,7 @@ pub fn lanes_with_tap(g: &Graph, tap: Option<&str>) -> Vec<Vec<String>> {
                             ..
                         }
                     )
-                })
-                && l.gain_db == 0.0 =>
+                }) =>
             {
                 Some(l.to.node.clone())
             }
@@ -271,7 +270,6 @@ impl Delay {
 #[derive(Debug, Clone, Copy)]
 struct Input {
     src: usize,
-    gain: f32,
     /// Index into `delays` (summing inputs only).
     delay: Option<usize>,
 }
@@ -400,6 +398,8 @@ pub struct CompiledGraph {
     vocoders: Vec<Vocoder>,
     call_buf: Option<usize>,
     headphones_buf: Option<usize>,
+    /// Verify both id and selector before sending to a device during graph changes.
+    device_outputs: BTreeMap<String, (String, usize)>,
     outputs: BTreeMap<String, usize>,
     bufs: Vec<[Vec<f32>; 2]>,
     /// Latency of each buffer this block (frames).
@@ -425,14 +425,6 @@ impl std::fmt::Debug for CompiledGraph {
             .field("delays", &self.delays.len())
             .field("lane_mask", &format_args!("{:#06x}", self.lane_mask))
             .finish()
-    }
-}
-
-fn gain_of(l: &Link) -> f32 {
-    if l.gain_db.is_finite() {
-        db_to_lin(l.gain_db)
-    } else {
-        0.0
     }
 }
 
@@ -483,20 +475,16 @@ pub fn compile_with_tap(
     let mut board_mask = 0u32;
     let mut call_buf = None;
     let mut headphones_buf = None;
+    let mut device_outputs = BTreeMap::new();
 
     let input_of = |l: &Link, out_buf: &std::collections::HashMap<&str, usize>| Input {
         src: out_buf
             .get(l.from.node.as_str())
             .copied()
             .unwrap_or(SILENT_BUF),
-        gain: gain_of(l),
         delay: None,
     };
-    let plain = |src: usize| Input {
-        src,
-        gain: 1.0,
-        delay: None,
-    };
+    let plain = |src: usize| Input { src, delay: None };
     let gain_slot = |node: &Node| slots.gain(&node.id).map(usize::from);
 
     let mut align = |input: &mut Input, maximum: u64, title: &str| -> Result<(), String> {
@@ -723,7 +711,13 @@ pub fn compile_with_tap(
                 let out = new_out!(mix_max, port);
                 match node.kind {
                     NodeKind::MicoMic { .. } => call_buf = Some(out),
-                    NodeKind::Output { .. } => headphones_buf = Some(out),
+                    NodeKind::Output { device: None, .. } => headphones_buf = Some(out),
+                    NodeKind::Output {
+                        device: Some(ref device),
+                        ..
+                    } => {
+                        device_outputs.insert(node.id.clone(), (device.clone(), out));
+                    }
                     NodeKind::Microphone { .. }
                     | NodeKind::Soundboard { .. }
                     | NodeKind::Player { .. }
@@ -782,6 +776,7 @@ pub fn compile_with_tap(
         vocoders,
         call_buf,
         headphones_buf,
+        device_outputs,
         bufs: (0..nbufs).map(|_| buf()).collect(),
         lat: vec![0; nbufs],
         delays,
@@ -817,6 +812,11 @@ fn apply_gain(gains: &[[SmoothedGain; 2]], gain: Option<usize>, buf: &mut [Vec<f
 }
 
 impl CompiledGraph {
+    pub(super) fn device_output(&self, node: &str, selector: &str) -> Option<&[Vec<f32>; 2]> {
+        let (device, buffer) = self.device_outputs.get(node)?;
+        (device == selector).then(|| &self.bufs[*buffer])
+    }
+
     pub(super) fn output(&self, node: &str) -> Option<&[Vec<f32>; 2]> {
         self.outputs.get(node).map(|&b| &self.bufs[b])
     }
@@ -849,12 +849,6 @@ impl CompiledGraph {
             None => {
                 tl[..n].copy_from_slice(&sl[..n]);
                 tr[..n].copy_from_slice(&sr[..n]);
-            }
-        }
-        if inp.gain != 1.0 {
-            for (l, r) in tl[..n].iter_mut().zip(&mut tr[..n]) {
-                *l *= inp.gain;
-                *r *= inp.gain;
             }
         }
         self.lat[inp.src] + delay as u32

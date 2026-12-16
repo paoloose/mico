@@ -132,6 +132,7 @@ struct State {
     device: MicoDevice,
     mic: Option<Running<(String, MicChannelMode)>>,
     monitor: Option<Running<String>>,
+    outputs: mico_backend::rt::OutputStreams<Stream>,
     reported: Reported,
     enumerator: windows::Win32::Media::Audio::IMMDeviceEnumerator,
     device_changes: Option<DeviceChanges>,
@@ -267,6 +268,7 @@ impl State {
         match r {
             BackendRequest::SetMic(s) => self.cfg.mic = s,
             BackendRequest::SetMonitor(s) => self.cfg.monitor = s,
+            BackendRequest::SetOutputs(outputs) => self.cfg.outputs = outputs,
             BackendRequest::SetMicChannelMode(m) => self.cfg.mic_channel_mode = m,
             BackendRequest::SetMicOpen(o) => self.cfg.mic_open = o,
             BackendRequest::SetApplications(apps, exclusive) => {
@@ -323,6 +325,21 @@ impl State {
             if available { listeners } else { Vec::new() },
         );
         self.apply_monitor(&plan);
+        let routes = self
+            .cfg
+            .output_routes(&plan.devices, self.snapshot.default_render.as_deref());
+        self.outputs.sync(
+            &mut self.tick_ctl,
+            routes,
+            |stream| !stream.is_finished(),
+            |target, side| {
+                crate::streams::render(target, side)
+                    .inspect_err(
+                        |e| tracing::warn!(error = %e, device = %target, "cannot open output"),
+                    )
+                    .ok()
+            },
+        );
         self.app_sink = plan.app_sink.filter(|_| available);
         self.reconcile_applications();
 
@@ -567,6 +584,7 @@ impl State {
     }
 
     fn halt(&mut self) {
+        self.outputs.clear(&mut self.tick_ctl);
         if self.mic.take().is_some() {
             self.tick_ctl.clear_mic_feed();
         }
@@ -638,6 +656,7 @@ fn run(
         device,
         mic: None,
         monitor: None,
+        outputs: Default::default(),
         reported: Reported::default(),
         enumerator,
         device_changes,

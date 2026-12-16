@@ -147,11 +147,7 @@ impl Harness {
 /// The default patch with every cable at 0 dB: the microphone into Mico Mic, the board into
 /// Mico Mic and the headphones.
 pub fn unity() -> Graph {
-    let mut g = mico_graph::default_graph();
-    for l in &mut g.links {
-        l.gain_db = 0.0;
-    }
-    g
+    mico_graph::default_graph()
 }
 
 /// [`unity`] plus a second board, `private`, wired only to the headphones.

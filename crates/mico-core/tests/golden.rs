@@ -167,7 +167,7 @@ fn golden_patch() -> Graph {
         ("clips_to_monitor", NodeKind::gain()),
         ("mic_to_monitor", NodeKind::gain()),
         ("call", NodeKind::mico_mic()),
-        ("headphones", NodeKind::output()),
+        ("headphones", NodeKind::primary_output()),
     ] {
         g.nodes.push(Node::new(id, kind));
     }

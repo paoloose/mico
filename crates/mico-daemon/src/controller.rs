@@ -373,6 +373,7 @@ impl Controller {
             latency_frames: a.latency_frames.clamp(32, 4096),
             mic: selector(&a.mic),
             monitor: selector(&a.monitor),
+            outputs: self.routing.outputs(),
             mic_channel_mode: channel_mode(&a.mic_channel_mode),
             mic_open: self.mic_open_policy(),
             make_default: a.make_default,
@@ -440,6 +441,7 @@ impl Controller {
                 self.clients.remove(&client);
                 self.recording_tick();
                 if self.gui_clients.remove(&client) && self.gui_clients.is_empty() {
+                    self.mic_hold_changed();
                     self.gui_deadline = Some(Instant::now() + Duration::from_secs(2));
                 }
                 if self.mic_holders.remove(&client) {
@@ -690,7 +692,7 @@ impl Controller {
     fn request(&mut self, client: ClientId, rid: u64, req: Request) -> Option<ServerEnvelope> {
         let ok = |r| Some(ServerEnvelope::ok(rid, r));
         if matches!(req, Request::StopAll | Request::SetMonitor { .. })
-            || (matches!(req, Request::Play { .. })
+            || (matches!(req, Request::Play { .. } | Request::PlayPaused { .. })
                 && self.cue.as_ref().is_some_and(|c| c.client == client))
         {
             self.stop_cue(None);
@@ -713,7 +715,9 @@ impl Controller {
                     ));
                 }
                 if self.clients.contains_key(&client) && name.starts_with("mico-gui/") {
-                    self.gui_clients.insert(client);
+                    if self.gui_clients.insert(client) {
+                        self.mic_hold_changed();
+                    }
                     self.gui_deadline = None;
                 }
                 ok(Response::Welcome {
@@ -829,6 +833,9 @@ impl Controller {
                 gain_db,
                 board,
             } => Some(self.request_play(rid, &clip, gain_db, board.as_deref())),
+            Request::PlayPaused { clip, board } => {
+                Some(self.request_play_paused(rid, &clip, &board))
+            }
             Request::Stop { clip } => match self.soundboard.stop(&mut self.engine, &clip) {
                 Ok(()) => {
                     self.playbacks_stopped(Some(&clip));
@@ -869,6 +876,8 @@ impl Controller {
                 }
                 self.config.audio.mic = device.clone();
                 self.backend_request(BackendRequest::SetMic(selector(&device)));
+                // Changing "default" to its currently resolved device emits no backend event.
+                self.state_dirty = true;
                 self.save_config();
                 ok(Response::Ok)
             }
@@ -878,6 +887,8 @@ impl Controller {
                 }
                 self.config.audio.monitor = device.clone();
                 self.backend_request(BackendRequest::SetMonitor(selector(&device)));
+                // Changing "default" to its currently resolved device emits no backend event.
+                self.state_dirty = true;
                 self.save_config();
                 ok(Response::Ok)
             }
@@ -1110,6 +1121,7 @@ impl Controller {
 
     /// Routing and effect requests (`routing.rs`), then the broadcasts they call for.
     fn routing_request(&mut self, rid: u64, req: &Request) -> ServerEnvelope {
+        let previous_outputs = self.routing.outputs();
         let previous_applications = {
             (
                 self.routing.application_sources(),
@@ -1130,6 +1142,10 @@ impl Controller {
         self.fx_tick();
         self.soundboard.set_boards(self.routing.boards());
         if changed {
+            let outputs = self.routing.outputs();
+            if outputs != previous_outputs {
+                self.backend_request(BackendRequest::SetOutputs(outputs));
+            }
             self.mic_hold_changed();
             {
                 let applications = (
@@ -1179,13 +1195,22 @@ impl Controller {
     fn mic_open_policy(&self) -> MicOpen {
         use mico_graph::{Endpoint, HEADPHONES, MIC};
 
+        if !self.routing.graph().node(MIC).is_some_and(|n| n.enabled) {
+            return MicOpen::Never;
+        }
         // you hear yourself: the mic reaches an Output that plays
-        let monitor_needs_mic = self.monitor.is_some()
-            && self
-                .routing
-                .graph()
-                .audible(&Endpoint::new(MIC, "out"), HEADPHONES);
-        if !self.mic_holders.is_empty() || monitor_needs_mic || self.recording_needs_mic() {
+        let graph = self.routing.graph();
+        let source = Endpoint::new(MIC, "out");
+        let monitor_needs_mic = (self.monitor.is_some() && graph.audible(&source, HEADPHONES))
+            || graph.nodes.iter().any(|node| {
+                matches!(&node.kind, mico_graph::NodeKind::Output { device: Some(name), .. } if name != "none")
+                    && graph.audible(&source, &node.id)
+            });
+        if !self.gui_clients.is_empty()
+            || !self.mic_holders.is_empty()
+            || monitor_needs_mic
+            || self.take.is_some()
+        {
             MicOpen::Always
         } else {
             mic_open(&self.config.audio.mic_open)
@@ -1234,6 +1259,8 @@ impl Controller {
             virtual_mic_available: self.virtual_mic_available,
             mic: self.mic.as_ref().map(device),
             monitor: self.monitor.as_ref().map(device),
+            mic_selection: self.config.audio.mic.clone(),
+            monitor_selection: self.config.audio.monitor.clone(),
             mic_muted: r.muted(MuteTarget::Mic),
             clips_muted: r.muted(MuteTarget::Clips),
             monitor_muted: r.muted(MuteTarget::Monitor),
