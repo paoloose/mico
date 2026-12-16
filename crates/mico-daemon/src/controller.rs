@@ -692,8 +692,10 @@ impl Controller {
     fn request(&mut self, client: ClientId, rid: u64, req: Request) -> Option<ServerEnvelope> {
         let ok = |r| Some(ServerEnvelope::ok(rid, r));
         if matches!(req, Request::StopAll | Request::SetMonitor { .. })
-            || (matches!(req, Request::Play { .. } | Request::PlayPaused { .. })
-                && self.cue.as_ref().is_some_and(|c| c.client == client))
+            || (matches!(
+                req,
+                Request::Play { .. } | Request::PlayPaused { .. } | Request::PlayTrack { .. }
+            ) && self.cue.as_ref().is_some_and(|c| c.client == client))
         {
             self.stop_cue(None);
         }
@@ -833,6 +835,12 @@ impl Controller {
                 gain_db,
                 board,
             } => Some(self.request_play(rid, &clip, gain_db, board.as_deref())),
+            Request::PlayTrack {
+                clip,
+                board,
+                secs,
+                looping,
+            } => Some(self.request_track(rid, &clip, &board, secs, looping)),
             Request::PlayPaused { clip, board } => {
                 Some(self.request_play_paused(rid, &clip, &board))
             }

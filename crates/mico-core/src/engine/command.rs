@@ -73,6 +73,8 @@ pub enum Retrigger {
     Overlap,
     /// Create a silent, paused instance at frame zero, leaving other voices alone.
     Cue,
+    /// Replace the dedicated Player voice, applying the cue and loop before rendering.
+    Track { frame: u64, looping: bool },
     /// Stop the playing instance and do not start a new one.
     Toggle,
 }

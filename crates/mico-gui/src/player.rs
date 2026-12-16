@@ -1,11 +1,11 @@
 //! Each player selects one sound from the shared library. A selection never
 //! starts playback or moves the clip out of a collection.
 use crate::theme::Hint as _;
-use egui::{RichText, Ui};
+use egui::Ui;
 use mico_graph::{Graph, Node};
 use mico_ipc::{Request, Transport};
 
-use crate::{MicoApp, icons::Icon, now_playing::stamp, theme};
+use crate::{MicoApp, now_playing::stamp, theme};
 
 impl MicoApp {
     pub(crate) fn player_body(&mut self, ui: &mut Ui, graph: &Graph, node: &Node) {
@@ -25,6 +25,7 @@ impl MicoApp {
         let width = ui.available_width();
         let selector = egui::ComboBox::from_id_salt(("player-sound", board))
             .width(width)
+            .truncate()
             .selected_text(
                 selected
                     .as_ref()
@@ -85,42 +86,17 @@ impl MicoApp {
             return;
         }
         if let Some(clip) = selected {
-            if playing.is_empty() {
-                if clip.loaded
-                    && let Some(request) = self.now_playing.overview(ui, &clip)
-                {
+            if clip.loaded {
+                for request in self.now_playing.track(ui, board, &clip) {
                     self.link.send(request);
                 }
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled_ui(clip.loaded, |ui| Icon::Play.button(ui, "Play"))
-                        .inner
-                        .clicked()
-                    {
-                        self.play_sound(&clip.id, board);
-                    }
-                    ui.label(
-                        RichText::new(stamp(clip.duration_secs))
-                            .monospace()
-                            .size(11.)
-                            .color(theme::DIM),
-                    );
-                });
             } else {
-                for r in self.now_playing.compact(ui, &self.clips, board) {
-                    self.link.send(r);
-                }
+                ui.label(theme::caption("Track unavailable"));
             }
-            self.pause_option(ui);
         } else if self.clips.is_empty() {
-            ui.label(theme::caption("Add a sound to your library first."));
+            ui.label(theme::caption("Add music in Sound Library."));
         } else {
-            ui.label(theme::caption("Choose one sound from any collection."));
-        }
-        if ui.button("Open library").clicked()
-            && let Some(id) = self.default_board()
-        {
-            self.open_board(&id);
+            ui.label(theme::caption("Choose a backing track or loop."));
         }
     }
 }

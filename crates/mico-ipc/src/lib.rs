@@ -48,7 +48,10 @@ pub use settings::{Settings, SettingsPatch};
 /// Envelope version (`"v"`).
 pub const ENVELOPE_VERSION: u32 = 1;
 /// Protocol version spoken by this crate.
-pub const PROTO: Proto = Proto { major: 2, minor: 9 };
+pub const PROTO: Proto = Proto {
+    major: 2,
+    minor: 10,
+};
 /// Longest line the daemon accepts from a client (a request).
 pub const MAX_LINE: usize = 1 << 20;
 /// Longest line a client accepts from the daemon. Replies can be large: one effect from a
@@ -318,6 +321,13 @@ pub enum Request {
     PlayPaused {
         clip: String,
         board: String,
+    },
+    /// Start a dedicated Player from the chosen cue, optionally looping. Since 2.10.
+    PlayTrack {
+        clip: String,
+        board: String,
+        secs: f64,
+        looping: bool,
     },
     /// Stops every instance of a clip.
     Stop {

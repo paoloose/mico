@@ -551,7 +551,7 @@ impl EngineRt {
                     for v in self
                         .voices
                         .iter_mut()
-                        .filter(|v| v.is_live() && v.key == key && v.board == board)
+                        .filter(|v| v.is_live() && v.board == board && v.key == key)
                     {
                         v.stop(STOP_FADE_FRAMES);
                     }
@@ -610,12 +610,12 @@ impl EngineRt {
             .iter()
             .any(|v| v.is_live() && v.key == key && v.board == board);
         match retrigger {
-            Retrigger::Restart => {
-                for v in self
-                    .voices
-                    .iter_mut()
-                    .filter(|v| v.is_live() && v.key == key && v.board == board)
-                {
+            Retrigger::Restart | Retrigger::Track { .. } => {
+                for v in self.voices.iter_mut().filter(|v| {
+                    v.is_live()
+                        && (matches!(retrigger, Retrigger::Track { .. }) || v.key == key)
+                        && v.board == board
+                }) {
                     v.stop(STOP_FADE_FRAMES);
                 }
             }
@@ -675,8 +675,15 @@ impl EngineRt {
             source,
             gain,
             board,
-            retrigger == Retrigger::Cue,
+            matches!(retrigger, Retrigger::Cue | Retrigger::Track { .. }),
         );
+        if let Retrigger::Track { frame, looping } = retrigger {
+            slot.apply(PlaybackOp::Loop(looping));
+            if frame > 0 {
+                slot.apply(PlaybackOp::Seek { frame });
+            }
+            slot.apply(PlaybackOp::Resume);
+        }
         self.emit(Event::VoiceStarted {
             key,
             voice: id,

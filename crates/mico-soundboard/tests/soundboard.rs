@@ -624,3 +624,16 @@ fn staged_clip_is_silent_until_resumed() {
     r.run(25);
     assert!(r.mic_peak > 0.1);
 }
+
+#[test]
+fn backing_track_launches_from_cue_and_loops() {
+    let mut r = Rig::new();
+    let id = r.import("song", 0.2);
+    r.sb.track(&mut r.ctl, &id, "board", 1, 4800, true).unwrap();
+    r.run(1);
+    let mut heads = Vec::new();
+    r.ctl.playheads(&mut heads);
+    assert!(heads[0].frames >= 4800 && heads[0].looping && !heads[0].paused);
+    r.run(100);
+    assert!(r.sb.info(&id).unwrap().playing);
+}

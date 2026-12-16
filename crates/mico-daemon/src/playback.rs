@@ -301,6 +301,56 @@ impl Controller {
         }
     }
 
+    pub(super) fn request_track(
+        &mut self,
+        rid: u64,
+        clip: &str,
+        board: &str,
+        secs: f64,
+        looping: bool,
+    ) -> ServerEnvelope {
+        if !secs.is_finite()
+            || secs < 0.
+            || !self
+                .routing
+                .graph()
+                .node(board)
+                .is_some_and(|n| matches!(n.kind, mico_graph::NodeKind::Player { .. }))
+        {
+            return ServerEnvelope::err(
+                rid,
+                ErrorCode::BadRequest,
+                "Choose a Player and a valid cue position",
+            );
+        }
+        let id = self.playbacks.allocate();
+        let frame = (secs * f64::from(ENGINE_RATE)).round() as u64;
+        match self
+            .soundboard
+            .track(&mut self.engine, clip, board, id, frame, looping)
+        {
+            Ok(PlayOutcome::Started(s)) => {
+                for instance in self
+                    .playbacks
+                    .items
+                    .values_mut()
+                    .filter(|i| i.board == board)
+                {
+                    instance.state = PlaybackState::Stopping;
+                }
+                self.playbacks.started(id, s);
+                if let Some(item) = self.playbacks.items.get_mut(&id) {
+                    item.frames = frame;
+                    item.looping = looping;
+                }
+                self.broadcast_playbacks();
+                ServerEnvelope::ok(rid, Response::Played { playback: Some(id) })
+            }
+            Ok(PlayOutcome::Toggled(_)) => unreachable!("tracks replace the previous voice"),
+            Err(e) => clip_error(rid, e),
+        }
+    }
+
     pub(super) fn request_play_paused(
         &mut self,
         rid: u64,

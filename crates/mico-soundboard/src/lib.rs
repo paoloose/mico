@@ -54,6 +54,12 @@ fn overview(prepared: &Prepared) -> Vec<u8> {
     }
 }
 
+enum Trigger<'a> {
+    Pad(&'a dyn Fn(&str) -> bool),
+    Cue,
+    Track { frame: u64, looping: bool },
+}
+
 /// The outcome of loading one clip in the background.
 pub type LoadResult = Result<Loaded, String>;
 
@@ -921,7 +927,7 @@ impl Soundboard {
         playback: PlaybackId,
         live: &dyn Fn(&str) -> bool,
     ) -> Result<PlayOutcome, Error> {
-        self.trigger(engine, key, gain_db, board, playback, Some(live))
+        self.trigger(engine, key, gain_db, board, playback, Trigger::Pad(live))
     }
 
     /// Stages an independent instance at frame zero without sending any audio.
@@ -932,7 +938,27 @@ impl Soundboard {
         board: &str,
         playback: PlaybackId,
     ) -> Result<PlayOutcome, Error> {
-        self.trigger(engine, key, None, Some(board), playback, None)
+        self.trigger(engine, key, None, Some(board), playback, Trigger::Cue)
+    }
+
+    /// Launch a backing track independently of the pad retrigger preference.
+    pub fn track(
+        &self,
+        engine: &mut EngineController,
+        key: &str,
+        board: &str,
+        playback: PlaybackId,
+        frame: u64,
+        looping: bool,
+    ) -> Result<PlayOutcome, Error> {
+        self.trigger(
+            engine,
+            key,
+            None,
+            Some(board),
+            playback,
+            Trigger::Track { frame, looping },
+        )
     }
 
     fn trigger(
@@ -942,7 +968,7 @@ impl Soundboard {
         gain_db: Option<f32>,
         board: Option<&str>,
         playback: PlaybackId,
-        live: Option<&dyn Fn(&str) -> bool>,
+        trigger: Trigger<'_>,
     ) -> Result<PlayOutcome, Error> {
         let entry = self.library.find(key).ok_or_else(|| not_found(key))?;
         let Some(l) = self.clips.get(&entry.id) else {
@@ -952,12 +978,13 @@ impl Soundboard {
             )));
         };
         let (board, slot) = self.board_slot(board.unwrap_or(&entry.board))?;
-        let retrigger = if live.is_some() {
-            retrigger(&entry.retrigger)
-        } else {
-            Retrigger::Cue
+        let retrigger = match trigger {
+            Trigger::Pad(_) => retrigger(&entry.retrigger),
+            Trigger::Cue => Retrigger::Cue,
+            Trigger::Track { frame, looping } => Retrigger::Track { frame, looping },
         };
-        if retrigger == Retrigger::Toggle && live.is_some_and(|f| f(&entry.id)) {
+        if retrigger == Retrigger::Toggle && matches!(trigger,Trigger::Pad(live) if live(&entry.id))
+        {
             engine
                 .send(Command::StopOnBoard {
                     key: l.key,

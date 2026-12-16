@@ -55,6 +55,7 @@ impl NowPlaying {
         let sampled = Instant::now();
         self.rows = snapshot
             .into_iter()
+            .filter(|info| info.state != PlaybackState::Stopping)
             .map(|info| {
                 let old = previous.remove(&info.id);
                 let (seek, gain) = old.map_or((None, None), |row| (row.seek, row.gain));
@@ -97,26 +98,133 @@ impl NowPlaying {
             .collect()
     }
 
-    pub fn overview(&mut self, ui: &mut Ui, clip: &ClipInfo) -> Option<Request> {
+    /// An idle Player holds a silent cue. Transport stays in place when a voice starts.
+    pub fn track(&mut self, ui: &mut Ui, board: &str, clip: &ClipInfo) -> Vec<Request> {
+        let mut requests = Vec::new();
         let peaks = self.waveforms.get(&clip.id).map(Vec::as_slice);
-        ui.add_enabled_ui(false, |ui| {
-            waveform(
-                ui,
-                &clip.name,
-                peaks,
-                clip_color(Some(clip)),
-                &mut 0.,
-                clip.duration_secs,
-                26.,
-            );
-        });
         if peaks.is_none() && self.asked.insert(clip.id.clone()) {
-            Some(Request::Waveform {
+            requests.push(Request::Waveform {
                 clip: clip.id.clone(),
-            })
-        } else {
-            None
+            });
         }
+        let row = self
+            .rows
+            .values_mut()
+            .rev()
+            .find(|r| r.info.board == board && r.info.clip == clip.id);
+        let state_id = egui::Id::unique(("player-cue", board, &clip.id));
+        let (mut cue, mut looping) = ui
+            .data(|d| d.get_temp::<(f64, bool)>(state_id))
+            .unwrap_or_default();
+        let duration = clip.duration_secs;
+        let mut position = row
+            .as_ref()
+            .map_or(cue, |r| r.seek.unwrap_or_else(|| r.position()));
+        let wave = waveform(
+            ui,
+            &clip.name,
+            peaks,
+            clip_color(Some(clip)),
+            &mut position,
+            duration,
+            38.,
+        );
+        let seek = wave.drag_stopped() || (wave.changed() && !wave.dragged());
+        let mut action = None;
+        if let Some(r) = row.as_deref() {
+            looping = r.info.looping;
+            if r.info.state == PlaybackState::Playing {
+                ui.ctx().request_repaint_after(Duration::from_millis(40));
+            }
+        }
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 3.;
+            let playing = row
+                .as_ref()
+                .is_some_and(|r| r.info.state != PlaybackState::Paused);
+            let (icon, label) = if playing {
+                (Icon::Pause, "Pause")
+            } else if row.is_some() {
+                (Icon::Play, "Resume")
+            } else {
+                (Icon::Play, "Play")
+            };
+            if icon.mini(ui, label, theme::TEXT).clicked() {
+                if row.is_none() {
+                    requests.push(Request::PlayTrack {
+                        clip: clip.id.clone(),
+                        board: board.into(),
+                        secs: cue,
+                        looping,
+                    });
+                } else {
+                    action = Some(if playing {
+                        Transport::Pause
+                    } else {
+                        Transport::Resume
+                    });
+                }
+            }
+            if Icon::Stop
+                .mini(
+                    ui,
+                    if row.is_some() { "Stop" } else { "Reset cue" },
+                    theme::DIM,
+                )
+                .clicked()
+            {
+                if row.is_some() {
+                    action = Some(Transport::Stop);
+                } else {
+                    cue = 0.;
+                }
+            }
+            if Icon::Repeat
+                .mini(
+                    ui,
+                    "Loop track",
+                    if looping { theme::accent() } else { theme::DIM },
+                )
+                .clicked()
+            {
+                looping = !looping;
+                action = Some(Transport::Loop { on: looping });
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!("{} / {}", stamp(position), stamp(duration)))
+                            .monospace()
+                            .size(11.),
+                    )
+                    .truncate(),
+                );
+            });
+        });
+        if let Some(r) = row {
+            if wave.dragged() {
+                r.seek = Some(position);
+            }
+            if seek {
+                action = Some(Transport::Seek { secs: position });
+                r.info.position_secs = position;
+                r.sampled = Instant::now();
+                r.seek = None;
+            }
+            if let Some(action) = action {
+                requests.push(Request::Transport {
+                    playback: r.info.id,
+                    action,
+                });
+            }
+        } else {
+            if seek || wave.dragged() {
+                cue = position.min((duration - 0.001).max(0.));
+            }
+            wave.hint("Set the starting point without playing");
+        }
+        ui.data_mut(|d| d.insert_temp(state_id, (cue, looping)));
+        requests
     }
 
     /// How far the furthest instance of `clip` has played (0..1), for its pad.
@@ -214,7 +322,10 @@ fn compact_row(
     if row.info.underruns > 0 {
         tail.push_str(&format!(" {}×underrun", row.info.underruns));
     }
-    ui.add_enabled_ui(state != PlaybackState::Stopping, |ui| {
+    ui.scope(|ui| {
+        if state == PlaybackState::Paused {
+            ui.set_opacity(0.66);
+        }
         ui.horizontal(|ui| {
             ui.set_height(24.0);
             if let Some(e) = clip.and_then(|c| c.emoji.as_deref()) {
@@ -311,7 +422,6 @@ fn card(
     let duration = row.info.duration_secs.max(0.0);
     let position = row.position();
     let paused = row.info.state == PlaybackState::Paused;
-    let stopping = row.info.state == PlaybackState::Stopping;
     let frame = egui::Frame::new()
         .fill(theme::CARD)
         .stroke(egui::Stroke::new(1.0, theme::LINE))
@@ -324,7 +434,10 @@ fn card(
         })
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.add_enabled_ui(!stopping, |ui| {
+            ui.scope(|ui| {
+                if paused {
+                    ui.set_opacity(0.66);
+                }
                 ui.horizontal(|ui| {
                     if let Some(e) = clip.and_then(|c| c.emoji.as_deref()) {
                         let (rect, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
@@ -332,22 +445,10 @@ fn card(
                     }
                     ui.add(egui::Label::new(RichText::new(name).strong()).truncate())
                         .hint(name);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let state = match row.info.state {
-                            PlaybackState::Playing => "Playing",
-                            PlaybackState::Paused => "Paused",
-                            PlaybackState::Buffering => "Buffering",
-                            PlaybackState::Stopping => "Stopping",
-                        };
-                        ui.label(RichText::new(state).size(11.0).color(
-                            if row.info.state == PlaybackState::Playing {
-                                theme::OK
-                            } else {
-                                theme::DIM
-                            },
-                        ));
-                    });
                 });
+                if row.info.state == PlaybackState::Buffering {
+                    ui.label(theme::caption("Buffering…"));
+                }
                 if row.info.underruns > 0 {
                     ui.label(
                         RichText::new(format!("{} buffer underruns", row.info.underruns))
