@@ -756,7 +756,7 @@ fn empty_library_explains_how_to_add_clips() {
     let mock = Mock::default();
     let mut h = loaded_with(&mock, 0, patch(), vec![]);
     tab(&mut h, "Sound Library");
-    h.get_by_label_contains("Drop audio or video files");
+    h.get_by_label_contains("Drop audio, video or a folder");
     h.get_by_label("Add applause, chime and pop");
     h.get_by_label("Add sounds…");
 }
@@ -1446,12 +1446,14 @@ fn browsing_a_saved_scene_requires_explicit_recall() {
     let mut h = loaded(&mock, 0);
     h.get_by_label("Scenes").click();
     h.run_steps(3);
-    h.get(
+    let field = || {
         By::new()
             .role(egui::Role::TextInput)
-            .predicate(|n| n.placeholder() == Some("Scene name")),
-    )
-    .type_text("Voice session");
+            .predicate(|n| n.placeholder() == Some("Scene name"))
+    };
+    h.get(field()).click();
+    h.run_steps(2);
+    h.get(field()).type_text("Voice session");
     h.run_steps(2);
     h.get_by_label("Save").click_accesskit();
     h.run_steps(2);
