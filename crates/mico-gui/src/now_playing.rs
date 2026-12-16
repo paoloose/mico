@@ -1,3 +1,4 @@
+use crate::theme::Hint as _;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     time::{Duration, Instant},
@@ -96,9 +97,26 @@ impl NowPlaying {
             .collect()
     }
 
-    /// The state of instance `id`, while it exists.
-    pub fn state(&self, id: PlaybackId) -> Option<PlaybackState> {
-        self.rows.get(&id).map(|r| r.info.state)
+    pub fn overview(&mut self, ui: &mut Ui, clip: &ClipInfo) -> Option<Request> {
+        let peaks = self.waveforms.get(&clip.id).map(Vec::as_slice);
+        ui.add_enabled_ui(false, |ui| {
+            waveform(
+                ui,
+                &clip.name,
+                peaks,
+                clip_color(Some(clip)),
+                &mut 0.,
+                clip.duration_secs,
+                26.,
+            );
+        });
+        if peaks.is_none() && self.asked.insert(clip.id.clone()) {
+            Some(Request::Waveform {
+                clip: clip.id.clone(),
+            })
+        } else {
+            None
+        }
     }
 
     /// How far the furthest instance of `clip` has played (0..1), for its pad.
@@ -135,13 +153,7 @@ impl NowPlaying {
     }
 
     /// The deck: a card per instance playing out of `board`.
-    pub fn draw(
-        &mut self,
-        ui: &mut Ui,
-        clips: &[ClipInfo],
-        board: &str,
-        fade: f32,
-    ) -> Vec<Request> {
+    pub fn draw(&mut self, ui: &mut Ui, clips: &[ClipInfo], board: &str) -> Vec<Request> {
         let mut requests = Vec::new();
         let mut any = false;
         for (&id, row) in &mut self.rows {
@@ -158,7 +170,7 @@ impl NowPlaying {
                 });
             }
             let peaks = self.waveforms.get(&row.info.clip).map(Vec::as_slice);
-            ui.push_id(id, |ui| card(ui, id, row, clip, peaks, fade, &mut requests));
+            ui.push_id(id, |ui| card(ui, id, row, clip, peaks, &mut requests));
             ui.add_space(6.0);
         }
         if !any {
@@ -245,26 +257,17 @@ fn compact_row(
                 }
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     ui.add(egui::Label::new(RichText::new(name).size(11.0)).truncate())
-                        .on_hover_text(name);
+                        .hint(name);
                 });
             });
         });
         let mut seek = shown;
         let w = waveform(ui, name, peaks, color, &mut seek, duration, 16.0);
-        // the times on the waveform, so the name keeps the line above
-        let font = egui::FontId::monospace(10.0);
-        let galley = ui.painter().layout_no_wrap(tail.clone(), font, theme::TEXT);
-        let at = w.rect.right_center() - Vec2::new(galley.size().x + 3.0, galley.size().y / 2.0);
-        ui.painter().rect_filled(
-            egui::Rect::from_min_size(
-                at - Vec2::new(2.0, 0.0),
-                galley.size() + Vec2::new(4.0, 0.0),
-            ),
-            2.0,
-            Color32::from_black_alpha(170),
+        ui.add(
+            egui::Label::new(RichText::new(&tail).monospace().size(10.).color(theme::DIM))
+                .truncate(),
         );
-        ui.painter().galley(at, galley, theme::TEXT);
-        let w = w.on_hover_text(format!("{name}: {tail}"));
+        let w = w.hint(format!("{name}: {tail}"));
         if w.dragged() {
             row.seek = Some(seek);
         }
@@ -294,7 +297,7 @@ fn card(
     row: &mut Row,
     clip: Option<&ClipInfo>,
     peaks: Option<&[u8]>,
-    fade: f32,
+
     requests: &mut Vec<Request>,
 ) {
     let mut send = |action| {
@@ -328,7 +331,7 @@ fn card(
                         crate::emoji::glyph(ui, rect, e);
                     }
                     ui.add(egui::Label::new(RichText::new(name).strong()).truncate())
-                        .on_hover_text(name);
+                        .hint(name);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let state = match row.info.state {
                             PlaybackState::Playing => "Playing",
@@ -408,18 +411,13 @@ fn card(
                     {
                         send(Transport::Loop { on: !looping });
                     }
-                    if ui
-                        .button("Fade")
-                        .on_hover_text(format!("Fade out over {fade:.1} s and stop"))
-                        .clicked()
-                    {
-                        send(Transport::FadeOut { secs: fade as f64 });
-                    }
                     if Icon::Stop.button(ui, "Stop").clicked() {
                         send(Transport::Stop);
                     }
+                });
+                ui.vertical(|ui| {
                     let mut gain = row.gain.unwrap_or(row.info.gain_db);
-                    let g = ValueBar::db("Gain", &mut gain, -60.0, 24.0)
+                    let g = ValueBar::db("Gain", &mut gain, -24.0, 24.0)
                         .color(color)
                         .show(ui);
                     if g.dragged() {

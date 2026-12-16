@@ -99,17 +99,17 @@ fn creates_a_named_bank_and_drags_a_pad_to_it() {
         clips: vec![clip("")],
     });
     let mut ui = workspace(&link);
-    ui.get_by_label("New bank…").click();
+    ui.get_by_label("New collection…").click();
     ui.run_steps(2);
     let field = ui.get(
         By::new()
             .role(Role::TextInput)
-            .predicate(|n| n.placeholder() == Some("Bank name")),
+            .predicate(|n| n.placeholder() == Some("Collection name")),
     );
     field.click();
     field.type_text("Ambience");
     ui.run_steps(2);
-    ui.get_by_label("Create bank").click();
+    ui.get_by_label("Create collection").click();
     ui.run_steps(2);
     assert!(link.sent.borrow().contains(&Request::EditBoard {
         edit: BoardEdit::Create {
@@ -149,15 +149,16 @@ fn creates_a_named_bank_and_drags_a_pad_to_it() {
         clips: vec![clip("Ambience")],
     });
     ui.run_steps(2);
-    assert!(ui.query_by_label("Night ambience").is_none());
-    ui.get_by_label("Ambience").click();
+    ui.get_by_label("Night ambience"); // still in All sounds
+    ui.get(By::new().role(egui::accesskit::Role::Tab).label("Ambience"))
+        .click();
     ui.run_steps(2);
     ui.get_by_label("Night ambience").click();
     ui.run_steps(2);
     assert!(link.sent.borrow().contains(&Request::Play {
         clip: "bed".into(),
         gain_db: None,
-        board: None,
+        board: Some("board".into()),
     }));
 }
 
@@ -219,7 +220,7 @@ fn an_overlapping_pad_has_independent_transport_rows() {
 }
 
 #[test]
-fn the_deck_asks_for_waveforms_seeks_on_them_and_fades_instances() {
+fn the_deck_asks_for_waveforms_and_seeks_without_fades() {
     let link = Link::default();
     link.emit(Event::Clips {
         clips: vec![ClipInfo {
@@ -296,101 +297,61 @@ fn the_deck_asks_for_waveforms_seeks_on_them_and_fades_instances() {
         seeks[0]
     );
 
-    ui.get_all_by_label("Fade").next().unwrap().click();
-    ui.run_steps(2);
-    ui.get_by_label("Fade all").click();
-    ui.run_steps(2);
-    let fades: Vec<_> = link
-        .sent
-        .borrow()
-        .iter()
-        .filter_map(|r| match r {
-            Request::Transport {
-                playback,
-                action: Transport::FadeOut { secs },
-            } => Some((*playback, *secs)),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(fades, [(15, 2.0), (15, 2.0), (28, 2.0)]);
+    assert!(ui.query_by_label("Fade").is_none());
+    assert!(ui.query_by_label("Fade all").is_none());
 }
 
 #[test]
-fn next_play_level_is_added_to_the_pads_played_next() {
+fn start_paused_stages_the_next_sounds() {
     let link = Link::default();
     link.emit(Event::Clips {
         clips: vec![clip("")],
     });
     let mut ui = workspace(&link);
-    for _ in 0..10 {
-        ui.get_by_label("Next play").decrement_accesskit();
-        ui.run_steps(1);
-    }
+    ui.get_by_label("Start paused").click();
+    ui.run_steps(2);
     ui.get_by_label("Night ambience").click();
     ui.run_steps(2);
-    let plays: Vec<_> = link
-        .sent
-        .borrow()
-        .iter()
-        .filter_map(|r| match r {
-            Request::Play { gain_db, .. } => Some(*gain_db),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(plays.len(), 1);
-    let db = plays[0].expect("a level offset");
-    assert!(db < -1.0 && db > -10.0, "{db}");
+    assert!(link.sent.borrow().contains(&Request::PlayPaused {
+        clip: "bed".into(),
+        board: "board".into()
+    }));
+    assert!(
+        !link
+            .sent
+            .borrow()
+            .iter()
+            .any(|r| matches!(r, Request::Play { .. }))
+    );
 }
 
 #[test]
-fn a_value_bar_takes_a_typed_value_and_resets_with_ctrl_click() {
+fn favorites_filter_preserves_collection_membership() {
     let link = Link::default();
+    let mut first = clip("Nature");
+    first.favorite = Some(1);
+    let mut second = clip("Music");
+    second.id = "two".into();
+    second.name = "Second".into();
+    second.favorite = Some(0);
+    let mut third = clip("Music");
+    third.id = "three".into();
+    third.name = "Third".into();
+    link.emit(Event::Banks {
+        names: vec!["Music".into(), "Nature".into()],
+    });
     link.emit(Event::Clips {
-        clips: vec![clip("")],
+        clips: vec![first, second, third],
     });
     let mut ui = workspace(&link);
-    let bar = ui.get_by_label("Next play").rect().center();
-    // both clicks in one frame: a double-click
-    ui.input_mut().events.push(egui::Event::PointerMoved(bar));
-    for pressed in [true, false, true, false] {
-        ui.input_mut().events.push(egui::Event::PointerButton {
-            pos: bar,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
-    }
+    ui.get_by_label("Favorites").click_accesskit();
     ui.run_steps(2);
-    for n in ui.query_all(By::new().role(Role::TextInput)) {
-        eprintln!(
-            "input {:?} focused {}",
-            egui_kittest::kittest::NodeT::accesskit_node(&n).label(),
-            n.is_focused()
-        );
-    }
-    let field = ui.get_by_label("Next play value");
-    assert!(field.is_focused());
-    ui.key_press_modifiers(Modifiers::COMMAND, egui::Key::A);
-    ui.run_steps(1);
-    ui.get_by_label("Next play value").type_text("-4.5");
-    ui.run_steps(1);
-    ui.key_press(egui::Key::Enter);
+    ui.get_by_label("Night ambience");
+    ui.get_by_label("Second");
+    assert!(ui.query_by_label("Third").is_none());
+    ui.get_by_label("Music").click_accesskit();
     ui.run_steps(2);
-    ui.get_by_label("Night ambience").click();
-    ui.run_steps(2);
-    ui.get_by_label("Next play")
-        .click_modifiers(Modifiers::COMMAND);
-    ui.run_steps(2);
-    ui.get_by_label("Night ambience").click();
-    ui.run_steps(2);
-    let plays: Vec<_> = link
-        .sent
-        .borrow()
-        .iter()
-        .filter_map(|r| match r {
-            Request::Play { gain_db, .. } => Some(*gain_db),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(plays, [Some(-4.5), None]);
+    ui.get_by_label("Second");
+    ui.get_by_label("Third");
+    assert!(ui.query_by_label("Night ambience").is_none());
 }

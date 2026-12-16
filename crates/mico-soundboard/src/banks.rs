@@ -25,10 +25,12 @@ impl Soundboard {
                 if name.is_empty()
                     || name.len() > 128
                     || name.chars().any(char::is_control)
-                    || name.eq_ignore_ascii_case("Library")
+                    || ["Library", "Favorites", "All sounds", "Unsorted"]
+                        .iter()
+                        .any(|reserved| name.eq_ignore_ascii_case(reserved))
                     || next.banks.iter().any(|b| b.eq_ignore_ascii_case(name))
                 {
-                    return Err(Error::BadRequest("choose a unique bank name".into()));
+                    return Err(Error::BadRequest("choose a unique collection name".into()));
                 }
                 next.banks.push(name.into());
             }

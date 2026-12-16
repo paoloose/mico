@@ -30,6 +30,11 @@ pub struct Desktop {
     pub last_view: Option<crate::shell::View>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_board: Option<String>,
+    /// Per-node selections in the shared Sound Library.
+    pub collections: BTreeMap<String, String>,
+    pub player_sounds: BTreeMap<String, String>,
+    pub music_folders: Vec<std::path::PathBuf>,
+    pub start_paused: bool,
     pub theme: crate::theme::Palette,
     /// Module positions by node id. Modules without one are laid out automatically.
     pub routing: BTreeMap<String, NodePos>,
@@ -55,6 +60,10 @@ impl Default for Desktop {
             desktop_version: DESKTOP_VERSION,
             last_view: None,
             last_board: None,
+            collections: Default::default(),
+            player_sounds: Default::default(),
+            music_folders: vec![],
+            start_paused: false,
             theme: Default::default(),
             recording_folder: None,
             routing: BTreeMap::new(),
