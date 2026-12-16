@@ -63,7 +63,7 @@ before installing the first update.
 
 ### Your first call
 
-1. Choose a microphone in **Patch**. The meter follows your voice while the Microphone module is enabled. Turn off that module to release the input, or select **None**. **System default** follows device changes.
+1. Choose a microphone in **Studio**. The meter follows your voice while the Microphone module is enabled. Turn off that module to release the input, or select **None**. **System default** follows device changes.
 2. In your call app, select the input named on the **Mico Mic** card. **In use** means an app has opened the device. Watch the output meter to see whether audio is reaching it. The other app can still apply its own mute or noise suppression.
 3. Open **Sound Library**. You can add three offline starter clips from an empty board or drop in audio files. **Only me** plays up to five seconds through your selected playback device, outside the patch. Use headphones to avoid speaker bleed. Clicking the pad itself plays through the destinations shown on the board. The default board goes to both you and the call.
 
@@ -73,11 +73,13 @@ Find the guide under **Settings → Getting started**.
 
 Opening the window turns Mico on. Click the status at the bottom left for **Session details**, including devices, connection, latency, listeners and warnings.
 
-**Patch** is the starting workspace. Use **Add** to browse installed modules, star favorites or search for a sound by purpose. Hover an audio cable and choose **+** to insert an effect. A module’s **Connect to…** menu offers compatible destinations.
+**Studio** is the starting workspace. Use **Add** to browse installed modules, star favorites or search for a sound by purpose. Select an audio cable and choose **+** to insert an effect. A module’s **Connect to…** menu offers compatible destinations.
 
-**Patch** has two modes. Wire modules on **Canvas**, then switch to **Controls** to adjust sources, effects and outputs. Select a processor title to find it on the canvas. Choose **Open in window** to keep Controls alongside the canvas. **Mute voice** stops your microphone. **Mute output** on Mico Mic silences the call mix while local playback can continue. Add **Output** modules for other speakers or headphones. Each starts with **None** selected.
+**Scenes** saves a named copy of the modules, connections, layout, player selections and board collections. Select a name to review it. **Go live** applies it after playback and recording stop. **Previous studio** keeps the setup you left. The main microphone and playback device choices stay global.
 
-New profiles open in Patch. Mico remembers the last workspace and board. Closing Settings does not change the saved workspace.
+**Live Deck** opens compact controls for connected sources, processors and destinations in a separate window. It shares the same Scenes menu. **Mute voice** stops your microphone. **Mute output** on Mico Mic silences the call mix while local playback can continue. Add **Output** modules for other speakers or headphones. Each starts with **None** selected.
+
+New profiles open in Studio. Mico remembers the last workspace and board. Closing Settings does not change the saved workspace.
 
 If you upgrade while Mico is running, the window checks the daemon’s protocol before
 showing controls. Choose **Restart audio server** when you are ready to interrupt audio.
@@ -95,7 +97,7 @@ Resize patch cards using the right or bottom edge or the corner. Double-click a 
 to reset it. The Stereo meter magnifies quiet signals automatically without changing
 the audio level. The Spectrum view shows both channels from 20 Hz to 20 kHz.
 
-**Patch** is where sound goes. Every box is a *module*, and cables carry audio from an
+**Studio** is where sound goes. Every box is a *module*, and cables carry audio from an
 output dot to an input socket. Ports move to face their connections as you rearrange
 the modules. A fresh profile has three cables. Older patches keep their cable levels as visible Gain modules.
 
@@ -110,7 +112,7 @@ Try these routes.
 - *Hear yourself*: connect **Microphone → Playback**.
 - *Clips only you hear*: add a second **Soundboard** and connect it only to **Playback**.
   Select it under **Play through** in the Sound Library.
-- *Quieter clips in the call*: hover the **Soundboard → Mico Mic** cable, choose **+**,
+- *Quieter clips in the call*: select the **Soundboard → Mico Mic** cable, choose **+**,
   place a **Gain** module and lower its level. Your monitoring volume stays the same.
 - *Share an app*: add its **Application** module and connect it to **Mico Mic**.
 
@@ -151,8 +153,9 @@ the module it moves, and the control itself is locked there ("moved by LFO") and
 moving value; turned off, the control goes back to its own value.
 
 Drag from a free port or click two ports to connect them. Incompatible modules dim.
-Drag a connected tip to move that end. If several cables share a tip, hover the cable you
-want first. **Shift**+drag starts a new branch. Hover a cable and click the trash icon
+Drag from an output to create another connection. Pull a connected input to move its cable.
+Connect a Meter to the tap on Mico Mic or a playback output to inspect its mix after gain and before limiting.
+Select a cable to reveal its fixed controls. Click the trash icon
 to remove it, or right-click a port to disconnect all cables on that side of the port.
 Move an unconnected effect over a cable to see the new route before dropping it.
 Changes apply live. **Ctrl+Z** undoes and **Ctrl+Y** (or **Ctrl+Shift+Z**) redoes.
@@ -160,7 +163,7 @@ Changes apply live. **Ctrl+Z** undoes and **Ctrl+Y** (or **Ctrl+Shift+Z**) redoe
 | On the patch | |
 |---|---|
 | Pan | middle-drag, or hold **Space** and drag |
-| Zoom | **Ctrl**+scroll |
+| Zoom | **Ctrl**+scroll or the bottom-right zoom buttons |
 | Show everything | **Home** |
 | Go somewhere | click or drag on the minimap (bottom right, while modules are out of view) |
 | Select several | drag a box on empty space; **Shift** adds to the selection |
@@ -170,13 +173,13 @@ Changes apply live. **Ctrl+Z** undoes and **Ctrl+Y** (or **Ctrl+Shift+Z**) redoe
 | Duplicate / delete | **Ctrl+D**, or **Alt**+drag to carry a copy / **Delete** |
 | Value bars | drag horizontally, moving away vertically for finer steps (**Shift** for extra precision), double-click or **Enter** to type a value, **Ctrl**+click to reset, arrows when focused |
 
-Choose **Settings → Workspace → Color theme** for Mico, Classic (the original gold palette) or Glacier.
+Choose **Settings → Appearance → Color theme** for Mico, Classic (the original gold palette) or Glacier.
 The top-level `theme` key in `desktop.toml` accepts `"mico"`, `"classic"` or `"glacier"`.
 This file sits next to `config.toml` and also stores module positions, sizes, collapsed modules and the view.
 
-**Sound Library** brings your sounds together. Browse Music or open your own folders, then add the files you want. You can also drop files onto the window. Mico reads M4A and extracts audio from supported videos into a local copy. Some codecs require FFmpeg.
+**Sound Library** brings your sounds together. Use **Add sounds** to choose files or drop a folder to browse it. You can also drop files onto the window. Mico reads M4A and extracts audio from supported videos into a local copy. Some codecs require FFmpeg.
 
-Organize sounds in **collections**. Drag a pad to another pad to reorder it or to a collection header to move it. Click a header to fold its pads. Star a pad to include it in **Favorites** without moving it. Each **Soundboard** module can display a different collection. A library pad plays through the selected Soundboard, so keep at least one in your patch. **Only me** lets you audition sounds on the selected playback device without sending them to Mico Mic.
+Organize sounds in **collections**. Drag a pad to another pad to reorder it or to a collection header to move it. Click a header to fold its pads. Use the star instead of dragging to include a pad in **Favorites** without moving it. Each **Soundboard** module can display a different collection. A library pad plays through the selected Soundboard, so keep at least one in your patch. **Only me** lets you audition sounds on the selected playback device without sending them to Mico Mic.
 
 Use a **Player** for a backing track. Search across collections, select a sound and click the waveform to set its starting point silently. Choose Loop before pressing Play to repeat the track. Stop returns to the cue. Click the stop icon again to reset it. **Start paused** queues new Soundboard pads until you resume them. It does not affect Players.
 
@@ -184,7 +187,7 @@ Use a **Player** for a backing track. Search across collections, select a sound 
 
 - **Audio** controls the microphone channel, tempo and time signature.
 - **Plugins** lists installed plugins, scanned folders, **Rescan** and Mico Picks.
-- **Workspace** resets the patch layout without changing your connections.
+- **Appearance** resets the studio layout without changing your connections.
 - **Session** shows devices, latency, listening apps, warnings, diagnostics and logs.
 
 An **Application** module goes silent when its app stops playing and reconnects when it
