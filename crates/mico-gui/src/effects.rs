@@ -146,7 +146,7 @@ impl MicoApp {
             .map_or(f32::NEG_INFINITY, |m| m.input_rms)
     }
 
-    fn param_row(&mut self, ui: &mut Ui, e_idx: usize, p_idx: usize) {
+    pub(crate) fn param_row(&mut self, ui: &mut Ui, e_idx: usize, p_idx: usize) {
         let e = &self.fx.effects[e_idx];
         let id = e.id.clone();
         let p: ParamInfo = e.params[p_idx].clone();

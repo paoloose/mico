@@ -1,6 +1,6 @@
-//! Daily controls for the same nodes and links as Patch. No separate mixer state.
-use crate::theme::Hint as _;
+//! The detached Live Deck controls the running Studio graph.
 use crate::{MicoApp, shell::View, theme, widgets::meter};
+use crate::{icons::Icon, theme::Hint as _};
 use egui::{RichText, Ui};
 use mico_graph::{CALL, Endpoint, Graph, Group, HEADPHONES, MIC, Node, NodeKind};
 use mico_ipc::{Meters, NodePatch, Request};
@@ -8,7 +8,6 @@ use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub(crate) struct MixState {
-    expanded: std::collections::BTreeSet<String>,
     pub focus: Option<String>,
     pub detached: bool,
     sample: Option<Instant>,
@@ -79,6 +78,33 @@ fn connected(g: &Graph, n: &Node) -> bool {
         .any(|dest| start == dest.id || g.links_from(start).any(|l| g.reaches(&l.from, &dest.id)))
 }
 
+// Preserve vendor ordering within each priority without sorting hundreds of
+// parameters or allocating new lowercase names on every frame.
+fn live_params(params: &[mico_ipc::ParamInfo]) -> [Option<usize>; 2] {
+    let mut chosen = [None; 2];
+    let mut count = 0;
+    for rank in 0..=2 {
+        for (i, p) in params.iter().enumerate() {
+            let matches = |words: &[&str]| words.iter().any(|s| s.eq_ignore_ascii_case(&p.name));
+            let priority = if matches(&["mix", "threshold", "pitch", "wet"]) {
+                0
+            } else if matches(&["formant", "feedback", "ratio", "delay", "reverb"]) {
+                1
+            } else {
+                2
+            };
+            if priority == rank {
+                chosen[count] = Some(i);
+                count += 1;
+                if count == 2 {
+                    return chosen;
+                }
+            }
+        }
+    }
+    chosen
+}
+
 impl MicoApp {
     fn toggle_mix(&mut self, ui: &mut Ui, n: &Node, label: &str) {
         let Some(active) = self
@@ -106,16 +132,19 @@ impl MicoApp {
         } else {
             format!("{verb} {label}")
         };
-        let mut button = egui::Button::new(RichText::new(text).color(if active {
-            theme::TEXT
+        let icon = if n.kind.bypasses() {
+            Icon::Power
+        } else if active {
+            Icon::Speaker
         } else {
-            theme::FOCUS
-        }))
-        .min_size(egui::vec2(0., 30.));
-        if !active {
-            button = button.stroke(egui::Stroke::new(1., theme::FOCUS));
-        }
-        if ui.add_enabled(!pending, button).clicked() {
+            Icon::Muted
+        };
+        let tint = if active { theme::TEXT } else { theme::WARN };
+        if ui
+            .add_enabled_ui(!pending, |ui| icon.mini(ui, &text, tint))
+            .inner
+            .clicked()
+        {
             let r = self.patch.set_node(
                 &n.id,
                 NodePatch {
@@ -133,181 +162,97 @@ impl MicoApp {
             ui.spinner();
             return;
         };
-        let compact = ui.available_width() < 730.;
-        let outputs: Vec<_> = destinations(&g).collect();
-        let extra = if outputs.iter().any(|n| self.mix.expanded.contains(&n.id)) {
-            108.
-        } else {
-            0.
-        };
-        let reserve = (extra + outputs.len() as f32 * if compact { 90. } else { 72. } + 22.)
-            .min(ui.available_height() * 0.55);
-        let height = (ui.available_height() - reserve).max(44.);
-        egui::ScrollArea::vertical()
-            .id_salt("live-sources")
-            .max_height(height)
-            .auto_shrink([false, false])
+        egui::Frame::new()
+            .fill(egui::Color32::from_rgb(9, 9, 11))
+            .inner_margin(8)
             .show(ui, |ui| {
-                ui.set_width(ui.available_width());
+                ui.set_min_size(ui.available_size());
+                ui.spacing_mut().item_spacing = egui::vec2(6., 4.);
                 ui.horizontal(|ui| {
-                    ui.label(theme::caption("SOURCES"));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if g.boards().any(|b| !self.now_playing.ids(&b.id).is_empty())
-                            && ui.button("Stop all playback").clicked()
-                        {
-                            self.link.send(Request::StopAll);
-                        }
-                    });
+                    self.scenes_menu(ui);
+                    if g.boards().any(|b| !self.now_playing.ids(&b.id).is_empty())
+                        && Icon::Stop
+                            .mini(ui, "Stop all playback", theme::TEXT)
+                            .clicked()
+                    {
+                        self.link.send(Request::StopAll);
+                    }
                 });
-                if let Some(w) = self
-                    .status
-                    .as_ref()
-                    .and_then(|s| s.warnings.first())
-                    .cloned()
-                    .or_else(|| self.echo_warning())
-                    && ui.button(RichText::new(w).color(theme::WARN)).clicked()
-                {
-                    self.session_open = true;
-                }
-                for n in g.nodes.iter().filter(|n| source(n) && connected(&g, n)) {
-                    ui.separator();
-                    ui.push_id(&n.id, |ui| self.channel(ui, &g, n, compact));
-                }
-                if !g.nodes.iter().any(|n| source(n) && connected(&g, n))
-                    && ui.button("Add sources in Patch").clicked()
-                {
-                    self.view = View::Patch;
-                }
-                let modules: Vec<_> = g
+                let outputs: Vec<_> = destinations(&g).collect();
+                let inputs: Vec<_> = g
+                    .nodes
+                    .iter()
+                    .filter(|n| source(n) && connected(&g, n))
+                    .collect();
+                let processors: Vec<_> = g
                     .order()
                     .unwrap_or_default()
                     .into_iter()
-                    .map(|index| &g.nodes[index])
+                    .map(|i| &g.nodes[i])
                     .filter(|n| {
-                        !source(n)
-                            && n.kind.group() != Group::Outputs
-                            && !matches!(n.kind, NodeKind::Add | NodeKind::Note { .. })
+                        matches!(
+                            n.kind,
+                            NodeKind::Plugin { .. }
+                                | NodeKind::Gain { .. }
+                                | NodeKind::Pan { .. }
+                                | NodeKind::Vocoder { .. }
+                                | NodeKind::Mix
+                        ) && !source(n)
                             && connected(&g, n)
                     })
                     .collect();
-                if !modules.is_empty() {
-                    ui.add_space(14.);
-                    ui.label(theme::caption("PATCH CONTROLS"));
-                    ui.add_space(4.);
-                    let gap = ui.spacing().item_spacing.x;
-                    let cols = ((ui.available_width() + gap) / (312. + gap))
-                        .floor()
-                        .clamp(1., 4.) as usize;
-                    let width = ((ui.available_width() + gap) / cols as f32 - gap).floor();
-                    for line in modules.chunks(cols) {
-                        ui.horizontal_top(|ui| {
-                            for n in line {
-                                ui.push_id(&n.id, |ui| {
-                                    ui.vertical(|ui| self.processor_card(ui, &g, n, width));
-                                });
-                            }
-                        });
-                        ui.add_space(4.);
-                    }
-                }
-            });
-        egui::Frame::new()
-            .fill(theme::CARD)
-            .inner_margin(8)
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
                 egui::ScrollArea::vertical()
-                    .id_salt("live-outputs")
-                    .max_height((reserve - 16.).max(40.))
+                    .id_salt("deck-outputs")
+                    .max_height((ui.available_height() * 0.4).max(76.))
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| self.deck_group(ui, &g, "Outputs", &outputs));
+                egui::ScrollArea::vertical()
+                    .id_salt("deck-sources")
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        for (index, n) in outputs.iter().enumerate() {
-                            if index > 0 {
-                                ui.separator();
-                            }
-                            ui.push_id(&n.id, |ui| self.channel(ui, &g, n, compact));
-                        }
+                        self.deck_group(ui, &g, "Sources", &inputs);
+                        self.deck_group(ui, &g, "Processing", &processors);
                     });
-            });
-    }
-    fn processor_card(&mut self, ui: &mut Ui, graph: &Graph, n: &Node, width: f32) {
-        ui.set_width(width);
-        egui::Frame::new()
-            .fill(theme::CARD)
-            .corner_radius(theme::RADIUS)
-            .stroke(egui::Stroke::new(1., theme::LINE))
-            .inner_margin(10)
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                let name = self.title(n);
-                let tint = theme::node_color(&n.kind);
-                ui.horizontal(|ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        self.toggle_mix(
-                            ui,
-                            n,
-                            if n.kind.bypasses() {
-                                "effect"
-                            } else {
-                                "module"
-                            },
-                        );
-                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            if ui
-                                .add(
-                                    egui::Button::new(RichText::new(&name).strong().color(tint))
-                                        .truncate()
-                                        .frame(false),
-                                )
-                                .hint(format!("Show {name} on canvas"))
-                                .clicked()
-                            {
-                                self.jump_to(&n.id);
-                            }
-                        });
-                    });
-                });
-                self.node_health(ui, n);
-                self.module_body(ui, graph, n);
             });
     }
 
-    fn channel(&mut self, ui: &mut Ui, g: &Graph, n: &Node, compact: bool) {
+    fn deck_group(&mut self, ui: &mut Ui, graph: &Graph, title: &str, nodes: &[&Node]) {
+        if nodes.is_empty() {
+            return;
+        }
+        ui.add_space(3.);
+        ui.label(theme::caption(title));
+        let gap = ui.spacing().item_spacing.x;
+        let count = (((ui.available_width() + gap) / (270. + gap)).floor() as usize)
+            .clamp(1, 3)
+            .min(nodes.len());
+        let width = ((ui.available_width() + gap) / count as f32 - gap).floor();
+        for line in nodes.chunks(count) {
+            ui.horizontal_top(|ui| {
+                for n in line {
+                    ui.push_id(&n.id, |ui| {
+                        ui.vertical(|ui| {
+                            ui.set_width(width);
+                            egui::Frame::new()
+                                .fill(egui::Color32::from_rgb(23, 23, 27))
+                                .inner_margin(egui::Margin::symmetric(7, 4))
+                                .corner_radius(5)
+                                .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    self.deck_strip(ui, graph, n);
+                                });
+                        });
+                    });
+                }
+            });
+        }
+    }
+
+    fn deck_strip(&mut self, ui: &mut Ui, g: &Graph, n: &Node) {
         let id = n.id.as_str();
+        let label = self.title(n);
         let output = n.kind.group() == Group::Outputs;
         let tint = theme::node_color(&n.kind);
-        let name = match id {
-            MIC => "My microphone".into(),
-            CALL => "Mico Mic".into(),
-            _ => self.title(n),
-        };
-        let status = self.status.as_ref();
-        let mut sub = match id {
-            CALL if self.virtual_mic_unavailable() => "Device unavailable".into(),
-            CALL => status.map_or_else(
-                || "Connecting…".into(),
-                |s| {
-                    if s.consumers == 0 {
-                        "Ready".into()
-                    } else if s.mic_listeners.is_empty() {
-                        "In use".into()
-                    } else {
-                        s.mic_listeners.join(", ")
-                    }
-                },
-            ),
-            HEADPHONES => status
-                .and_then(|s| s.monitor.as_ref())
-                .map_or("No device".into(), |m| m.description.clone()),
-            _ if output => match &n.kind {
-                NodeKind::Output {
-                    device: Some(device),
-                    ..
-                } => self.output_name(device),
-                _ => String::new(),
-            },
-            _ => self.route_text(g, id),
-        };
         let level = if !self.mix.fresh() {
             Default::default()
         } else {
@@ -320,148 +265,122 @@ impl MicoApp {
                     .unwrap_or_default(),
             }
         };
-        if level.peak >= 0. {
-            sub = format!("Clipping · {sub}");
-        }
-        if id == MIC
-            && let Some(device) = status.and_then(|s| s.mic.as_ref())
-        {
-            sub = format!("{}  ·  {sub}", device.description);
-        }
-        let width = ui.available_width();
-        let controls = |app: &mut Self, ui: &mut Ui, w: f32| {
-            let split = if n.gain_db().is_some() { 0.40 } else { 0.98 };
-            ui.allocate_ui(egui::vec2(w * split, 22.), |ui| {
-                meter(ui, level.peak, level.rms, &format!("{name} signal"), 8.);
-            });
-            if n.gain_db().is_none() {
-                return;
-            }
-            ui.allocate_ui(egui::vec2(w * 0.60 - 12., 22.), |ui| {
-                app.gain_bar(ui, n, "Level")
-            });
-        };
-        ui.add_space(5.);
         ui.horizontal(|ui| {
-            ui.set_height(42.);
-            let label_w = if compact { width - 168. } else { width * 0.30 };
+            let role = match id {
+                MIC => "voice",
+                CALL => "output",
+                HEADPHONES => "local",
+                _ if output => "output",
+                _ if source(n) => "source",
+                _ => "effect",
+            };
+            self.toggle_mix(ui, n, role);
+            let remaining = ui.available_width();
+            let title_width = if n.gain_db().is_some() {
+                (remaining * 0.4).min(166.)
+            } else {
+                remaining
+            };
             ui.allocate_ui_with_layout(
-                egui::vec2(label_w, 42.),
-                egui::Layout::top_down(egui::Align::Min),
+                egui::vec2(title_width, 24.),
+                egui::Layout::left_to_right(egui::Align::Center),
                 |ui| {
-                    ui.set_width(label_w);
-                    ui.horizontal(|ui| {
-                        if let NodeKind::Application { application, .. } = &n.kind {
-                            self.app_icons.show(ui, application);
-                        }
-                        if let NodeKind::Output { device, .. } = &n.kind {
-                            ui.add(self.output_icon(device.as_deref()).image(ui, tint, 17.));
-                        }
-                        if self.capturing(id) {
-                            ui.colored_label(theme::LIVE, "● REC");
-                        }
-                        if matches!(id, MIC | CALL) {
-                            self.mic_icon(ui, n, g, &name);
-                        }
-                        let open = self.mix.expanded.contains(id);
-                        let icon = if open {
-                            crate::icons::Icon::Collapse
-                        } else {
-                            crate::icons::Icon::Expand
-                        };
-                        let toggle = ui.add(
-                            egui::Button::image_and_text(
-                                icon.image(ui, theme::DIM, 14.),
-                                RichText::new(&name).size(15.).strong().color(tint),
-                            )
-                            .frame(false)
-                            .truncate(),
-                        );
-                        if toggle
-                            .hint(if open {
-                                "Hide controls"
-                            } else {
-                                "Show controls"
-                            })
-                            .clicked()
-                            && !self.mix.expanded.remove(id)
-                        {
-                            self.mix.expanded.insert(id.into());
-                        }
-                    });
-                    ui.add(
-                        egui::Label::new(RichText::new(&sub).size(11.).color(
-                            if level.peak >= 0. {
-                                theme::WARN
+                    ui.set_width(title_width);
+                    if let NodeKind::Output { device, .. } = &n.kind {
+                        ui.add(self.output_icon(device.as_deref()).image(ui, tint, 14.));
+                    }
+                    if ui
+                        .add(
+                            egui::Button::new(RichText::new(&label).strong().color(if n.enabled {
+                                tint
                             } else {
                                 theme::DIM
-                            },
-                        ))
-                        .truncate(),
-                    )
-                    .hint(&sub);
+                            }))
+                            .frame(false)
+                            .truncate(),
+                        )
+                        .hint(format!("Show {label} in Studio"))
+                        .clicked()
+                    {
+                        self.jump_to(id);
+                    }
                 },
             );
-            if !compact {
-                controls(self, ui, width - label_w - 182.);
+            if n.gain_db().is_some() {
+                self.gain_bar(ui, n, "Level");
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.menu_button("•••", |ui| {
-                    if ui.button("Show on canvas").clicked() {
-                        self.jump_to(id);
-                        ui.close();
+        });
+        if n.gain_db().is_some() {
+            meter(ui, level.peak, level.rms, &format!("{label} signal"), 4.);
+        }
+        self.node_health(ui, n);
+        match &n.kind {
+            NodeKind::Pan { .. } => self.module_body(ui, g, n),
+            NodeKind::Plugin { .. } => {
+                if let Some(index) = self.fx.effects.iter().position(|e| e.id == id) {
+                    let params = &self.fx.effects[index].params;
+                    let keys = live_params(params);
+                    for i in keys.into_iter().flatten() {
+                        ui.push_id(i, |ui| self.param_row(ui, index, i));
                     }
-                    if ui.button("Reset level").clicked() {
-                        let req = self.patch.set_node(
-                            id,
-                            NodePatch {
-                                gain_db: Some(0.),
-                                ..Default::default()
-                            },
-                        );
-                        self.send(req);
-                        self.patch.end_gesture();
-                        ui.close();
+                }
+            }
+            NodeKind::Player { .. } => {
+                if let Some(clip) = self
+                    .desktop
+                    .player_sounds
+                    .get(id)
+                    .and_then(|key| self.clips.iter().find(|c| &c.id == key && c.loaded))
+                {
+                    for request in self.now_playing.track(ui, id, clip) {
+                        self.link.send(request);
                     }
-                    if n.kind.recordable()
-                        && ui
-                            .add_enabled(
-                                self.recorder.take.is_none(),
-                                egui::Button::new("Record output"),
-                            )
-                            .clicked()
-                    {
-                        self.start_take(id);
-                        ui.close();
+                }
+            }
+            NodeKind::Soundboard { .. } => {
+                let collection = self
+                    .desktop
+                    .collections
+                    .get(id)
+                    .map(String::as_str)
+                    .filter(|key| self.board.filters().any(|c| c == *key))
+                    .unwrap_or_else(|| {
+                        if self.clips.iter().any(|c| c.favorite.is_some()) {
+                            crate::board::FAVORITES
+                        } else {
+                            ""
+                        }
+                    });
+                let mut clips: Vec<_> = self
+                    .clips
+                    .iter()
+                    .filter(|c| c.loaded && crate::board::Board::in_collection(c, collection))
+                    .collect();
+                if collection == crate::board::FAVORITES {
+                    clips.sort_by_key(|c| c.favorite);
+                }
+                if clips.is_empty() {
+                    return;
+                }
+                let mut trigger = None;
+                ui.horizontal(|ui| {
+                    let limit = (ui.available_width() / 65.).floor().clamp(1., 8.) as usize;
+                    let width = (ui.available_width() / limit as f32) - ui.spacing().item_spacing.x;
+                    for clip in clips.into_iter().take(limit) {
+                        let b = egui::Button::selectable(clip.playing, &clip.name).truncate();
+                        if ui.add_sized([width, 22.], b).hint(&clip.name).clicked() {
+                            trigger = Some(clip.id.clone());
+                        }
                     }
                 });
-                self.toggle_mix(
-                    ui,
-                    n,
-                    match id {
-                        MIC => "voice",
-                        CALL => "output",
-                        HEADPHONES => "local",
-                        _ if output => "output",
-                        _ => "source",
-                    },
-                );
-            });
-        });
-        if compact {
-            ui.horizontal(|ui| controls(self, ui, width));
-        }
-        if self.mix.expanded.contains(id) {
-            ui.indent("controls", |ui| {
-                if self.capturing(id) {
-                    self.capture_strip(ui, id);
+                if let Some(clip) = trigger {
+                    self.play_sound(&clip, id);
                 }
-                self.node_health(ui, n);
-                self.module_body(ui, g, n);
-            });
+            }
+            _ => {}
         }
-        ui.add_space(4.);
     }
+
     pub(crate) fn jump_to(&mut self, id: &str) {
         self.patch.selected = [id.to_owned()].into();
         self.patch.cable = None;
