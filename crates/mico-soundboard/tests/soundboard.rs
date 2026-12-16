@@ -607,3 +607,23 @@ fn video_import_keeps_only_seekable_local_audio() {
         assert!(!path.exists());
     }
 }
+
+#[test]
+fn staged_clip_is_silent_until_resumed() {
+    use mico_core::engine::{Command, PlaybackOp};
+    let mut r = Rig::new();
+    let id = r.import("song", 0.2);
+    r.sb.cue(&mut r.ctl, &id, "board", 1).unwrap();
+    r.run(100);
+    assert_eq!(r.mic_peak, 0.);
+    assert_eq!(r.monitor_peak, 0.);
+    assert!(r.sb.info(&id).unwrap().playing);
+    r.ctl
+        .send(Command::Playback {
+            playback: 1,
+            op: PlaybackOp::Resume,
+        })
+        .unwrap();
+    r.run(25);
+    assert!(r.mic_peak > 0.1);
+}

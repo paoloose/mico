@@ -102,10 +102,12 @@ impl Playbacks {
     }
 
     /// Whether a clip has instances that are not on their way out.
-    pub fn live(&self, clip: &str) -> bool {
-        self.items
-            .values()
-            .any(|i| i.clip == clip && i.state != PlaybackState::Stopping)
+    pub fn live(&self, clip: &str, board: Option<&str>) -> bool {
+        self.items.values().any(|i| {
+            i.clip == clip
+                && board.is_none_or(|b| b == i.board)
+                && i.state != PlaybackState::Stopping
+        })
     }
 
     pub fn started(&mut self, id: PlaybackId, s: Started) {
@@ -299,6 +301,27 @@ impl Controller {
         }
     }
 
+    pub(super) fn request_play_paused(
+        &mut self,
+        rid: u64,
+        clip: &str,
+        board: &str,
+    ) -> ServerEnvelope {
+        let id = self.playbacks.allocate();
+        match self.soundboard.cue(&mut self.engine, clip, board, id) {
+            Ok(PlayOutcome::Started(s)) => {
+                self.playbacks.started(id, s);
+                if let Some(item) = self.playbacks.items.get_mut(&id) {
+                    item.state = PlaybackState::Paused;
+                }
+                self.broadcast_playbacks();
+                ServerEnvelope::ok(rid, Response::Played { playback: Some(id) })
+            }
+            Ok(PlayOutcome::Toggled(_)) => unreachable!("cue always creates a new instance"),
+            Err(e) => clip_error(rid, e),
+        }
+    }
+
     /// The state of instance `id`, while it exists.
     pub(super) fn playback_info(&self, id: PlaybackId) -> Option<PlaybackInfo> {
         self.playbacks.items.get(&id).map(|i| i.info(id))
@@ -316,7 +339,7 @@ impl Controller {
         let r = self
             .soundboard
             .play(&mut self.engine, clip, gain_db, board, id, &|c| {
-                playbacks.live(c)
+                playbacks.live(c, board)
             });
         match r {
             Ok(PlayOutcome::Started(s)) => {
@@ -325,12 +348,15 @@ impl Controller {
                 Ok(Some(id))
             }
             Ok(PlayOutcome::Toggled(clip)) => {
-                let key = self.playbacks.items.values().find(|i| i.clip == clip);
-                if let Some(k) = key.map(|i| i.key)
-                    && self.playbacks.stopping(Some(k))
+                for item in self
+                    .playbacks
+                    .items
+                    .values_mut()
+                    .filter(|i| i.clip == clip && board.is_none_or(|b| b == i.board))
                 {
-                    self.broadcast_playbacks();
+                    item.state = PlaybackState::Stopping;
                 }
+                self.broadcast_playbacks();
                 Ok(None)
             }
             Err(e) => Err(e),
@@ -475,7 +501,7 @@ mod tests {
         let b = p.allocate();
         p.started(b, started("x", 1));
         assert_ne!(a, b);
-        assert!(p.live("x") && !p.live("y"));
+        assert!(p.live("x", None) && !p.live("y", None));
 
         assert_eq!(p.transport(a, &Transport::Pause), Ok(PlaybackOp::Pause));
         assert_eq!(
@@ -508,7 +534,7 @@ mod tests {
             Err((ErrorCode::PlaybackNotFound, _))
         ));
         assert!(p.stopping(Some(VoiceKey(1))));
-        assert!(!p.live("x"));
+        assert!(!p.live("x", None));
         let c = p.allocate();
         assert!(c > b);
     }

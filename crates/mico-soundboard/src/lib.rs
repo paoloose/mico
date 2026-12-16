@@ -921,6 +921,29 @@ impl Soundboard {
         playback: PlaybackId,
         live: &dyn Fn(&str) -> bool,
     ) -> Result<PlayOutcome, Error> {
+        self.trigger(engine, key, gain_db, board, playback, Some(live))
+    }
+
+    /// Stages an independent instance at frame zero without sending any audio.
+    pub fn cue(
+        &self,
+        engine: &mut EngineController,
+        key: &str,
+        board: &str,
+        playback: PlaybackId,
+    ) -> Result<PlayOutcome, Error> {
+        self.trigger(engine, key, None, Some(board), playback, None)
+    }
+
+    fn trigger(
+        &self,
+        engine: &mut EngineController,
+        key: &str,
+        gain_db: Option<f32>,
+        board: Option<&str>,
+        playback: PlaybackId,
+        live: Option<&dyn Fn(&str) -> bool>,
+    ) -> Result<PlayOutcome, Error> {
         let entry = self.library.find(key).ok_or_else(|| not_found(key))?;
         let Some(l) = self.clips.get(&entry.id) else {
             return Err(Error::NotFound(format!(
@@ -928,10 +951,18 @@ impl Soundboard {
                 entry.name
             )));
         };
-        let retrigger = retrigger(&entry.retrigger);
-        if retrigger == Retrigger::Toggle && live(&entry.id) {
+        let (board, slot) = self.board_slot(board.unwrap_or(&entry.board))?;
+        let retrigger = if live.is_some() {
+            retrigger(&entry.retrigger)
+        } else {
+            Retrigger::Cue
+        };
+        if retrigger == Retrigger::Toggle && live.is_some_and(|f| f(&entry.id)) {
             engine
-                .send(Command::Stop { key: l.key })
+                .send(Command::StopOnBoard {
+                    key: l.key,
+                    board: slot,
+                })
                 .map_err(|_| Error::Busy)?;
             return Ok(PlayOutcome::Toggled(entry.id.clone()));
         }
@@ -957,7 +988,7 @@ impl Soundboard {
             }
         };
         let gain_db = entry.gain_db + gain_db.unwrap_or(0.0);
-        let (board, slot) = self.board_slot(board.unwrap_or(&entry.board))?;
+
         let cmd = Command::Play {
             key: l.key,
             playback,

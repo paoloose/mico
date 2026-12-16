@@ -127,6 +127,7 @@ impl Voice {
         source: Source,
         gain: f32,
         board: u8,
+        paused: bool,
     ) {
         self.env = SmoothedGain::new(1.0);
         match &source {
@@ -157,7 +158,10 @@ impl Voice {
         self.playback = playback;
         self.pos = 0;
         self.stopping = false;
-        self.paused = false;
+        self.paused = paused;
+        if paused {
+            self.env.set_now(0.0);
+        }
         self.looping = false;
         self.pending_seek = None;
         self.buffering = false;

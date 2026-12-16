@@ -71,6 +71,8 @@ pub enum Retrigger {
     Restart,
     /// Start another instance on top of the playing one.
     Overlap,
+    /// Create a silent, paused instance at frame zero, leaving other voices alone.
+    Cue,
     /// Stop the playing instance and do not start a new one.
     Toggle,
 }
@@ -91,6 +93,10 @@ pub enum Command {
     },
     Stop {
         key: VoiceKey,
+    },
+    StopOnBoard {
+        key: VoiceKey,
+        board: u8,
     },
     StopAll,
     /// Changes one playback instance.
@@ -141,6 +147,11 @@ impl std::fmt::Debug for Command {
                 .field("board", board)
                 .finish(),
             Command::Stop { key } => f.debug_struct("Stop").field("key", key).finish(),
+            Command::StopOnBoard { key, board } => f
+                .debug_tuple("StopOnBoard")
+                .field(key)
+                .field(board)
+                .finish(),
             Command::StopAll => f.write_str("StopAll"),
             Command::Playback { playback, op } => f
                 .debug_struct("Playback")

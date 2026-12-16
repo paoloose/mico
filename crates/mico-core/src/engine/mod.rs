@@ -533,6 +533,15 @@ impl EngineRt {
                         v.stop(STOP_FADE_FRAMES);
                     }
                 }
+                Command::StopOnBoard { key, board } => {
+                    for v in self
+                        .voices
+                        .iter_mut()
+                        .filter(|v| v.is_live() && v.key == key && v.board == board)
+                    {
+                        v.stop(STOP_FADE_FRAMES);
+                    }
+                }
                 Command::StopAll => {
                     for v in self.voices.iter_mut() {
                         v.stop(STOP_FADE_FRAMES);
@@ -582,24 +591,27 @@ impl EngineRt {
         retrigger: Retrigger,
         board: u8,
     ) {
-        let already = self.voices.iter().any(|v| v.is_live() && v.key == key);
+        let already = self
+            .voices
+            .iter()
+            .any(|v| v.is_live() && v.key == key && v.board == board);
         match retrigger {
             Retrigger::Restart => {
                 for v in self
                     .voices
                     .iter_mut()
-                    .filter(|v| v.is_live() && v.key == key)
+                    .filter(|v| v.is_live() && v.key == key && v.board == board)
                 {
                     v.stop(STOP_FADE_FRAMES);
                 }
             }
-            Retrigger::Overlap => {}
+            Retrigger::Overlap | Retrigger::Cue => {}
             Retrigger::Toggle => {
                 if already {
                     for v in self
                         .voices
                         .iter_mut()
-                        .filter(|v| v.is_live() && v.key == key)
+                        .filter(|v| v.is_live() && v.key == key && v.board == board)
                     {
                         v.stop(STOP_FADE_FRAMES);
                     }
@@ -642,7 +654,15 @@ impl EngineRt {
         let id = self.next_voice_id;
         self.next_voice_id += 1;
         let gain = if gain.is_finite() { gain.max(0.0) } else { 0.0 };
-        slot.start(key, id, playback, source, gain, board);
+        slot.start(
+            key,
+            id,
+            playback,
+            source,
+            gain,
+            board,
+            retrigger == Retrigger::Cue,
+        );
         self.emit(Event::VoiceStarted {
             key,
             voice: id,
