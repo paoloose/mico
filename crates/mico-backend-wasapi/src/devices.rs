@@ -117,6 +117,29 @@ fn property(d: &IMMDevice, key: &PROPERTYKEY) -> String {
     }
 }
 
+fn device_kind(d: &IMMDevice) -> mico_backend::DeviceKind {
+    use mico_backend::DeviceKind;
+    use windows::Win32::Media::Audio::{
+        DigitalAudioDisplayDevice, EndpointFormFactor, Headphones, Headset, Microphone,
+        PKEY_AudioEndpoint_FormFactor, Speakers,
+    };
+    let factor = property(d, &PKEY_AudioEndpoint_FormFactor)
+        .parse::<i32>()
+        .ok()
+        .map(EndpointFormFactor);
+    if factor == Some(Headphones) || factor == Some(Headset) {
+        DeviceKind::Headphones
+    } else if factor == Some(Speakers) {
+        DeviceKind::Speakers
+    } else if factor == Some(Microphone) {
+        DeviceKind::Microphone
+    } else if factor == Some(DigitalAudioDisplayDevice) {
+        DeviceKind::Display
+    } else {
+        DeviceKind::Unknown
+    }
+}
+
 fn endpoint(d: &IMMDevice) -> Option<Endpoint> {
     let flow = match d.cast::<IMMEndpoint>().ok().and_then(|e| {
         // SAFETY: a live endpoint.
@@ -132,6 +155,7 @@ fn endpoint(d: &IMMDevice) -> Option<Endpoint> {
     };
     Some(Endpoint {
         id: id_of(d)?,
+        kind: device_kind(d),
         name: property(d, &PKEY_Device_FriendlyName),
         flow,
         enumerator: property(d, &enumerator_key),

@@ -536,11 +536,13 @@ pub struct Device {
     pub class: String,
     pub api: String,
     pub is_default: bool,
+    #[serde(default, skip_serializing_if = "mico_graph::DeviceKind::unknown")]
+    pub kind: mico_graph::DeviceKind,
 }
 
 impl Device {
     pub fn is_bluetooth(&self) -> bool {
-        self.api.starts_with("bluez") || self.name.starts_with("bluez_")
+        self.api.starts_with("bluez") || self.api == "bluetooth" || self.name.starts_with("bluez_")
     }
 }
 

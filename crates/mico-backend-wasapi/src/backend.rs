@@ -190,10 +190,15 @@ impl State {
                 }),
             }
         }
-        let monitor = plan.monitor.as_ref().map(|d| d.name.clone());
+        let active = plan.monitor.as_ref().filter(|d| {
+            self.monitor
+                .as_ref()
+                .is_some_and(|stream| stream.key == d.name)
+        });
+        let monitor = active.map(|d| d.name.clone());
         if self.reported.monitor.as_ref() != Some(&monitor) {
             self.reported.monitor = Some(monitor);
-            self.emit(BackendEvent::MonitorConnected(plan.monitor.clone()));
+            self.emit(BackendEvent::MonitorConnected(active.cloned()));
         }
     }
 
@@ -319,12 +324,12 @@ impl State {
             self.emit(BackendEvent::VirtualMicAvailable(available));
         }
         self.apply_mic(&plan);
+        self.apply_monitor(&plan);
         self.report(
             &plan,
             if available { consumers } else { 0 },
             if available { listeners } else { Vec::new() },
         );
-        self.apply_monitor(&plan);
         let routes = self
             .cfg
             .output_routes(&plan.devices, self.snapshot.default_render.as_deref());
@@ -332,7 +337,8 @@ impl State {
             &mut self.tick_ctl,
             routes,
             |stream| !stream.is_finished(),
-            |target, side| {
+            |route, side| {
+                let target = &route.target;
                 crate::streams::render(target, side)
                     .inspect_err(
                         |e| tracing::warn!(error = %e, device = %target, "cannot open output"),

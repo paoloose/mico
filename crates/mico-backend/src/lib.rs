@@ -20,7 +20,7 @@ pub mod rt;
 
 use serde::{Deserialize, Serialize};
 
-pub use mico_graph::Application;
+pub use mico_graph::{Application, DeviceKind};
 
 /// Which audio server implementation is in use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -73,6 +73,8 @@ pub struct DeviceInfo {
     /// Driver API (`alsa`, `bluez5`, ...), empty if unknown.
     pub api: String,
     pub is_default: bool,
+    #[serde(default)]
+    pub kind: DeviceKind,
 }
 
 impl DeviceInfo {
@@ -288,6 +290,7 @@ mod tests {
             class,
             api: api.into(),
             is_default: false,
+            kind: DeviceKind::Unknown,
         }
     }
 

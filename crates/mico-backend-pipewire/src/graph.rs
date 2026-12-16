@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use mico_backend::rt::{MonitorSide, TickControl};
 use mico_backend::{
-    BackendConfig, BackendEvent, BackendRequest, DeviceClass, DeviceInfo, DeviceSelector,
-    EventSink, INSTANCE_PROP, MicOpen, resolve_device,
+    BackendConfig, BackendEvent, BackendRequest, DeviceClass, DeviceInfo, DeviceKind, EventSink,
+    INSTANCE_PROP, MicOpen, resolve_device,
 };
 use pipewire as pw;
 use pw::registry::GlobalObject;
@@ -35,9 +35,8 @@ struct Capture {
 }
 
 struct Monitor {
-    _stream: OwnedStream<MonitorSide>,
-    /// None = following the default output.
-    target: Option<String>,
+    stream: OwnedStream<MonitorSide>,
+    target: String,
 }
 
 pub struct Graph {
@@ -68,7 +67,33 @@ pub struct Graph {
     reported_consumers: Option<u32>,
     reported_mic_listeners: Option<Vec<String>>,
     reported_mic: Option<Option<String>>,
-    reported_monitor: Option<Option<String>>,
+    reported_monitor: Option<Option<DeviceInfo>>,
+}
+
+fn stream_alive(stream: &OwnedStream<MonitorSide>) -> bool {
+    !matches!(
+        stream.stream.state(),
+        pw::stream::StreamState::Error(_) | pw::stream::StreamState::Unconnected
+    )
+}
+
+fn device_kind(props: &DictRef) -> DeviceKind {
+    for key in [
+        "device.form-factor",
+        "device.icon-name",
+        "node.icon-name",
+        "node.nick",
+        "alsa.card_name",
+        "device.product.name",
+    ] {
+        if let Some(value) = props.get(key) {
+            let kind = DeviceKind::infer(value, "");
+            if kind != DeviceKind::Unknown {
+                return kind;
+            }
+        }
+    }
+    DeviceKind::Unknown
 }
 
 fn props_get<'a>(g: &'a GlobalObject<&DictRef>, key: &str) -> Option<&'a str> {
@@ -204,8 +229,13 @@ impl Graph {
                         .map(String::from)
                         .unwrap_or_else(|| api_from_name(name).to_string()),
                     is_default: false,
+                    kind: g.props.map_or(DeviceKind::Unknown, device_kind),
                 };
                 self.nodes.insert(g.id, Node { info, own });
+                if class == DeviceClass::Sink && !own {
+                    // Registry globals only contain a subset of a sink's properties.
+                    self.listen_to_playback(g);
+                }
                 self.touch();
             }
             ObjectType::Port => {
@@ -243,6 +273,16 @@ impl Graph {
             .info(move |info| {
                 let Some(graph) = weak.upgrade() else { return };
                 if let Ok(mut graph) = graph.try_borrow_mut() {
+                    if let Some(node) = graph.nodes.get_mut(&id) {
+                        if let Some(props) = info.props() {
+                            let kind = device_kind(props);
+                            if kind != DeviceKind::Unknown && node.info.kind != kind {
+                                node.info.kind = kind;
+                                graph.touch();
+                            }
+                        }
+                        return;
+                    }
                     let playing = matches!(info.state(), pw::node::NodeState::Running);
                     let state_changed = graph.applications.set_playing(id, playing);
                     let props_changed = info
@@ -458,7 +498,7 @@ impl Graph {
                 Some(d) => self.emit(BackendEvent::MicConnected(d)),
                 None => self.emit(BackendEvent::MicLost {
                     name: match &self.cfg.mic {
-                        DeviceSelector::Named(n) => Some(n.clone()),
+                        mico_backend::DeviceSelector::Named(n) => Some(n.clone()),
                         _ => None,
                     },
                 }),
@@ -466,75 +506,50 @@ impl Graph {
         }
 
         // --- monitor
-        let (monitor_target, monitor_dev): (Option<Option<String>>, Option<DeviceInfo>) =
-            match &self.cfg.monitor {
-                DeviceSelector::None => (None, None),
-                DeviceSelector::Default => {
-                    let dev = resolve_device(
-                        &DeviceSelector::Default,
-                        &devices,
-                        DeviceClass::Sink,
-                        self.default_sink.as_deref(),
-                        |d| self.is_own_name(&d.name),
-                    )
-                    .cloned();
-                    (Some(None), dev)
-                }
-                DeviceSelector::Named(n) => {
-                    match devices
-                        .iter()
-                        .find(|d| d.class == DeviceClass::Sink && &d.name == n)
-                    {
-                        Some(d) => (Some(Some(n.clone())), Some(d.clone())),
-                        None => (None, None),
-                    }
-                }
-            };
-        let current = self.monitor.as_ref().map(|m| m.target.clone());
-        if current != monitor_target {
+        let mut monitor_dev = resolve_device(
+            &self.cfg.monitor,
+            &devices,
+            DeviceClass::Sink,
+            self.default_sink.as_deref(),
+            |d| self.is_own_name(&d.name),
+        )
+        .cloned();
+        let current = self.monitor.as_ref().map(|m| m.target.as_str());
+        if current != monitor_dev.as_ref().map(|d| d.name.as_str())
+            || self
+                .monitor
+                .as_ref()
+                .is_some_and(|m| !stream_alive(&m.stream))
+        {
             self.monitor = None;
-            match &monitor_target {
-                Some(t) => {
-                    let side = self.tick.new_monitor_feed();
-                    match streams::create_monitor(&self.core, &self.cfg, t.as_deref(), side) {
-                        Ok(s) => {
-                            self.monitor = Some(Monitor {
-                                _stream: s,
-                                target: t.clone(),
-                            })
-                        }
-                        Err(e) => {
-                            tracing::error!(error = %e, "cannot open monitor output");
-                            self.tick.clear_monitor_feed();
-                        }
+            if let Some(device) = monitor_dev.as_ref() {
+                let side = self.tick.new_monitor_feed();
+                match streams::create_monitor(&self.core, &self.cfg, None, &device.name, side) {
+                    Ok(stream) => {
+                        self.monitor = Some(Monitor {
+                            stream,
+                            target: device.name.clone(),
+                        })
+                    }
+                    Err(e) => {
+                        tracing::error!(error = %e, "cannot open monitor output");
+                        self.tick.clear_monitor_feed();
+                        monitor_dev = None;
                     }
                 }
-                None => self.tick.clear_monitor_feed(),
+            } else {
+                self.tick.clear_monitor_feed();
             }
         }
         let routes = self
             .cfg
             .output_routes(&devices, self.default_sink.as_deref());
-        self.outputs.sync(
-            &mut self.tick,
-            routes,
-            |stream| {
-                !matches!(
-                    stream.stream.state(),
-                    pw::stream::StreamState::Error(_) | pw::stream::StreamState::Unconnected
-                )
-            },
-            |target, side| {
-                streams::create_monitor(&self.core, &self.cfg, Some(target), side)
-                    .inspect_err(
-                        |e| tracing::warn!(error = %e, device = %target, "cannot open output"),
-                    )
-                    .ok()
-            },
-        );
-        let mon_name = monitor_dev.as_ref().map(|d| d.name.clone());
-        if self.reported_monitor.as_ref() != Some(&mon_name) {
-            self.reported_monitor = Some(mon_name);
+        self.outputs.sync(&mut self.tick, routes, stream_alive, |route, side| {
+            streams::create_monitor(&self.core, &self.cfg, Some(&route.id), &route.target, side)
+                .inspect_err(|e| tracing::warn!(error = %e, device = %route.target, "cannot open output")).ok()
+        });
+        if self.reported_monitor.as_ref() != Some(&monitor_dev) {
+            self.reported_monitor = Some(monitor_dev.clone());
             self.emit(BackendEvent::MonitorConnected(monitor_dev));
         }
         if let Some(apps) = self.applications.changes() {

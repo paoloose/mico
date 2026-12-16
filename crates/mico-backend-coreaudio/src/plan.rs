@@ -58,6 +58,7 @@ pub struct Device {
     pub input_streams: Vec<u32>,
     /// Channels of each output stream, in order.
     pub output_streams: Vec<u32>,
+    pub output_kind: mico_backend::DeviceKind,
 }
 
 impl Device {
@@ -101,6 +102,11 @@ impl Snapshot {
                         description: d.name.clone(),
                         class,
                         api: d.transport.api().into(),
+                        kind: if class == DeviceClass::Sink {
+                            d.output_kind
+                        } else {
+                            mico_backend::DeviceKind::Microphone
+                        },
                         is_default: default.as_deref() == Some(d.uid.as_str()),
                     });
                 }
@@ -300,6 +306,7 @@ mod tests {
             transport,
             input_streams: ins.to_vec(),
             output_streams: outs.to_vec(),
+            output_kind: mico_backend::DeviceKind::Unknown,
         }
     }
 

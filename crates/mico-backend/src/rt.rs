@@ -290,7 +290,7 @@ impl<T> OutputStreams<T> {
         tick: &mut TickControl,
         routes: Vec<crate::OutputRoute>,
         running: impl Fn(&T) -> bool,
-        mut open: impl FnMut(&str, MonitorSide) -> Option<T>,
+        mut open: impl FnMut(&crate::OutputRoute, MonitorSide) -> Option<T>,
     ) {
         self.0.retain(|(slot, route, stream)| {
             let keep = routes.contains(route) && running(stream);
@@ -311,7 +311,7 @@ impl<T> OutputStreams<T> {
             let Some(side) = tick.new_output_feed(slot, &route) else {
                 break;
             };
-            if let Some(stream) = open(&route.target, side) {
+            if let Some(stream) = open(&route, side) {
                 self.0.push((slot, route, stream));
             } else {
                 tick.clear_output_feed(slot);
@@ -693,17 +693,17 @@ mod tests {
             &mut ctl,
             vec![route("a"), route("b")],
             |_| true,
-            |name, side| {
-                opened.push(name.to_string());
-                (name == "a").then_some(side)
+            |route, side| {
+                opened.push(route.target.clone());
+                (route.target == "a").then_some(side)
             },
         );
         outputs.sync(
             &mut ctl,
             vec![route("b"), route("a")],
             |_| true,
-            |name, side| {
-                opened.push(name.to_string());
+            |route, side| {
+                opened.push(route.target.clone());
                 Some(side)
             },
         );

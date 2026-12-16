@@ -283,6 +283,47 @@ fn uid(device: AudioObjectID) -> Option<String> {
     get_string(device, kAudioDevicePropertyDeviceUID, GLOBAL)
 }
 
+/// Terminal types belong to streams. A duplex USB device may report different
+/// types on capture and playback, so inspect only its output streams.
+fn output_kind(id: AudioObjectID) -> mico_backend::DeviceKind {
+    use mico_backend::DeviceKind;
+    use objc2_core_audio::{
+        kAudioDevicePropertyStreams, kAudioStreamPropertyTerminalType,
+        kAudioStreamTerminalTypeDisplayPort, kAudioStreamTerminalTypeHDMI,
+        kAudioStreamTerminalTypeHeadphones, kAudioStreamTerminalTypeMicrophone,
+        kAudioStreamTerminalTypeSpeaker,
+    };
+    for stream in get_ids(
+        id,
+        kAudioDevicePropertyStreams,
+        kAudioObjectPropertyScopeOutput,
+    )
+    .unwrap_or_default()
+    {
+        if stream == 0 {
+            continue;
+        }
+        let Ok(terminal) = get::<u32>(stream, kAudioStreamPropertyTerminalType, GLOBAL) else {
+            continue;
+        };
+        if terminal == kAudioStreamTerminalTypeHeadphones {
+            return DeviceKind::Headphones;
+        }
+        if terminal == kAudioStreamTerminalTypeSpeaker {
+            return DeviceKind::Speakers;
+        }
+        if terminal == kAudioStreamTerminalTypeHDMI
+            || terminal == kAudioStreamTerminalTypeDisplayPort
+        {
+            return DeviceKind::Display;
+        }
+        if terminal == kAudioStreamTerminalTypeMicrophone {
+            return DeviceKind::Microphone;
+        }
+    }
+    DeviceKind::Unknown
+}
+
 /// The system's devices as the plan sees them, with names of active recording clients.
 pub fn snapshot() -> (Snapshot, Vec<String>) {
     let mut devices = Vec::new();
@@ -297,6 +338,7 @@ pub fn snapshot() -> (Snapshot, Vec<String>) {
             transport: transport(id),
             input_streams: stream_channels(id, kAudioObjectPropertyScopeInput),
             output_streams: stream_channels(id, kAudioObjectPropertyScopeOutput),
+            output_kind: output_kind(id),
             uid: uid.clone(),
         });
     }

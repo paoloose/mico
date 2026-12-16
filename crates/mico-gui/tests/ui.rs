@@ -64,6 +64,11 @@ fn dev(name: &str, desc: &str, class: &str, api: &str) -> Device {
         class: class.into(),
         api: api.into(),
         is_default: false,
+        kind: if name == "bluez_output.q30" {
+            mico_graph::DeviceKind::Headphones
+        } else {
+            mico_graph::DeviceKind::infer(desc, name)
+        },
     }
 }
 

@@ -425,7 +425,7 @@ impl MicoApp {
                             .monitor
                             .as_ref()
                             .map_or("None".to_string(), |d| d.description.clone());
-                        row(ui, "Headphones", phones, theme::TEXT);
+                        row(ui, "Playback", phones, theme::TEXT);
                         let apps = match s.consumers {
                             0 => "None".to_string(),
                             1 => "1 app is using Mico Mic".to_string(),

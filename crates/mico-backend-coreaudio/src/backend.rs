@@ -253,11 +253,12 @@ impl State {
     fn reconcile(&mut self) {
         let (snap, listeners) = crate::hal::snapshot();
         match decide(&self.cfg, &snap) {
-            Ok(plan) => {
-                self.report(&plan, snap.consumers, listeners);
+            Ok(mut plan) => {
                 if let Err(e) = self.apply(&plan) {
                     tracing::error!(error = %e, "audio setup failed");
+                    plan.monitor = None;
                 }
+                self.report(&plan, snap.consumers, listeners);
             }
             Err(e) => {
                 self.halt();
@@ -401,8 +402,9 @@ fn run(
     let started = decide(&state.cfg, &snap)
         .map_err(|e| BackendError::Connect(e.to_string()))
         .and_then(|plan| {
+            state.apply(&plan).map_err(BackendError::Server)?;
             state.report(&plan, snap.consumers, listeners);
-            state.apply(&plan).map_err(BackendError::Server)
+            Ok(())
         });
     if let Err(e) = started {
         let _ = ready.send(Err(BackendError::Connect(e.to_string())));

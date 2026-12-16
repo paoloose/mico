@@ -67,6 +67,65 @@ pub const MAX_GAIN_DB: f32 = 24.0;
 /// Kept for clients of protocol 1.x.
 pub const MAX_LINK_GAIN_DB: f32 = MAX_GAIN_DB;
 
+/// Hardware identity is independent of audio direction. For example, some USB
+/// microphones expose a playback endpoint for their built-in headphone jack.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeviceKind {
+    Headphones,
+    Speakers,
+    Display,
+    Microphone,
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+
+impl DeviceKind {
+    pub fn unknown(&self) -> bool {
+        *self == Self::Unknown
+    }
+
+    /// For systems that expose no form factor or provide a generic USB audio class.
+    pub fn infer(description: &str, id: &str) -> Self {
+        let name = format!("{description} {id}").to_lowercase();
+        let has = |words: &[&str]| words.iter().any(|s| name.contains(s));
+        if has(&[
+            "headphone",
+            "headset",
+            "earbud",
+            "earphone",
+            "airpods",
+            "audífono",
+            "auricular",
+        ]) {
+            Self::Headphones
+        } else if has(&[
+            "microphone",
+            "micrófono",
+            "microfono",
+            "micrófone",
+            "microfone",
+            "yeti",
+            "snowball",
+            "quadcast",
+            "seiren",
+            "mv7",
+        ]) || name
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|word| word == "mic")
+        {
+            Self::Microphone
+        } else if has(&["hdmi", "displayport", "monitor"]) {
+            Self::Display
+        } else if has(&["speaker", "altavoz", "altavoces", "parlante"]) {
+            Self::Speakers
+        } else {
+            Self::Unknown
+        }
+    }
+}
+
 /// What a node does.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]

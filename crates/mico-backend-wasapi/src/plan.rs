@@ -25,6 +25,7 @@ pub struct Endpoint {
     /// What Windows shows: "Microphone (USB Audio Device)".
     pub name: String,
     pub flow: Flow,
+    pub kind: mico_backend::DeviceKind,
     /// The bus the device sits on (`PKEY_Device_EnumeratorName`): USB, BTHENUM, HDAUDIO…
     pub enumerator: String,
     /// The audio adapter's name (`PKEY_DeviceInterface_FriendlyName`): for a USB device its
@@ -80,6 +81,7 @@ impl Snapshot {
                     Flow::Render => DeviceClass::Sink,
                 },
                 api: e.api().into(),
+                kind: e.kind,
                 is_default: match e.flow {
                     Flow::Capture => self.default_capture.as_deref() == Some(e.id.as_str()),
                     Flow::Render => self.default_render.as_deref() == Some(e.id.as_str()),
@@ -181,6 +183,7 @@ mod tests {
             id: id.into(),
             name: name.into(),
             flow,
+            kind: mico_backend::DeviceKind::Unknown,
             enumerator: enumerator.into(),
             adapter: adapter.into(),
         }

@@ -4,7 +4,7 @@ use crate::app::MicoApp;
 use crate::icons::Icon;
 use crate::widgets::meter;
 use egui::Ui;
-use mico_graph::{Node, NodeKind};
+use mico_graph::{DeviceKind, Node, NodeKind};
 use mico_ipc::Request;
 
 impl MicoApp {
@@ -20,62 +20,80 @@ impl MicoApp {
         })
     }
 
-    pub(crate) fn output_icon(&self, device: Option<&str>) -> Icon {
+    pub(crate) fn output_kind(&self, device: Option<&str>) -> DeviceKind {
         let selected = self.output_selection(device);
         if selected == "none" {
-            return Icon::Plug;
+            return DeviceKind::Unknown;
         }
+        let default = matches!(selected, "default" | "");
+        // A pending change may still have the previous active endpoint in Status.
+        // A named destination must never borrow that device's name or icon.
         let resolved = self
             .devices
             .iter()
             .find(|d| {
                 d.class == "sink"
-                    && match selected {
-                        "default" | "" => d.is_default,
-                        name => name == d.name,
+                    && if default {
+                        d.is_default
+                    } else {
+                        d.name == selected
                     }
             })
             .or_else(|| {
-                if device.is_none() {
-                    self.status.as_ref()?.monitor.as_ref()
-                } else {
-                    None
+                if device.is_some() {
+                    return None;
                 }
+                self.status
+                    .as_ref()?
+                    .monitor
+                    .as_ref()
+                    .filter(|d| default || d.name == selected)
             });
         let Some(d) = resolved else {
-            return Icon::Plug;
+            return DeviceKind::Unknown;
         };
-        // The backends expose durable ids and display names, but no common
-        // form-factor enum. Avoid guessing that every Bluetooth sink is a headset.
-        let name = format!("{} {}", d.description, d.name).to_lowercase();
-        if [
-            "headphone",
-            "headset",
-            "earbud",
-            "earphone",
-            "airpods",
-            "audífono",
-            "auricular",
-        ]
-        .iter()
-        .any(|s| name.contains(s))
-        {
-            Icon::Headphones
-        } else if ["hdmi", "displayport", "monitor"]
-            .iter()
-            .any(|s| name.contains(s))
-        {
-            Icon::Display
-        } else {
-            Icon::Speaker
+        let inferred = DeviceKind::infer(&d.description, &d.name);
+        // USB microphones often advertise their monitoring jack as generic speakers.
+        match (d.kind, inferred) {
+            (DeviceKind::Unknown, kind) => kind,
+            (DeviceKind::Speakers, DeviceKind::Microphone) => DeviceKind::Microphone,
+            (kind, _) => kind,
+        }
+    }
+
+    pub(crate) fn output_icon(&self, device: Option<&str>) -> Icon {
+        match self.output_kind(device) {
+            DeviceKind::Microphone => Icon::Microphone,
+            DeviceKind::Headphones => Icon::Headphones,
+            DeviceKind::Speakers => Icon::Speaker,
+            DeviceKind::Display => Icon::Display,
+            DeviceKind::Unknown => Icon::Plug,
+        }
+    }
+
+    pub(super) fn playback_title(&self) -> &'static str {
+        match self.output_kind(None) {
+            DeviceKind::Microphone => "Mic monitor",
+            DeviceKind::Headphones => "Headphones",
+            DeviceKind::Speakers => "Speakers",
+            DeviceKind::Display => "Display audio",
+            DeviceKind::Unknown => "Playback",
         }
     }
 
     pub(super) fn output_body(&mut self, ui: &mut Ui, node: &Node, device: Option<&str>) {
         let current = self.output_selection(device).to_owned();
-        if let Some(choice) =
-            self.device_combo(ui, "monitor-device", "sink", &current, "Playback device")
-        {
+        if let Some(choice) = self.device_combo(
+            ui,
+            if device.is_none() {
+                "monitor-device"
+            } else {
+                "extra-device"
+            },
+            "sink",
+            &current,
+            "Playback device",
+        ) {
             if device.is_none() {
                 self.link.send(Request::SetMonitor { device: choice });
             } else {

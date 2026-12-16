@@ -272,26 +272,38 @@ pub fn create_application_capture(
     })
 }
 
-/// Plays the monitor mix to `target` (a sink `node.name`), or follows the default output.
-pub fn create_monitor(
-    core: &pw::core::CoreRc,
-    cfg: &BackendConfig,
-    target: Option<&str>,
-    side: MonitorSide,
-) -> Result<OwnedStream<MonitorSide>, pw::Error> {
+/// Bind a playback stream to an already resolved sink, including the current
+/// default. WirePlumber can otherwise restore an old per-application route or
+/// override target.object with metadata from another volume-control session.
+fn monitor_properties(cfg: &BackendConfig, id: Option<&str>, target: &str) -> PropertiesBox {
     let mut p = common_props(cfg);
     p.insert(*pw::keys::MEDIA_CATEGORY, "Playback");
     p.insert(*pw::keys::MEDIA_ROLE, "Game");
-    p.insert(*pw::keys::NODE_NAME, MONITOR_NODE);
+    p.insert(
+        *pw::keys::NODE_NAME,
+        id.map_or_else(
+            || MONITOR_NODE.to_owned(),
+            |id| format!("{MONITOR_NODE}.{id}"),
+        ),
+    );
     p.insert(*pw::keys::NODE_DESCRIPTION, "Mico monitor");
     p.insert(*pw::keys::MEDIA_NAME, "Soundboard monitor");
-    if let Some(t) = target {
-        p.insert("target.object", t);
-        p.insert("node.target", t);
-        p.insert("node.dont-fallback", "true");
-        p.insert("node.dont-reconnect", "true");
-    }
+    p.insert("target.object", target);
+    p.insert("node.dont-move", "true");
+    p.insert("state.restore-target", "false");
+    p.insert("node.dont-fallback", "true");
+    p.insert("node.dont-reconnect", "true");
+    p
+}
 
+pub fn create_monitor(
+    core: &pw::core::CoreRc,
+    cfg: &BackendConfig,
+    id: Option<&str>,
+    target: &str,
+    side: MonitorSide,
+) -> Result<OwnedStream<MonitorSide>, pw::Error> {
+    let p = monitor_properties(cfg, id, target);
     let stream = StreamRc::new(core.clone(), "Mico monitor", p)?;
     let fallback_frames = cfg.latency_frames as usize;
     let listener = stream
@@ -346,4 +358,26 @@ pub fn create_monitor(
         stream,
         _listener: listener,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn playback_streams_do_not_inherit_a_previous_device() {
+        pw::init();
+        let cfg = BackendConfig::default();
+        let main = monitor_properties(&cfg, None, "alsa.speakers");
+        let extra = monitor_properties(&cfg, Some("output-1"), "usb.headphones");
+        assert_eq!(main.get("node.name"), Some(MONITOR_NODE));
+        assert_ne!(main.get("node.name"), extra.get("node.name"));
+        assert_eq!(main.get("target.object"), Some("alsa.speakers"));
+        assert_eq!(extra.get("target.object"), Some("usb.headphones"));
+        for props in [main, extra] {
+            assert_eq!(props.get("state.restore-target"), Some("false"));
+            assert_eq!(props.get("node.dont-move"), Some("true"));
+            assert_eq!(props.get("node.dont-fallback"), Some("true"));
+        }
+    }
 }

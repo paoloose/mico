@@ -179,7 +179,7 @@ impl MicoApp {
             ui.label(RichText::new("Review recording").strong().size(17.));
             ui.horizontal(|ui| {
                 ui.strong(title);
-                ui.weak("Headphones only");
+                ui.weak("Local playback only");
             });
             if let Some(msg) = &t.notice {
                 ui.colored_label(theme::WARN, msg);

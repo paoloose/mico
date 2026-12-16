@@ -25,6 +25,7 @@ icons! {
     Import => "folder-open", Stop => "stop", Play => "play", Pause => "pause",
     Repeat => "repeat", Undo => "arrow-counter-clockwise", Redo => "arrow-clockwise",
     Power => "power", Close => "x", Trash => "trash", Fit => "corners-in", Signal => "waveform",
+    Microphone => "microphone",
     Headphones => "headphones", Speaker => "speaker-high", Display => "monitor", Plug => "plug",
     Info => "info", Plus => "plus", Expand => "caret-right", Collapse => "caret-down",
 }

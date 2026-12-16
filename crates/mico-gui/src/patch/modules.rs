@@ -48,6 +48,12 @@ fn glyph_button(
 impl MicoApp {
     /// What a node is called: its name, or for a plugin without one the plugin's.
     pub(crate) fn title(&self, node: &Node) -> String {
+        // "Headphones" was the factory label even on machines with speakers.
+        if matches!(node.kind, NodeKind::Output { device: None, .. })
+            && matches!(node.label.as_deref(), None | Some("Headphones"))
+        {
+            return self.playback_title().into();
+        }
         if node.label.is_none()
             && matches!(node.kind, NodeKind::Plugin { .. })
             && let Some(e) = self.fx.effects.iter().find(|e| e.id == node.id)

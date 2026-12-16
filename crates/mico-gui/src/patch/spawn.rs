@@ -126,7 +126,7 @@ impl Entry {
             match name.as_str() {
                 "meter" => "visualizer spectrum waveform spectrogram",
                 "gain" | "mixer" => "volume loudness",
-                "output" | "headphones" => "headphones speakers monitor playback",
+                "output" | "playback" => "headphones speakers monitor playback",
                 "soundboard" | "player" => "clips music sound library samples",
                 _ => "",
             }
@@ -269,7 +269,7 @@ impl MicoApp {
         if !has(mico_graph::HEADPHONES) {
             out.push(kind(
                 NodeKind::primary_output(),
-                "Headphones",
+                "Playback",
                 "private monitoring and preview",
             ));
         }

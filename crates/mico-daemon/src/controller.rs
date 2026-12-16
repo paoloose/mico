@@ -214,6 +214,7 @@ fn device(d: &DeviceInfo) -> Device {
         },
         api: d.api.clone(),
         is_default: d.is_default,
+        kind: d.kind,
     }
 }
 

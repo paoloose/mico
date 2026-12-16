@@ -24,6 +24,7 @@ fn dev(name: &str, desc: &str, class: &str, api: &str) -> Device {
         class: class.into(),
         api: api.into(),
         is_default: false,
+        kind: mico_graph::DeviceKind::infer(desc, name),
     }
 }
 
