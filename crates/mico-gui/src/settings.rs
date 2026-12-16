@@ -13,19 +13,18 @@ pub(crate) enum Page {
     #[default]
     Audio,
     Plugins,
-    Workspace,
+    Appearance,
     Session,
 }
 
 fn section(ui: &mut Ui, title: &str, body: impl FnOnce(&mut Ui)) {
     egui::Frame::new()
         .fill(theme::CARD)
-        .stroke(egui::Stroke::new(1.0, theme::LINE))
-        .corner_radius(9)
-        .inner_margin(18)
+        .corner_radius(7)
+        .inner_margin(14)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(RichText::new(title).size(17.0).strong());
+            ui.label(RichText::new(title).size(15.0).strong());
             ui.add_space(4.0);
             body(ui);
         });
@@ -60,18 +59,13 @@ impl MicoApp {
         egui::Frame::new()
             .inner_margin(egui::Margin::symmetric(margin, 10))
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("Settings").size(22.0).strong());
-                    ui.label(theme::caption(concat!("Mico ", env!("CARGO_PKG_VERSION"))));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Getting started").clicked() {
+                if narrow {
+                    ui.horizontal_wrapped(|ui| {
+                        self.settings_nav(ui, true);
+                        if Icon::Info.mini(ui, "Getting started", theme::DIM).clicked() {
                             self.show_guide = true;
                         }
                     });
-                });
-                ui.add_space(14.0);
-                if narrow {
-                    ui.horizontal_wrapped(|ui| self.settings_nav(ui, true));
                     ui.add_space(10.0);
                     self.settings_page(ui);
                 } else {
@@ -79,6 +73,12 @@ impl MicoApp {
                         ui.vertical(|ui| {
                             ui.set_width(174.0);
                             self.settings_nav(ui, false);
+                            ui.add_space(10.);
+                            ui.separator();
+                            if ui.button("Getting started").clicked() {
+                                self.show_guide = true;
+                            }
+                            ui.label(theme::caption(concat!("Mico ", env!("CARGO_PKG_VERSION"))));
                         });
                         ui.add_space(12.0);
                         ui.vertical(|ui| self.settings_page(ui));
@@ -90,8 +90,8 @@ impl MicoApp {
     fn settings_nav(&mut self, ui: &mut Ui, narrow: bool) {
         for (page, label, icon) in [
             (Page::Audio, "Audio", Icon::Signal),
+            (Page::Appearance, "Appearance", Icon::Fit),
             (Page::Plugins, "Plugins", Icon::Import),
-            (Page::Workspace, "Workspace", Icon::Fit),
             (Page::Session, "Session", Icon::Power),
         ] {
             let selected = self.settings_page == page;
@@ -140,41 +140,86 @@ impl MicoApp {
             .id_salt(self.settings_page)
             .show(ui, |ui| match self.settings_page {
                 Page::Audio => {
-                    section(ui, "Microphone", |ui| self.mic_settings(ui));
+                    section(ui, "Devices", |ui| self.mic_settings(ui));
                     section(ui, "Tempo", |ui| self.tempo_settings(ui));
                 }
                 Page::Plugins => {
                     section(ui, "Installed plugins", |ui| self.plugin_settings(ui));
                     section(ui, "Mico Picks", |ui| self.pick_settings(ui));
                 }
-                Page::Workspace => {
-                    section(ui, "Color theme", |ui| {
-                        use theme::Palette::*;
-                        ui.horizontal_wrapped(|ui| {
-                            for (palette, name) in
-                                [(Mico, "Mico"), (Classic, "Classic"), (Glacier, "Glacier")]
-                            {
-                                if ui
-                                    .selectable_value(&mut self.desktop.theme, palette, name)
-                                    .changed()
-                                {
-                                    self.save_desktop();
-                                    ui.ctx().request_repaint();
-                                }
-                            }
-                        });
-                    });
-                    section(ui, "Patch layout", |ui| self.layout_settings(ui));
+                Page::Appearance => {
+                    section(ui, "Color theme", |ui| self.theme_cards(ui));
+                    section(ui, "Studio layout", |ui| self.layout_settings(ui));
                 }
                 Page::Session => unreachable!(),
             });
+    }
+
+    fn theme_cards(&mut self, ui: &mut Ui) {
+        use theme::Palette::*;
+        let gap = ui.spacing().item_spacing.x;
+        let w = ((ui.available_width() - gap * 2.) / 3.).floor();
+        ui.horizontal(|ui| {
+            for (palette, label) in [(Mico, "Mico"), (Glacier, "Glacier"), (Classic, "Classic")] {
+                let active = self.desktop.theme == palette;
+                let (rect, r) = ui.allocate_exact_size(egui::vec2(w, 94.), egui::Sense::click());
+                r.widget_info(|| {
+                    egui::WidgetInfo::selected(egui::Role::RadioButton, true, active, label)
+                });
+                let p = ui.painter_at(rect);
+                let accent = theme::palette_accent(palette);
+                let base = if active {
+                    theme::mix(theme::CANVAS, accent, 0.15)
+                } else if r.hovered() {
+                    theme::CONTROL_HOVER
+                } else {
+                    theme::CANVAS
+                };
+                p.rect_filled(rect, 6., base);
+                let inner = rect.shrink(10.);
+                let col = inner.width() / 5.;
+                for (i, category) in theme::Category::ALL.into_iter().enumerate() {
+                    let color = category.color_for(palette);
+                    let x = inner.left() + i as f32 * col;
+                    let slot = egui::Rect::from_min_size(
+                        egui::pos2(x, inner.top()),
+                        egui::vec2(col - 3., 42.),
+                    );
+                    p.rect_filled(slot, 3., theme::mix(theme::CANVAS, color, 0.18));
+                    let h = [0.42, 0.66, 0.91, 0.55, 0.74][i];
+                    let mut fill = slot;
+                    fill.min.y = slot.bottom() - slot.height() * h;
+                    p.rect_filled(fill, 3., color);
+                }
+                p.text(
+                    inner.left_bottom(),
+                    egui::Align2::LEFT_BOTTOM,
+                    label,
+                    egui::FontId::proportional(13.),
+                    if active { accent } else { theme::TEXT },
+                );
+                let center = inner.right_bottom() - egui::vec2(6., 7.);
+                p.circle_stroke(center, 5., (1., if active { accent } else { theme::DIM }));
+                if active {
+                    p.circle_filled(center, 2.5, accent);
+                }
+                if r.has_focus() {
+                    p.rect_stroke(rect, 6., (1., theme::FOCUS), egui::StrokeKind::Inside);
+                }
+                if r.clicked() && !active {
+                    self.desktop.theme = palette;
+                    self.save_desktop();
+                    ui.ctx().request_repaint();
+                }
+            }
+        });
     }
 
     fn layout_settings(&mut self, ui: &mut Ui) {
         ui.label(RichText::new(
             "Arrange sources, effects and outputs from left to right and restore default sizes. Your connections and audio settings stay the same.",
         ).color(theme::DIM));
-        if ui.button("Reset patch layout").clicked() {
+        if ui.button("Reset studio layout").clicked() {
             self.patch.rects.clear();
             self.desktop.routing.clear();
             self.desktop.collapsed.clear();
@@ -184,7 +229,7 @@ impl MicoApp {
             self.desktop.patch_view = None;
             self.patch.view = egui::Rect::ZERO;
             self.save_desktop();
-            self.toast("Patch layout reset");
+            self.toast("Studio layout reset");
         }
     }
 
@@ -197,7 +242,28 @@ impl MicoApp {
             ui.spinner();
             return;
         };
-        ui.label("The Microphone module opens your input while enabled. Switch it off in Patch to stop capture.");
+        if let Some(status) = &self.status {
+            let input = status.mic_selection.clone();
+            let output = status.monitor_selection.clone();
+            for (label, id, class, selection) in [
+                ("Microphone", "mic-device", "source", input),
+                ("Playback", "monitor-device", "sink", output),
+            ] {
+                ui.horizontal(|ui| {
+                    ui.add_sized(
+                        [105., 25.],
+                        egui::Label::new(label).halign(egui::Align::Min),
+                    );
+                    if let Some(device) = self.device_combo(ui, id, class, &selection, label) {
+                        self.link.send(if class == "source" {
+                            Request::SetMic { device }
+                        } else {
+                            Request::SetMonitor { device }
+                        });
+                    }
+                });
+            }
+        }
         ui.separator();
         ui.horizontal_wrapped(|ui| {
             let label = ui.label("Stereo input");
@@ -224,8 +290,6 @@ impl MicoApp {
                 .response
                 .labelled_by(label.id);
         });
-        ui.add_space(6.0);
-        ui.label(theme::caption(&format!("Saved in {}", s.config_file)));
     }
 
     fn tempo_settings(&mut self, ui: &mut Ui) {
@@ -233,10 +297,6 @@ impl MicoApp {
             ui.spinner();
             return;
         };
-        ui.label(
-            RichText::new("Set the beat for synced delays, arpeggiators and LFOs.")
-                .color(theme::DIM),
-        );
         let mut bpm = s.tempo_bpm as f32;
         let r = ui
             .allocate_ui(egui::vec2(260.0, 18.0), |ui| {
