@@ -31,6 +31,16 @@ Published binaries are built on Debian 12 (glibc 2.36). The portable directory a
 the CLI, helpers, bundled effects and file checksums. Keep its contents together. The native
 packages put both `mico` and `mico-gui` on your PATH. To build from source, see [Building](#building).
 
+**macOS (preview, Apple silicon and Intel)**: [Download the disk image](https://github.com/paoloose/mico-the-micophone/releases/latest/download/mico-macos.dmg).
+Copy **Install Mico.pkg** to Downloads and open the copy. If Apple can’t verify it, click
+**Done**. In **System Settings → Privacy & Security**, scroll down to **“Install Mico.pkg” was blocked to protect your Mac**.
+Click **Open Anyway** and confirm. If that fails, use the Terminal command above.
+Both methods install the virtual microphone driver, require an administrator password and
+briefly interrupt audio. Allow microphone access when Mico opens.
+
+To uninstall, remove `/Applications/Mico.app` and `/Library/Audio/Plug-Ins/HAL/Mico Mic.driver`,
+then restart your Mac. Settings and clips stay in `~/Library/Application Support/mico`.
+
 **Windows (preview, Windows 11)**: open the Windows section of the
 [latest release](https://github.com/paoloose/mico-the-micophone/releases/latest). Run the x64 or ARM64 installer for your PC.
 It installs Mico and, if needed, the free

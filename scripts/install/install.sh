@@ -49,10 +49,14 @@ as_root() {
 
 tmp=$(mktemp -d)
 work=
+mac_mount=
 cleanup() {
     # Restore the old installation if interrupted between the two renames.
     if [ -n "$work" ] && [ -d "$work/previous" ] && [ ! -e "$dest" ]; then
         mv -T "$work/previous" "$dest"
+    fi
+    if [ -n "$mac_mount" ]; then
+        hdiutil detach -quiet "$mac_mount" || return 1
     fi
     rm -rf "$tmp"
 }
@@ -158,10 +162,13 @@ install_macos() {
     [ "$(sha256 "$tmp/$f")" = "$want" ] || die "$f does not match its checksum; nothing was installed"
     mnt="$tmp/mnt"
     mkdir "$mnt"
-    hdiutil attach -nobrowse -quiet -mountpoint "$mnt" "$tmp/$f"
-    say "opening the installer: it needs your password once"
-    sudo installer -pkg "$mnt/Install Mico.pkg" -target / || { hdiutil detach -quiet "$mnt"; die "the installer did not finish"; }
+    hdiutil attach -readonly -nobrowse -quiet -mountpoint "$mnt" "$tmp/$f"
+    mac_mount=$mnt
+    cp "$mnt/Install Mico.pkg" "$tmp/Install Mico.pkg"
     hdiutil detach -quiet "$mnt"
+    mac_mount=
+    say "Installing Mico and its microphone driver requires an administrator password. Audio will pause briefly."
+    sudo /usr/sbin/installer -pkg "$tmp/Install Mico.pkg" -target / || die "the installer did not finish"
     say "installed. Mico is in your Applications folder."
 }
 
