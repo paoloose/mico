@@ -14,7 +14,9 @@ use crate::{icons::Icon, theme};
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum View {
-    Mix,
+    /// The same Patch shown as a compact, cable-free control surface.
+    #[serde(alias = "mix")]
+    Controls,
     /// The whole signal flow.
     #[default]
     Patch,
@@ -100,8 +102,9 @@ pub fn native_window(
 
 impl MicoApp {
     pub(crate) fn toolbar(&mut self, ui: &mut Ui) {
-        let compact = ui.available_width() < 755.
-            && (matches!(self.view, View::Patch | View::Settings) || self.cue.is_some());
+        let compact = ui.available_width() < 874.
+            && (matches!(self.view, View::Patch | View::Controls | View::Settings)
+                || self.cue.is_some());
         ui.horizontal(|ui| {
             ui.set_height(32.);
             if ui.available_width() > 570. {
@@ -115,16 +118,6 @@ impl MicoApp {
             }
             self.tabs(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if self.view == View::Mix
-                    && self.running()
-                    && ui
-                        .button("Open in window")
-                        .hint("Keep Mix open alongside your patch")
-                        .clicked()
-                {
-                    self.mix.detached = true;
-                    self.view = View::Patch;
-                }
                 if !compact {
                     self.workspace_actions(ui);
                 }
@@ -146,6 +139,36 @@ impl MicoApp {
             });
         }
 
+        if matches!(self.view, View::Patch | View::Controls) && self.running() {
+            let controls = self.view == View::Controls;
+            if ui
+                .selectable_label(controls, "Controls")
+                .hint("Adjust connected modules without cables")
+                .clicked()
+            {
+                self.mix.detached = false;
+                self.view = View::Controls;
+            }
+            if ui
+                .selectable_label(!controls, "Canvas")
+                .hint("Edit modules and connections")
+                .clicked()
+            {
+                self.view = View::Patch;
+            }
+            if controls
+                && ui
+                    .button("Open in window")
+                    .hint("Keep controls beside the canvas")
+                    .clicked()
+            {
+                self.mix.detached = true;
+                self.view = View::Patch;
+            }
+            if controls {
+                return;
+            }
+        }
         if self.view != View::Patch && self.view != View::Settings {
             return;
         }
@@ -297,11 +320,11 @@ impl MicoApp {
         let color = theme::accent();
         for (view, label) in [
             (View::Patch, "Patch"),
-            (View::Mix, "Mix"),
             (View::Board(board), "Sound Library"),
             (View::Settings, "Settings"),
         ] {
             let on = self.view == view
+                || (view == View::Patch && self.view == View::Controls)
                 || matches!((&self.view, &view), (View::Board(_), View::Board(_)));
             let r = ui.add(
                 egui::Button::new(RichText::new(label).color(if on { color } else { theme::TEXT }))
@@ -322,9 +345,6 @@ impl MicoApp {
             );
             r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, label));
             if r.clicked() {
-                if view == View::Mix {
-                    self.mix.detached = false;
-                }
                 self.view = view;
             }
         }
@@ -346,8 +366,8 @@ impl MicoApp {
     pub(crate) fn secondary_windows(&mut self, ctx: &egui::Context) {
         if self.running()
             && self.mix.detached
-            && native_window(ctx, "mix", "Mix — Mico", [850., 570.], |ui| {
-                self.mix_view(ui)
+            && native_window(ctx, "mix", "Patch controls — Mico", [850., 570.], |ui| {
+                self.controls_view(ui)
             })
         {
             self.mix.detached = false;

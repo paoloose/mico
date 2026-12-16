@@ -1142,18 +1142,19 @@ fn player_plays_only_one_sound_selected_across_collections() {
     .click_accesskit();
     h.run_steps(3);
     assert_eq!(h.state().desktop.player_sounds["player-1"], "S2");
-    assert!(
-        !mock
-            .sent()
-            .iter()
-            .any(|r| matches!(r, Request::Play { .. }))
-    );
+    h.get_by_label("Loop track").click_accesskit();
+    h.run_steps(2);
+    assert!(!mock.sent().iter().any(|r| matches!(
+        r,
+        Request::Play { .. } | Request::PlayTrack { .. } | Request::PlayPaused { .. }
+    )));
     h.get_by_label("Play").click_accesskit();
     h.run_steps(2);
-    assert!(mock.sent().contains(&Request::Play {
+    assert!(mock.sent().contains(&Request::PlayTrack {
         clip: "S2".into(),
-        board: Some("player-1".into()),
-        gain_db: None
+        board: "player-1".into(),
+        secs: 0.,
+        looping: true
     }));
 }
 
@@ -1355,13 +1356,15 @@ fn copying_a_plugin_uses_its_live_values_and_bypass_state() {
 }
 
 #[test]
-fn mix_mutes_the_selected_scope_without_a_check_mode() {
+fn patch_controls_mute_the_selected_scope_without_a_check_mode() {
     let mock = Mock::default();
     let mut h = loaded(&mock, 1);
     assert!(h.query_by_label("Check level").is_none());
     assert!(h.query_by_label("Mute Mico Mic").is_none());
     assert!(h.query_by_label("Record").is_none());
-    tab(&mut h, "Mix");
+    assert!(h.query_by_label("Mix").is_none());
+    h.get_by_label("Controls").click();
+    h.run_steps(3);
     h.get_by_label("Mute voice").click();
     h.run_steps(2);
     assert!(mock.sent().iter().any(|r|matches!(r,Request::SetNode{node,patch} if node==mico_graph::MIC && patch.enabled==Some(false))));
@@ -1390,8 +1393,10 @@ fn fresh_profile_starts_in_patch_and_restores_workspace() {
     mock.push(Incoming::Event(Event::Graph(graph_info(patch()))));
     let mut h = harness_with(app(), egui::vec2(480., 420.));
     assert_eq!(h.state().view, mico_gui::shell::View::Patch);
-    tab(&mut h, "Mix");
-    assert_eq!(app().view, mico_gui::shell::View::Mix);
+    assert!(h.query_by_label("Mix").is_none());
+    h.get_by_label("Controls").click();
+    h.run_steps(3);
+    assert_eq!(app().view, mico_gui::shell::View::Controls);
 }
 
 #[test]
@@ -1415,4 +1420,22 @@ fn module_picker_searches_by_purpose_and_remembers_favorites() {
             .iter()
             .any(|n| matches!(n.kind, NodeKind::Meter { .. }))
     );
+}
+
+#[test]
+fn named_output_does_not_borrow_the_previous_headphones_label() {
+    let mock = Mock::default();
+    let mut h = loaded(&mock, 0);
+    h.get_by_label("Headphones on");
+    let speakers = dev("alsa.speakers", "Desk speakers", "sink", "alsa");
+    let mut selected = status(0, vec![]);
+    selected.monitor_selection = speakers.name.clone();
+    // The active endpoint can lag behind selection while the stream changes.
+    mock.push(Incoming::Event(Event::Devices {
+        devices: vec![speakers],
+    }));
+    mock.push(Incoming::Event(Event::Status(selected)));
+    h.run_steps(3);
+    h.get_by_label("Speakers on");
+    assert!(h.query_by_label("Headphones on").is_none());
 }

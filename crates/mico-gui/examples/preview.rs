@@ -60,7 +60,7 @@ fn main() -> eframe::Result {
                         app.fx.inspectors.insert("B".into());
                     }
                     "guide" => app.show_guide = true,
-                    "mix" => app.view = mico_gui::shell::View::Mix,
+                    "mix" | "controls" => app.view = mico_gui::shell::View::Controls,
                     "player" => {
                         app.desktop
                             .player_sounds

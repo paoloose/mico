@@ -75,7 +75,7 @@ Opening the window turns Mico on. Click the status at the bottom left for **Sess
 
 **Patch** is the starting workspace. Use **Add** to browse installed modules, star favorites or search for a sound by purpose. Hover an audio cable and choose **+** to insert an effect. A module’s **Connect to…** menu offers compatible destinations.
 
-**Mix** shows the sources routed to your outputs. Expand a row for controls and effects or choose **Open in window** to keep them alongside Patch. **Mute voice** stops your microphone. **Mute output** on Mico Mic silences the call mix while local playback can continue. Add **Output** modules for other speakers or headphones. Each starts with **None** selected.
+**Patch** has two modes. Wire modules on **Canvas**, then switch to **Controls** to adjust sources, effects and outputs. Select a processor title to find it on the canvas. Choose **Open in window** to keep Controls alongside the canvas. **Mute voice** stops your microphone. **Mute output** on Mico Mic silences the call mix while local playback can continue. Add **Output** modules for other speakers or headphones. Each starts with **None** selected.
 
 New profiles open in Patch. Mico remembers the last workspace and board. Closing Settings does not change the saved workspace.
 
@@ -86,7 +86,7 @@ For a headless daemon, run `mico daemon restart` instead.
 Choose **••• → Record output** on a module to start recording.
 Pause, resume or stop from the timer strip on that module. Paused time is excluded from
 the take. Choose **Mico Mic** for the final call mix. Click **Stop**
-to listen through Headphones, pause or seek on the waveform. Mico stores the take in a temporary file until you discard it or close the window. Available storage determines the duration. Save before closing the window. **Save WAV**
+to listen through the playback device, pause or seek on the waveform. Mico stores the take in a temporary file until you discard it or close the window. Available storage determines the duration. Save before closing the window. **Save WAV**
 writes a 48 kHz stereo file (RF64 for takes larger than 4 GiB) named `mico_recording_<timestamp>.wav`. Edit the name or use
 **Choose folder**. Mico remembers the last successful folder. You can then add the file to the soundboard.
 
@@ -96,19 +96,19 @@ to reset it. The Stereo meter magnifies quiet signals automatically without chan
 the audio level. The Spectrum view shows both channels from 20 Hz to 20 kHz.
 
 **Patch** is where sound goes. Every box is a *module*, and cables carry audio from an
-output arrow to an input socket. Ports move to face their connections as you rearrange
+output dot to an input socket. Ports move to face their connections as you rearrange
 the modules. A fresh profile has three cables. Older patches keep their cable levels as visible Gain modules.
 
 ```
 Microphone ──▶ Mico Mic
 Soundboard ──▶ Mico Mic
-Soundboard ──▶ Headphones
+Soundboard ──▶ Playback
 ```
 
 Try these routes.
 
-- *Hear yourself*: connect **Microphone → Headphones**.
-- *Clips only you hear*: add a second **Soundboard** and connect it only to **Headphones**.
+- *Hear yourself*: connect **Microphone → Playback**.
+- *Clips only you hear*: add a second **Soundboard** and connect it only to **Playback**.
   Select it under **Play through** in the Sound Library.
 - *Quieter clips in the call*: hover the **Soundboard → Mico Mic** cable, choose **+**,
   place a **Gain** module and lower its level. Your monitoring volume stays the same.
@@ -137,7 +137,7 @@ history, newest on the right, with brighter colors for louder sounds) or **Stere
 line, with the left/right correlation and levels). Switching views never touches the sound.
 
 **Instruments** (VST3, CLAP and LV2 plugins that play notes) are Sources. Add a **Keyboard** and
-connect its diamond notes output to an instrument's square notes input. Notes cables are dashed. Then
+connect its square notes output to an instrument's square notes input. Notes cables are dashed. Then
 click its keys, or select it and play on your computer keyboard (A W S E D F T G Y H U J K O
 L; Z / X change the octave). Several notes play at once.
 
@@ -154,6 +154,7 @@ Drag from a free port or click two ports to connect them. Incompatible modules d
 Drag a connected tip to move that end. If several cables share a tip, hover the cable you
 want first. **Shift**+drag starts a new branch. Hover a cable and click the trash icon
 to remove it, or right-click a port to disconnect all cables on that side of the port.
+Move an unconnected effect over a cable to see the new route before dropping it.
 Changes apply live. **Ctrl+Z** undoes and **Ctrl+Y** (or **Ctrl+Shift+Z**) redoes.
 
 | On the patch | |
@@ -177,7 +178,7 @@ This file sits next to `config.toml` and also stores module positions, sizes, co
 
 Organize sounds in **collections**. Drag a pad to another pad to reorder it or to a collection header to move it. Click a header to fold its pads. Star a pad to include it in **Favorites** without moving it. Each **Soundboard** module can display a different collection. A library pad plays through the selected Soundboard, so keep at least one in your patch. **Only me** lets you audition sounds on the selected playback device without sending them to Mico Mic.
 
-Choose a **Player** to keep a single sound ready. Search across collections and select a sound. Use its waveform to seek, pause, loop or stop. **Start paused** queues new Soundboard pads until you resume them. It does not affect Players.
+Use a **Player** for a backing track. Search across collections, select a sound and click the waveform to set its starting point silently. Choose Loop before pressing Play to repeat the track. Stop returns to the cue. Click the stop icon again to reset it. **Start paused** queues new Soundboard pads until you resume them. It does not affect Players.
 
 **Settings** groups controls by task.
 

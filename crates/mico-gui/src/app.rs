@@ -1021,7 +1021,7 @@ impl MicoApp {
             .show(ui, |ui| match self.view.clone() {
                 _ if !running => self.not_running(ui),
                 crate::shell::View::Patch => self.patch_view(ui),
-                crate::shell::View::Mix => self.mix_view(ui),
+                crate::shell::View::Controls => self.controls_view(ui),
                 crate::shell::View::Board(id) => self.sounds_view(ui, id),
                 crate::shell::View::Settings => self.settings_view(ui),
             });

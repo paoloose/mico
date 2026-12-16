@@ -70,7 +70,13 @@ fn destinations(g: &Graph) -> impl Iterator<Item = &Node> {
 }
 
 fn connected(g: &Graph, n: &Node) -> bool {
-    destinations(g).any(|dest| g.reaches(&Endpoint::new(&n.id, "out"), &dest.id))
+    let start = n
+        .kind
+        .mod_target()
+        .and_then(|t| t.target_node.as_deref())
+        .unwrap_or(&n.id);
+    destinations(g)
+        .any(|dest| start == dest.id || g.links_from(start).any(|l| g.reaches(&l.from, &dest.id)))
 }
 
 impl MicoApp {
@@ -122,14 +128,19 @@ impl MicoApp {
         }
     }
 
-    pub(crate) fn mix_view(&mut self, ui: &mut Ui) {
+    pub(crate) fn controls_view(&mut self, ui: &mut Ui) {
         let Some(g) = self.patch.graph().cloned() else {
             ui.spinner();
             return;
         };
         let compact = ui.available_width() < 730.;
         let outputs: Vec<_> = destinations(&g).collect();
-        let reserve = (outputs.len() as f32 * if compact { 90. } else { 72. } + 22.)
+        let extra = if outputs.iter().any(|n| self.mix.expanded.contains(&n.id)) {
+            108.
+        } else {
+            0.
+        };
+        let reserve = (extra + outputs.len() as f32 * if compact { 90. } else { 72. } + 22.)
             .min(ui.available_height() * 0.55);
         let height = (ui.available_height() - reserve).max(44.);
         egui::ScrollArea::vertical()
@@ -167,32 +178,37 @@ impl MicoApp {
                 {
                     self.view = View::Patch;
                 }
-                if let Some(b) = self.default_board().and_then(|id| g.node(&id))
-                    && connected(&g, b)
-                    && self.clips.iter().any(|c| c.favorite.is_some())
-                {
+                let modules: Vec<_> = g
+                    .order()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|index| &g.nodes[index])
+                    .filter(|n| {
+                        !source(n)
+                            && n.kind.group() != Group::Outputs
+                            && !matches!(n.kind, NodeKind::Add | NodeKind::Note { .. })
+                            && connected(&g, n)
+                    })
+                    .collect();
+                if !modules.is_empty() {
                     ui.add_space(14.);
-                    ui.label(theme::caption(&format!("FAVORITES  /  {}", self.title(b))));
-                    let mut pads: Vec<_> = self
-                        .clips
-                        .iter()
-                        .filter(|c| c.favorite.is_some())
-                        .cloned()
-                        .collect();
-                    pads.sort_by_key(|c| c.favorite);
-                    ui.horizontal_wrapped(|ui| {
-                        for c in pads {
-                            let r = crate::soundboard::pad(
-                                ui,
-                                &c,
-                                138.,
-                                self.now_playing.progress(&c.id),
-                            );
-                            if r.clicked() && c.loaded {
-                                self.play_sound(&c.id, &b.id);
+                    ui.label(theme::caption("PATCH CONTROLS"));
+                    ui.add_space(4.);
+                    let gap = ui.spacing().item_spacing.x;
+                    let cols = ((ui.available_width() + gap) / (312. + gap))
+                        .floor()
+                        .clamp(1., 4.) as usize;
+                    let width = ((ui.available_width() + gap) / cols as f32 - gap).floor();
+                    for line in modules.chunks(cols) {
+                        ui.horizontal_top(|ui| {
+                            for n in line {
+                                ui.push_id(&n.id, |ui| {
+                                    ui.vertical(|ui| self.processor_card(ui, &g, n, width));
+                                });
                             }
-                        }
-                    });
+                        });
+                        ui.add_space(4.);
+                    }
                 }
             });
         egui::Frame::new()
@@ -214,6 +230,48 @@ impl MicoApp {
                     });
             });
     }
+    fn processor_card(&mut self, ui: &mut Ui, graph: &Graph, n: &Node, width: f32) {
+        ui.set_width(width);
+        egui::Frame::new()
+            .fill(theme::CARD)
+            .corner_radius(theme::RADIUS)
+            .stroke(egui::Stroke::new(1., theme::LINE))
+            .inner_margin(10)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                let name = self.title(n);
+                let tint = theme::node_color(&n.kind);
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        self.toggle_mix(
+                            ui,
+                            n,
+                            if n.kind.bypasses() {
+                                "effect"
+                            } else {
+                                "module"
+                            },
+                        );
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            if ui
+                                .add(
+                                    egui::Button::new(RichText::new(&name).strong().color(tint))
+                                        .truncate()
+                                        .frame(false),
+                                )
+                                .hint(format!("Show {name} on canvas"))
+                                .clicked()
+                            {
+                                self.jump_to(&n.id);
+                            }
+                        });
+                    });
+                });
+                self.node_health(ui, n);
+                self.module_body(ui, graph, n);
+            });
+    }
+
     fn channel(&mut self, ui: &mut Ui, g: &Graph, n: &Node, compact: bool) {
         let id = n.id.as_str();
         let output = n.kind.group() == Group::Outputs;
@@ -272,9 +330,13 @@ impl MicoApp {
         }
         let width = ui.available_width();
         let controls = |app: &mut Self, ui: &mut Ui, w: f32| {
-            ui.allocate_ui(egui::vec2(w * 0.40, 22.), |ui| {
+            let split = if n.gain_db().is_some() { 0.40 } else { 0.98 };
+            ui.allocate_ui(egui::vec2(w * split, 22.), |ui| {
                 meter(ui, level.peak, level.rms, &format!("{name} signal"), 8.);
             });
+            if n.gain_db().is_none() {
+                return;
+            }
             ui.allocate_ui(egui::vec2(w * 0.60 - 12., 22.), |ui| {
                 app.gain_bar(ui, n, "Level")
             });
@@ -345,7 +407,7 @@ impl MicoApp {
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.menu_button("•••", |ui| {
-                    if ui.button("Show in Patch").clicked() {
+                    if ui.button("Show on canvas").clicked() {
                         self.jump_to(id);
                         ui.close();
                     }
@@ -396,36 +458,6 @@ impl MicoApp {
                 }
                 self.node_health(ui, n);
                 self.module_body(ui, g, n);
-                if output {
-                    return;
-                }
-                let from = Endpoint::new(id, "out");
-                for idx in g.order().unwrap_or_default() {
-                    let fx = &g.nodes[idx];
-                    if !matches!(fx.kind.group(), Group::Effects | Group::Utilities)
-                        || !g.reaches(&from, &fx.id)
-                        || !connected(g, fx)
-                    {
-                        continue;
-                    }
-                    ui.push_id(&fx.id, |ui| {
-                        ui.collapsing(self.title(fx), |ui| {
-                            if g.nodes
-                                .iter()
-                                .filter(|s| {
-                                    source(s) && g.reaches(&Endpoint::new(&s.id, "out"), &fx.id)
-                                })
-                                .count()
-                                > 1
-                            {
-                                ui.label(theme::caption("Shared by multiple sources"));
-                            }
-                            self.toggle_mix(ui, fx, "effect");
-                            self.node_health(ui, fx);
-                            self.module_body(ui, g, fx);
-                        });
-                    });
-                }
             });
         }
         ui.add_space(4.);
