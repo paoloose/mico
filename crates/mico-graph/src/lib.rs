@@ -778,6 +778,19 @@ impl NodeKind {
             || self.outputs().iter().any(|p| p.channels > 0)
     }
 
+    /// Terminal buses have a read-only analysis tap, never an audio send.
+    pub fn cable_outputs(&self) -> &'static [PortSpec] {
+        if matches!(self, Self::Output { .. } | Self::MicoMic { .. }) {
+            &[PortSpec {
+                name: "tap",
+                channels: 2,
+                multi: true,
+            }]
+        } else {
+            self.outputs()
+        }
+    }
+
     /// Output ports. Every output feeds any number of cables.
     pub fn outputs(&self) -> &'static [PortSpec] {
         const OUT: PortSpec = PortSpec {
@@ -1747,7 +1760,9 @@ pub fn validate(g: &Graph) -> Vec<Problem> {
             ));
             continue;
         };
-        let Some(out_port) = from.kind.outputs().iter().find(|p| p.name == l.from.port) else {
+        let Some(out_port) = from.kind.cable_outputs().iter().find(|p| {
+            p.name == l.from.port && (p.name != "tap" || matches!(to.kind, NodeKind::Meter { .. }))
+        }) else {
             out.push(err(
                 C::UnknownPort,
                 Some(&from.id),
@@ -2277,6 +2292,9 @@ pub fn insert_on_link(g: &mut Graph, link: &str, node: Node) -> Result<(), Chain
     let Some(i) = g.links.iter().position(|l| l.id == link) else {
         return Err(ChainError::Invalid(format!("there is no cable '{link}'")));
     };
+    if g.links[i].from.port == "tap" {
+        return Err(ChainError::Invalid("Meter taps cannot host effects".into()));
+    }
     let id = node.id.clone();
     g.nodes.push(node);
     let to = std::mem::replace(&mut g.links[i].to, Endpoint::new(&id, input));

@@ -477,6 +477,9 @@ pub fn compile_with_tap(
     let mut headphones_buf = None;
     let mut device_outputs = BTreeMap::new();
 
+    // Device buses are readable only by meters. Keep them out of the
+    // recordable output map, where the final limiter has its own path.
+    let mut taps = std::collections::HashMap::new();
     let input_of = |l: &Link, out_buf: &std::collections::HashMap<&str, usize>| Input {
         src: out_buf
             .get(l.from.node.as_str())
@@ -569,10 +572,16 @@ pub fn compile_with_tap(
                 });
             }
             NodeKind::Meter { .. } | NodeKind::Follower { .. } => {
-                let input = g
-                    .links_to(&node.id)
-                    .find(|l| l.to.port == "in")
-                    .map(|l| input_of(l, &out_buf));
+                let input = g.links_to(&node.id).find(|l| l.to.port == "in").map(|l| {
+                    input_of(
+                        l,
+                        if l.from.port == "tap" {
+                            &taps
+                        } else {
+                            &out_buf
+                        },
+                    )
+                });
                 let lat = input.map_or(0, |i| max_lat[i.src]);
                 let out = new_out!(lat, "in");
                 steps.push(Step::Scale {
@@ -709,6 +718,9 @@ pub fn compile_with_tap(
                     "out"
                 };
                 let out = new_out!(mix_max, port);
+                if port == "in" {
+                    taps.insert(node.id.as_str(), out);
+                }
                 match node.kind {
                     NodeKind::MicoMic { .. } => call_buf = Some(out),
                     NodeKind::Output { device: None, .. } => headphones_buf = Some(out),

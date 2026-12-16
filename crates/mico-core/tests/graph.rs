@@ -653,3 +653,24 @@ fn a_meter_keeps_its_latest_samples_for_its_views() {
     assert!((l[3] - 4799.0 / 4800.0).abs() < 1e-6, "{l:?}");
     assert_eq!(l, r);
 }
+
+#[test]
+fn meter_taps_read_device_buses_after_gain_but_cannot_route_back_into_audio() {
+    for bus in [CALL, HEADPHONES] {
+        let mut g = hearing_myself(0.);
+        g.node_mut(bus).unwrap().set_gain_db(-6.0206);
+        let meter = g.add_node(NodeKind::meter());
+        g.connect(&Endpoint::new(bus, "tap"), &Endpoint::new(&meter, "in"));
+        assert!(mico_graph::validate(&g).is_empty());
+        let mut h = engine_with(g.clone());
+        h.ctl.set_graph(compile_with(&g, &[])).unwrap();
+        h.run(&[0.4; 4800], 256);
+        let (_, scope) = h.ctl.scopes().next().unwrap();
+        let (mut l, mut r) = ([0.; 4], [0.; 4]);
+        assert_eq!(scope.latest(&mut l, &mut r), 4);
+        assert!((l[3] - 0.2).abs() < 0.001, "{bus}: {l:?}");
+        let gain = g.add_node(NodeKind::gain());
+        g.connect(&Endpoint::new(bus, "tap"), &Endpoint::new(&gain, "in"));
+        assert!(!mico_graph::validate(&g).is_empty());
+    }
+}
