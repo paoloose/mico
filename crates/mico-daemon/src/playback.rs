@@ -203,7 +203,7 @@ impl Playbacks {
                 if db.is_nan() {
                     return bad("gain must be a number of dB");
                 }
-                i.gain_db = db.clamp(-60.0, 24.0);
+                i.gain_db = db.clamp(-48.0, 24.0);
                 PlaybackOp::Gain {
                     linear: db_to_lin(i.gain_db),
                 }

@@ -226,7 +226,7 @@ impl MicoApp {
         let ring = if self.capturing(&node.id) {
             Stroke::new(2., theme::LIVE)
         } else if selected {
-            Stroke::new(1.5, theme::FOCUS)
+            Stroke::new(1.5, theme::focus(tint))
         } else if r.hovered() {
             Stroke::new(1.0, theme::TEXT)
         } else {
@@ -276,7 +276,7 @@ impl MicoApp {
         let outline = if self.capturing(&node.id) {
             theme::LIVE
         } else if selected {
-            theme::FOCUS
+            theme::focus(tint)
         } else if endpoint {
             theme::mix(theme::LINE, tint, 0.85)
         } else {
@@ -799,7 +799,7 @@ impl MicoApp {
         let Some(mut db) = node.gain_db() else {
             return;
         };
-        let r = ValueBar::new(label, &mut db, -24.0, 24.0)
+        let r = ValueBar::new(label, &mut db, -48.0, 24.0)
             .unit("dB")
             .color(color)
             .show(ui);

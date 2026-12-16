@@ -72,6 +72,48 @@ impl Fake {
         self.patch.clone().expect("just set")
     }
 
+    /// The effects the real daemon would report for this graph: the fixture ones for the
+    /// nodes this preview ships with, and a stand-in for a plugin node just added.
+    fn effects_for(&self, graph: &mico_graph::Graph) -> Vec<EffectInfo> {
+        let fixture = effects(self.has("voice"));
+        let listed = plugin_list();
+        graph
+            .nodes
+            .iter()
+            .filter_map(|n| match &n.kind {
+                mico_graph::NodeKind::Plugin { plugin, .. } => Some((n, plugin)),
+                _ => None,
+            })
+            .map(|(n, plugin)| {
+                let mut e = if let Some(e) = fixture.iter().find(|e| e.id == n.id) {
+                    e.clone()
+                } else if plugin == "clap:site.paoloose.apps.mico.input-sensitivity" {
+                    input_sensitivity(&n.id, -40.0, n.enabled)
+                } else {
+                    let p = listed.plugins.iter().find(|p| p.reference == *plugin);
+                    EffectInfo {
+                        note_input: p.is_some_and(|p| p.note_input),
+                        native_editor: p.is_some_and(|p| p.native_editor),
+                        id: n.id.clone(),
+                        plugin: plugin.clone(),
+                        name: p.map_or_else(|| plugin.clone(), |p| p.name.clone()),
+                        enabled: true,
+                        status: EffectStatus::Running,
+                        held_notes: vec![],
+                        params: vec![
+                            param("0", "Level", -48.0, 24.0, "dB", ParamKind::Float),
+                            param("1", "Mix", 0.0, 100.0, "%", ParamKind::Float),
+                        ],
+                        values: vec![0.0, 100.0],
+                        meters: vec![],
+                    }
+                };
+                e.enabled = n.enabled;
+                e
+            })
+            .collect()
+    }
+
     pub fn graph(&self) -> mico_ipc::GraphInfo {
         let mut graph = mico_graph::default_graph();
         if !self.has("nofx") {
@@ -427,8 +469,12 @@ impl DaemonLink for Fake {
                 let mut info = self.current();
                 graph.revision = info.graph.revision + 1;
                 info.graph = graph;
+                let effects = self.effects_for(&info.graph);
                 self.patch = Some(info.clone());
                 self.replies.push(Incoming::GraphApplied(Ok(info)));
+                // the real daemon reports the effects of the graph it just applied
+                self.replies
+                    .push(Incoming::Event(Event::Effects { effects }));
             }
             Request::SetNode { node, patch } => {
                 let mut info = self.current();

@@ -163,6 +163,11 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgb(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()))
 }
 
+/// The focus highlight of a node or cable: a near-white, brighter version of its own color.
+pub fn focus(color: Color32) -> Color32 {
+    mix(color, Color32::WHITE, 0.72)
+}
+
 /// Corner radius of controls and modules.
 pub const RADIUS: u8 = 3;
 

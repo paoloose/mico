@@ -1134,7 +1134,7 @@ impl Soundboard {
             e.name = n.trim().to_string();
         }
         if let Some(g) = p.gain_db {
-            e.gain_db = g.clamp(-60.0, 24.0);
+            e.gain_db = g.clamp(-48.0, 24.0);
         }
         if let Some(r) = p.retrigger {
             e.retrigger = retrigger_str(r).into();

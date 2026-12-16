@@ -872,7 +872,7 @@ impl MicoApp {
                             ui.end_row();
                             ui.label("Volume");
                             ui.allocate_ui(egui::vec2(146., 24.), |ui| {
-                                crate::widgets::ValueBar::new("Volume", &mut ed.gain_db, -24., 24.)
+                                crate::widgets::ValueBar::new("Volume", &mut ed.gain_db, -48., 24.)
                                     .external_label()
                                     .unit("dB")
                                     .show(ui);

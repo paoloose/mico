@@ -352,16 +352,24 @@ impl MicoApp {
                 let r = self.patch.rects[&id];
                 let zoom = to_screen.scaling;
                 let tint = if linked {
-                    theme::FOCUS
+                    theme::focus(
+                        shown
+                            .node(&id)
+                            .map_or(theme::accent(), |n| theme::node_color(&n.kind)),
+                    )
                 } else {
                     theme::accent()
                 };
-                ui.painter().rect_stroke(
-                    r.expand(2. / zoom),
-                    theme::RADIUS,
-                    Stroke::new(1.5 / zoom, tint),
-                    egui::StrokeKind::Outside,
-                );
+                // An insertion highlights only the ports the cables will meet, never a
+                // white frame around the module.
+                if linked && !placing {
+                    ui.painter().rect_stroke(
+                        r.expand(2. / zoom),
+                        theme::RADIUS,
+                        Stroke::new(1.5 / zoom, tint),
+                        egui::StrokeKind::Outside,
+                    );
+                }
                 if linked {
                     for port in ports
                         .iter()
@@ -412,14 +420,17 @@ impl MicoApp {
         if placing {
             self.patch.view = view;
             self.patch.to_screen = to_screen;
+            // A drag-release lands the module too: `primary_clicked` needs the release
+            // close to the press, which a drag across the canvas never is.
             let (cancel, commit) = ui.input(|i| {
+                let inside = i
+                    .pointer
+                    .interact_pos()
+                    .is_some_and(|p| canvas_rect.contains(p));
                 (
                     i.key_pressed(egui::Key::Escape) || i.pointer.secondary_clicked(),
                     i.key_pressed(egui::Key::Enter)
-                        || (i.pointer.primary_clicked()
-                            && i.pointer
-                                .interact_pos()
-                                .is_some_and(|p| canvas_rect.contains(p))),
+                        || (inside && i.pointer.button_released(egui::PointerButton::Primary)),
                 )
             });
             if cancel || proposed.is_none() {
@@ -769,20 +780,16 @@ impl MicoApp {
             let selected = self.patch.cable.as_deref() == Some(&l.id);
             let hovered = self.patch.hover_cable.as_deref() == Some(&l.id);
             let base = crate::theme::Category::from(a.kind).color();
-            let preview = self
-                .patch
-                .placing
-                .as_ref()
-                .map(|p| &p.node.id)
-                .or_else(|| {
-                    self.patch
-                        .snap_graph
-                        .as_ref()
-                        .and(self.patch.moving.as_ref())
-                })
-                .is_some_and(|id| l.from.node == *id || l.to.node == *id);
+            // An insertion draws its cables like any other; only a move preview highlights.
+            let preview = self.patch.placing.is_none()
+                && self
+                    .patch
+                    .snap_graph
+                    .as_ref()
+                    .and(self.patch.moving.as_ref())
+                    .is_some_and(|id| l.from.node == *id || l.to.node == *id);
             let color = if selected || preview {
-                theme::FOCUS
+                theme::focus(base)
             } else {
                 theme::mix(theme::mix(theme::CANVAS, base, 0.55), base, lively)
             };
@@ -836,7 +843,7 @@ impl MicoApp {
                     Stroke::NONE,
                 );
                 let at: Vec<Pos2> = (0..=48).map(|i| curve.sample(i as f32 / 48.0)).collect();
-                let color = if selected { theme::FOCUS } else { base };
+                let color = if selected { theme::focus(base) } else { base };
                 for seg in at.windows(2).step_by(2) {
                     painter.line_segment([seg[0], seg[1]], Stroke::new(2.0, color));
                 }
@@ -1046,19 +1053,23 @@ impl MicoApp {
             ui.painter().circle_stroke(
                 target.center,
                 PORT_R + 4. / tr.scaling,
-                Stroke::new(2. / tr.scaling, theme::FOCUS),
+                Stroke::new(
+                    2. / tr.scaling,
+                    theme::focus(theme::Category::from(target.kind).color()),
+                ),
             );
             bezier(start, target)
         } else {
             let arm = (start.center.distance(c) * 0.5).min(140.);
             [start.center, start.center + start.normal * arm, c, c]
         };
+        let tint = theme::focus(theme::Category::from(start.kind).color());
         ui.painter()
             .add(egui::epaint::CubicBezierShape::from_points_stroke(
                 curve,
                 false,
                 Color32::TRANSPARENT,
-                Stroke::new(2.0 / tr.scaling, theme::FOCUS),
+                Stroke::new(2.0 / tr.scaling, tint),
             ));
     }
 
@@ -1781,6 +1792,52 @@ mod tests {
         assert_eq!(graph.link("mic-call").unwrap().to.node, id);
         assert!(graph.links_from(&id).any(|l| l.to.node == CALL));
         assert!(h.state().patch.placing.is_none());
+    }
+
+    #[test]
+    fn dragging_a_new_module_away_from_its_press_lands_it_on_release() {
+        use super::super::spawn::Placement;
+        let (mut app, mut g, id) = fixture();
+        let node = g.remove_node(&id).unwrap();
+        app.patch.graph = Some(g.clone());
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(vec2(1000., 660.))
+            .build_ui_state(|ui, app: &mut MicoApp| app.patch_view(ui), app);
+        h.run_steps(4);
+        let start = pos2(140., 140.);
+        let end = pos2(560., 420.);
+        h.state_mut().patch.placing = Some(Placement {
+            node,
+            wire: None,
+            on_cable: None,
+            at: start,
+        });
+        h.hover_at(start);
+        h.run_steps(3);
+        assert!(h.state().patch.placing.is_some());
+        h.event(egui::Event::PointerButton {
+            pos: start,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: Default::default(),
+        });
+        h.run_steps(1);
+        h.hover_at(end);
+        h.run_steps(2);
+        h.event(egui::Event::PointerButton {
+            pos: end,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: Default::default(),
+        });
+        h.run_steps(3);
+        let patch = &h.state().patch;
+        assert!(
+            patch.placing.is_none(),
+            "releasing far from the press still lands the module"
+        );
+        assert!(patch.graph().unwrap().node(&id).is_some());
+        assert!(patch.selected.contains(&id));
     }
 
     #[test]

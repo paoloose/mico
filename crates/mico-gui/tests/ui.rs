@@ -393,7 +393,7 @@ fn a_level_changes_live_and_undo_restores_it() {
     let sent = set_nodes(&mock);
     let (node, patch) = sent.last().expect("a level was sent");
     assert_eq!(node, "mic");
-    assert!((patch.gain_db.unwrap() - 0.48).abs() < 0.001, "{patch:?}");
+    assert!((patch.gain_db.unwrap() - 0.72).abs() < 0.001, "{patch:?}");
     h.get_by_label("Undo").click();
     h.run_steps(2);
     assert_eq!(

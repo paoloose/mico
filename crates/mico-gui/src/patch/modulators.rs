@@ -293,19 +293,22 @@ impl MicoApp {
 
     /// A ring around the module a picker is about to choose.
     pub(crate) fn paint_hint(&self, ui: &Ui) {
-        let Some(r) = self
-            .patch
-            .hint
-            .as_ref()
-            .and_then(|id| self.patch.rects.get(id))
-        else {
+        let Some(id) = self.patch.hint.clone() else {
             return;
         };
+        let Some(r) = self.patch.rects.get(&id) else {
+            return;
+        };
+        let color = self
+            .patch
+            .graph()
+            .and_then(|g| g.node(&id))
+            .map_or(theme::FOCUS, |n| theme::focus(theme::node_color(&n.kind)));
         let p = ui.painter();
         p.rect_stroke(
             r.expand(5.0),
             theme::RADIUS + 5,
-            Stroke::new(2.5, theme::FOCUS),
+            Stroke::new(2.5, color),
             egui::StrokeKind::Middle,
         );
     }

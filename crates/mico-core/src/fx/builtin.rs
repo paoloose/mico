@@ -22,7 +22,7 @@ impl Gain {
         id: Self::PARAM_GAIN_DB,
         key: "gain_db",
         name: "Gain",
-        min: -60.0,
+        min: -48.0,
         max: 24.0,
         default: 0.0,
         unit: Unit::Decibels,
@@ -97,7 +97,7 @@ impl Limiter {
             id: Self::PARAM_CEILING_DB,
             key: "ceiling_db",
             name: "Ceiling",
-            min: -24.0,
+            min: -48.0,
             max: 0.0,
             default: -1.0,
             unit: Unit::Decibels,
@@ -143,7 +143,7 @@ impl Processor for Limiter {
     fn set_param(&mut self, id: ParamId, value: f32) {
         match id {
             Self::PARAM_CEILING_DB => {
-                self.cfg.ceiling_db = value.clamp(-24.0, 0.0);
+                self.cfg.ceiling_db = value.clamp(-48.0, 0.0);
                 if let Some(l) = &mut self.inner {
                     l.set_ceiling_db(self.cfg.ceiling_db);
                 }

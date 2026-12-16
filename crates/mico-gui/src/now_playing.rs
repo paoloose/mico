@@ -518,7 +518,7 @@ fn card(
                 });
                 ui.vertical(|ui| {
                     let mut gain = row.gain.unwrap_or(row.info.gain_db);
-                    let g = ValueBar::db("Gain", &mut gain, -24.0, 24.0)
+                    let g = ValueBar::db("Gain", &mut gain, -48.0, 24.0)
                         .color(color)
                         .show(ui);
                     if g.dragged() {
