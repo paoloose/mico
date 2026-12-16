@@ -1,7 +1,7 @@
 use crate::theme::Hint as _;
 mod folders;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use egui::{Color32, RichText, Ui, Vec2};
 use mico_ipc::{BoardEdit, ClipInfo, Preparing, Request};
@@ -15,7 +15,8 @@ pub const UNFILED: &str = "\u{1}unfiled";
 #[derive(Default)]
 pub(crate) struct Board {
     pub names: Vec<String>,
-    pub active: String,
+    pub active: String, // import destination only
+    collapsed: HashSet<String>,
     pub progress: HashMap<String, Preparing>,
     query: String,
     new_name: String,
@@ -24,63 +25,10 @@ pub(crate) struct Board {
     pub browser: folders::Browser,
 }
 
-const TILE: Vec2 = Vec2::new(132.0, 52.0);
-
-/// A bank as a large tile: its name and how many pads it holds.
-fn tile(ui: &mut Ui, active: bool, name: &str, count: usize) -> egui::Response {
-    if ui.max_rect().width() < 620. {
-        let r = ui.add(
-            egui::Button::new(name)
-                .selected(active)
-                .sense(egui::Sense::click_and_drag())
-                .min_size(Vec2::new(0., 30.)),
-        );
-        r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, active, name));
-        return r.hint(format!("{name} · {count} sounds"));
-    }
-    let (rect, r) = ui.allocate_exact_size(TILE, egui::Sense::click_and_drag());
-    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, active, name));
-    let hover = r.hovered() || r.dragged();
-    let fill = if active {
-        theme::mix(theme::CONTROL, theme::accent(), 0.22)
-    } else if hover {
-        theme::mix(theme::CONTROL, theme::TEXT, 0.06)
-    } else {
-        theme::CONTROL
-    };
-    let p = ui.painter_at(rect);
-    p.rect_filled(rect, theme::RADIUS, fill);
-    p.rect_stroke(
-        rect,
-        theme::RADIUS,
-        egui::Stroke::new(1.0, if active { theme::accent() } else { theme::LINE }),
-        egui::StrokeKind::Inside,
-    );
-    p.text(
-        rect.left_top() + Vec2::new(10.0, 8.0),
-        egui::Align2::LEFT_TOP,
-        name,
-        egui::FontId::proportional(14.0),
-        theme::TEXT,
-    );
-    p.text(
-        rect.left_bottom() + Vec2::new(10.0, -8.0),
-        egui::Align2::LEFT_BOTTOM,
-        if count == 1 {
-            "1 pad".to_string()
-        } else {
-            format!("{count} pads")
-        },
-        egui::FontId::proportional(11.0),
-        theme::DIM,
-    );
-    r.hint(name)
-}
-
 #[derive(Clone)]
 enum Drag {
     Bank(String),
-    Pad(String),
+    Pad(String, bool),
 }
 
 pub(crate) fn bank_label(bank: &str) -> &str {
@@ -115,164 +63,217 @@ impl Board {
         }
     }
 
-    /// The search field for the shown bank.
     pub fn search(&mut self, ui: &mut Ui) {
-        // Leave enough room for the hint and caret even in a narrow soundboard window.
-        let width = ui.available_width().clamp(110.0, 220.0);
         ui.add(
             egui::TextEdit::singleline(&mut self.query)
-                .hint_text("Search sounds")
+                .hint_text("Search all sounds")
                 .align(egui::Align2::LEFT_CENTER)
-                .desired_width(width),
+                .desired_width((ui.available_width() - 12.).clamp(80., 320.)),
         );
     }
 
-    /// The banks as tiles; `clips` are the board's clips (for the counts).
-    pub fn tabs(&mut self, ui: &mut Ui, clips: &[ClipInfo], actions: &mut Vec<Request>) {
-        if !self.filters().any(|key| key == self.active) {
-            self.active.clear();
-        }
+    pub fn searching(&self) -> bool {
+        !self.query.trim().is_empty()
+    }
+
+    pub fn new_collection(&mut self, ui: &mut Ui, actions: &mut Vec<Request>) {
         let bank_name = ui.scope_id().with("bank-name");
+        if !self.creating {
+            return;
+        }
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::splat(6.0);
-            let filters: Vec<_> = self.filters().map(String::from).collect();
-            for (index, name) in filters.iter().enumerate() {
-                let count = clips
-                    .iter()
-                    .filter(|c| Self::in_collection(c, name))
-                    .count();
-                let tab = tile(ui, self.active == *name, bank_label(name), count);
-                if tab.clicked() {
-                    self.active = name.clone();
-                    self.query.clear();
-                }
-                if index >= 3 {
-                    tab.dnd_set_drag_payload(Drag::Bank(name.clone()));
-                }
-                if let Some(drag) = tab.dnd_release_payload::<Drag>() {
-                    if name == FAVORITES
-                        && let Drag::Pad(clip) = &*drag
-                    {
-                        actions.push(Request::UpdateClip {
-                            clip: clip.clone(),
-                            patch: mico_ipc::ClipPatch {
-                                favorite: Some(true),
-                                ..Default::default()
-                            },
-                        });
-                        continue;
-                    }
-                    let edit = match &*drag {
-                        Drag::Pad(clip) if !name.is_empty() => Some(BoardEdit::MovePad {
-                            clip: clip.clone(),
-                            bank: if name == UNFILED {
-                                String::new()
-                            } else {
-                                name.clone()
-                            },
-                            before: None,
-                        }),
-                        Drag::Bank(bank) if index >= 3 => Some(BoardEdit::MoveBank {
-                            bank: bank.clone(),
-                            before: Some(name.clone()),
-                        }),
-                        _ => None,
-                    };
-                    if let Some(edit) = edit {
-                        actions.push(Request::EditBoard { edit });
-                    }
-                }
-                if index >= 3 {
-                    let before = index.checked_sub(4).and_then(|i| self.names.get(i));
-                    let after = self.names.get(index - 1);
-                    context_menu(&tab, |ui| {
-                        if let Some(before) = before
-                            && ui.button("Move collection left").clicked()
-                        {
-                            actions.push(Request::EditBoard {
-                                edit: BoardEdit::MoveBank {
-                                    bank: name.clone(),
-                                    before: Some(before.clone()),
-                                },
-                            });
-                            ui.close();
-                        }
-                        if index - 2 < self.names.len()
-                            && ui.button("Move collection right").clicked()
-                        {
-                            actions.push(Request::EditBoard {
-                                edit: BoardEdit::MoveBank {
-                                    bank: name.clone(),
-                                    before: after.cloned(),
-                                },
-                            });
-                            ui.close();
-                        }
-                        if ui.button("Delete collection · keep sounds").clicked() {
-                            actions.push(Request::EditBoard {
-                                edit: BoardEdit::Delete { bank: name.clone() },
-                            });
-                            ui.close();
-                        }
-                    });
-                }
-            }
-            if ui
-                .add_sized(
-                    if ui.max_rect().width() < 620. {
-                        Vec2::new(125., 30.)
-                    } else {
-                        TILE
-                    },
-                    egui::Button::new("New collection…").corner_radius(theme::RADIUS),
-                )
-                .clicked()
+            let field = ui.add(
+                egui::TextEdit::singleline(&mut self.new_name)
+                    .id(bank_name)
+                    .hint_text("Collection name")
+                    .desired_width(170.)
+                    .align(egui::Align2::LEFT_CENTER),
+            );
+            if field.gained_focus()
+                || self.new_name.is_empty() && !ui.memory(|m| m.has_focus(bank_name))
             {
-                self.creating = true;
-                ui.memory_mut(|mem| mem.request_focus(bank_name));
+                field.request_focus();
+            }
+            let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let has_name = !self.new_name.trim().is_empty();
+            if ui
+                .add_enabled(has_name, egui::Button::new("Create collection"))
+                .clicked()
+                || (enter && has_name)
+            {
+                actions.push(Request::EditBoard {
+                    edit: BoardEdit::Create {
+                        name: std::mem::take(&mut self.new_name),
+                    },
+                });
+                self.creating = false;
+                self.query.clear();
+            }
+            if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.creating = false;
+                self.new_name.clear();
             }
         });
-        if self.creating {
-            ui.horizontal(|ui| {
-                let field = ui.add(
-                    egui::TextEdit::singleline(&mut self.new_name)
-                        .id(bank_name)
-                        .hint_text("Collection name")
-                        .align(egui::Align2::LEFT_CENTER),
-                );
-                let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                let has_name = !self.new_name.trim().is_empty();
-                if ui
-                    .add_enabled(has_name, egui::Button::new("Create collection"))
-                    .clicked()
-                    || (enter && has_name)
-                {
-                    actions.push(Request::EditBoard {
-                        edit: BoardEdit::Create {
-                            name: std::mem::take(&mut self.new_name),
-                        },
-                    });
-                    self.creating = false;
+    }
+
+    pub fn begin_collection(&mut self) {
+        self.creating = true;
+    }
+
+    /// The whole strip toggles visibility and accepts drops, even while collapsed.
+    pub fn section(
+        &mut self,
+        ui: &mut Ui,
+        name: &str,
+        count: usize,
+        actions: &mut Vec<Request>,
+    ) -> bool {
+        use crate::icons::Icon;
+        let title = bank_label(name);
+        let closed = self.collapsed.contains(name);
+        let index = self.names.iter().position(|s| s == name);
+        let (rect, r) = ui.allocate_exact_size(
+            Vec2::new(ui.available_width(), 32.),
+            egui::Sense::click_and_drag(),
+        );
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, title));
+        let p = ui.painter_at(rect);
+        p.rect_filled(
+            rect,
+            theme::RADIUS,
+            if r.hovered() {
+                theme::CONTROL
+            } else {
+                theme::CARD
+            },
+        );
+        let icon = if closed { Icon::Expand } else { Icon::Collapse };
+        icon.image(ui, theme::DIM, 14.).paint_at(
+            ui,
+            egui::Rect::from_center_size(rect.left_center() + Vec2::new(14., 0.), Vec2::splat(14.)),
+        );
+        let start = if name == FAVORITES {
+            crate::soundboard::paint_star(
+                &p,
+                rect.left_center() + Vec2::new(35., 0.),
+                7.,
+                theme::FOCUS,
+                theme::FOCUS,
+            );
+            49.
+        } else {
+            28.
+        };
+        let mut text = egui::text::LayoutJob::simple(
+            title.into(),
+            egui::FontId::proportional(14.),
+            theme::TEXT,
+            (rect.width() - start - 65.).max(1.),
+        );
+        text.wrap.max_rows = 1;
+        let galley = ui.fonts_mut(|f| f.layout_job(text));
+        p.galley(
+            rect.left_center() + Vec2::new(start, -galley.size().y / 2.),
+            galley,
+            theme::TEXT,
+        );
+        p.text(
+            rect.right_center() - Vec2::new(12., 0.),
+            egui::Align2::RIGHT_CENTER,
+            count,
+            egui::FontId::monospace(12.),
+            theme::DIM,
+        );
+        if r.clicked() && !self.collapsed.remove(name) {
+            self.collapsed.insert(name.to_owned());
+        }
+        if let Some(i) = index {
+            r.dnd_set_drag_payload(Drag::Bank(name.into()));
+            context_menu(&r, |ui| {
+                for (label, allowed, to) in [
+                    ("Move collection up", i > 0, i.saturating_sub(1)),
+                    ("Move collection down", i + 1 < self.names.len(), i + 2),
+                ] {
+                    if allowed && ui.button(label).clicked() {
+                        actions.push(Request::EditBoard {
+                            edit: BoardEdit::MoveBank {
+                                bank: name.into(),
+                                before: self.names.get(to).cloned(),
+                            },
+                        });
+                        ui.close();
+                    }
                 }
-                if ui.button("Cancel").clicked() {
-                    self.creating = false;
+                if ui.button("Delete collection · keep sounds").clicked() {
+                    actions.push(Request::EditBoard {
+                        edit: BoardEdit::Delete { bank: name.into() },
+                    });
+                    ui.close();
                 }
             });
         }
+        let lower = ui.input(|i| {
+            i.pointer
+                .interact_pos()
+                .is_some_and(|pos| pos.y > rect.center().y)
+        });
+        match r.dnd_hover_payload::<Drag>().as_deref() {
+            Some(Drag::Bank(from)) if index.is_some() && from != name => {
+                let y = if lower {
+                    rect.bottom() - 1.
+                } else {
+                    rect.top() + 1.
+                };
+                p.hline(rect.x_range(), y, (2., theme::accent()));
+            }
+            Some(Drag::Pad(..)) => {
+                p.rect_stroke(
+                    rect,
+                    theme::RADIUS,
+                    (1.5, theme::accent()),
+                    egui::StrokeKind::Inside,
+                );
+            }
+            _ => {}
+        }
+        if let Some(drag) = r.dnd_release_payload::<Drag>() {
+            match &*drag {
+                Drag::Bank(bank) => {
+                    if let Some(i) = index
+                        && name != bank
+                    {
+                        actions.push(Request::EditBoard {
+                            edit: BoardEdit::MoveBank {
+                                bank: bank.clone(),
+                                before: self.names.get(i + usize::from(lower)).cloned(),
+                            },
+                        });
+                    }
+                }
+                Drag::Pad(id, fav) => drop_pad(actions, name, id, *fav, None),
+            }
+        }
+        r.hint(if index.is_some() {
+            format!("{title} · Drag to reorder or drop sounds here")
+        } else {
+            format!("{title} · Drop sounds here")
+        });
+        !self.collapsed.contains(name)
     }
 
-    pub fn visible<'a>(&self, clips: &'a [ClipInfo]) -> Vec<&'a ClipInfo> {
+    pub fn visible<'a>(&self, clips: &'a [ClipInfo], name: &str) -> Vec<&'a ClipInfo> {
         let query = self.query.trim().to_lowercase();
         let mut visible: Vec<_> = clips
             .iter()
             .filter(|c| {
-                Self::in_collection(c, &self.active)
+                Self::in_collection(c, name)
                     && c.preparing.is_none()
-                    && (c.name.to_lowercase().contains(&query)
+                    && (query.is_empty()
+                        || c.name.to_lowercase().contains(&query)
                         || c.emoji.as_deref().is_some_and(|e| e.contains(&query)))
             })
             .collect();
-        if self.active == FAVORITES {
+        if name == FAVORITES {
             visible.sort_by_key(|c| c.favorite);
         }
         visible
@@ -282,42 +283,36 @@ impl Board {
         &self,
         ui: &mut Ui,
         r: &egui::Response,
+        name: &str,
         clip: &ClipInfo,
+        next: Option<&ClipInfo>,
         actions: &mut Vec<Request>,
     ) {
-        r.dnd_set_drag_payload(Drag::Pad(clip.id.clone()));
-        // Reordering a filtered list should never move a sound into another collection.
-        if self.active.is_empty() {
-            return;
-        }
+        r.dnd_set_drag_payload(Drag::Pad(clip.id.clone(), clip.favorite.is_some()));
+        let after = ui.input(|i| {
+            i.pointer
+                .interact_pos()
+                .is_some_and(|pos| pos.x > r.rect.center().x)
+        });
         if let Some(drag) = r.dnd_hover_payload::<Drag>()
-            && matches!(&*drag, Drag::Pad(id) if id != &clip.id)
+            && matches!(&*drag, Drag::Pad(id,_) if id != &clip.id)
         {
-            ui.painter().rect_stroke(
-                r.rect,
-                8,
-                egui::Stroke::new(2.0, theme::FOCUS),
-                egui::StrokeKind::Inside,
+            ui.painter().vline(
+                if after {
+                    r.rect.right() + 2.
+                } else {
+                    r.rect.left() - 2.
+                },
+                r.rect.y_range(),
+                (3., theme::accent()),
             );
         }
         if let Some(drag) = r.dnd_release_payload::<Drag>()
-            && let Drag::Pad(id) = &*drag
+            && let Drag::Pad(id, fav) = &*drag
             && id != &clip.id
         {
-            actions.push(Request::EditBoard {
-                edit: if self.active == FAVORITES {
-                    BoardEdit::MoveFavorite {
-                        clip: id.clone(),
-                        before: Some(clip.id.clone()),
-                    }
-                } else {
-                    BoardEdit::MovePad {
-                        clip: id.clone(),
-                        bank: clip.bank.clone(),
-                        before: Some(clip.id.clone()),
-                    }
-                },
-            });
+            let before = if after { next } else { Some(clip) };
+            drop_pad(actions, name, id, *fav, before.map(|c| c.id.clone()));
         }
     }
 
@@ -325,6 +320,7 @@ impl Board {
         &self,
         ui: &mut Ui,
         clip: &ClipInfo,
+        collection: &str,
         bank_clips: &[&ClipInfo],
         actions: &mut Vec<Request>,
     ) {
@@ -335,8 +331,7 @@ impl Board {
                 before,
             },
         };
-        if self.active != FAVORITES
-            && !self.active.is_empty()
+        if collection != FAVORITES
             && let Some(i) = bank_clips.iter().position(|c| c.id == clip.id)
         {
             if i > 0 && ui.button("Move pad earlier").clicked() {
@@ -377,10 +372,7 @@ impl Board {
     }
 
     pub fn preparation(&self, ui: &mut Ui, clips: &[ClipInfo], actions: &mut Vec<Request>) {
-        for c in clips
-            .iter()
-            .filter(|c| c.preparing.is_some() && Self::in_collection(c, &self.active))
-        {
+        for c in clips.iter().filter(|c| c.preparing.is_some()) {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(&c.name).color(theme::DIM));
                 if let Some(p) = self.progress.get(&c.id).or(c.preparing.as_ref()) {
@@ -397,6 +389,47 @@ impl Board {
                 }
             });
         }
+    }
+}
+
+fn drop_pad(
+    actions: &mut Vec<Request>,
+    name: &str,
+    id: &str,
+    favorite: bool,
+    before: Option<String>,
+) {
+    if name == FAVORITES {
+        if !favorite {
+            actions.push(Request::UpdateClip {
+                clip: id.into(),
+                patch: mico_ipc::ClipPatch {
+                    favorite: Some(true),
+                    ..Default::default()
+                },
+            });
+            if before.is_none() {
+                return;
+            }
+        }
+        actions.push(Request::EditBoard {
+            edit: BoardEdit::MoveFavorite {
+                clip: id.into(),
+                before,
+            },
+        });
+    } else {
+        actions.push(Request::EditBoard {
+            edit: BoardEdit::MovePad {
+                clip: id.into(),
+                bank: if name == UNFILED {
+                    String::new()
+                } else {
+                    name.into()
+                },
+                before,
+            },
+        });
     }
 }
 

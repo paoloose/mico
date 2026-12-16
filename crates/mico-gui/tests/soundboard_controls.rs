@@ -149,9 +149,11 @@ fn creates_a_named_bank_and_drags_a_pad_to_it() {
         clips: vec![clip("Ambience")],
     });
     ui.run_steps(2);
-    ui.get_by_label("Night ambience"); // still in All sounds
-    ui.get(By::new().role(egui::accesskit::Role::Tab).label("Ambience"))
-        .click();
+    ui.get_by_label("Night ambience");
+    ui.get_by_label("Ambience").click();
+    ui.run_steps(2);
+    assert!(ui.query_by_label("Night ambience").is_none());
+    ui.get_by_label("Ambience").click();
     ui.run_steps(2);
     ui.get_by_label("Night ambience").click();
     ui.run_steps(2);
@@ -326,7 +328,7 @@ fn start_paused_stages_the_next_sounds() {
 }
 
 #[test]
-fn favorites_filter_preserves_collection_membership() {
+fn collapsing_favorites_keeps_the_originals_in_their_collections() {
     let link = Link::default();
     let mut first = clip("Nature");
     first.favorite = Some(1);
@@ -344,14 +346,16 @@ fn favorites_filter_preserves_collection_membership() {
         clips: vec![first, second, third],
     });
     let mut ui = workspace(&link);
+    assert_eq!(ui.get_all_by_label("Night ambience").count(), 2);
+    assert_eq!(ui.get_all_by_label("Second").count(), 2);
     ui.get_by_label("Favorites").click_accesskit();
     ui.run_steps(2);
     ui.get_by_label("Night ambience");
     ui.get_by_label("Second");
-    assert!(ui.query_by_label("Third").is_none());
+    ui.get_by_label("Third");
     ui.get_by_label("Music").click_accesskit();
     ui.run_steps(2);
-    ui.get_by_label("Second");
-    ui.get_by_label("Third");
-    assert!(ui.query_by_label("Night ambience").is_none());
+    ui.get_by_label("Night ambience");
+    assert!(ui.query_by_label("Second").is_none());
+    assert!(ui.query_by_label("Third").is_none());
 }

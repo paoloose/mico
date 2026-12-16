@@ -467,8 +467,8 @@ fn the_add_menu_scrolls_freely_with_the_wheel() {
         ..Default::default()
     })));
     h.get_by_label("Add").click();
-    h.get_by_label("Effects").click_accesskit();
     h.run_steps(3);
+    h.get_by_label("Effects").click_accesskit();
     h.run_steps(3);
     let entry = || {
         By::new()
@@ -668,10 +668,9 @@ fn preview_only_requests_local_playback() {
     let mock = Mock::default();
     let mut h = loaded(&mock, 0);
     tab(&mut h, "Sound Library");
-    h.get_by_label("Preview locally").click();
+    h.get_by_label("Only me").click();
     h.run_steps(2);
-    h.get_by_label("Preview locally · airhorn")
-        .click_accesskit();
+    h.get_by_label("Only me · airhorn").click_accesskit();
     h.run_steps(3);
     assert!(mock.sent().contains(&Request::Record {
         action: mico_ipc::RecordAction::PreviewClip {
@@ -712,7 +711,10 @@ fn favorites_are_starred_on_pads_and_played_from_the_module() {
         r,
         Request::UpdateClip { clip, patch } if clip == "B2" && patch.favorite == Some(true)
     )));
-    h.get_by_label("Favorite airhorn").click_accesskit();
+    h.get_all_by_label("Favorite airhorn")
+        .next()
+        .unwrap()
+        .click_accesskit();
     h.run_steps(2);
     assert!(mock.sent().iter().any(|r| matches!(
         r,
@@ -875,7 +877,7 @@ fn playing_clips_are_tracked() {
             .unwrap()
             .playing
     );
-    h.get_by_label_contains("1 playing");
+    assert!(h.query_by_label_contains("1 playing").is_none());
     mock.push(Incoming::Event(Event::ClipEnded { clip: "B2".into() }));
     h.run_steps(2);
     assert!(!h.state().clips.iter().any(|c| c.playing));

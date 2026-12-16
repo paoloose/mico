@@ -5,7 +5,7 @@ use std::sync::mpsc;
 
 use egui::{Color32, RichText, Ui, Vec2};
 use mico_graph::Graph;
-use mico_ipc::{ClipInfo, Request, Transport};
+use mico_ipc::{ClipInfo, Request};
 
 use crate::app::{MicoApp, board_label};
 use crate::board::{Board, FAVORITES, bank_label};
@@ -13,17 +13,20 @@ use crate::icons::Icon;
 use crate::link::pick_audio_files;
 use crate::theme;
 
-/// Below this width the deck goes above the pads.
+/// Below this width the queue goes below the pads.
 const NARROW: f32 = 760.0;
 
 impl MicoApp {
     pub(crate) fn board_view(&mut self, ui: &mut Ui, board: &str) {
+        if self.board.browser.open {
+            self.folders(ui);
+            return;
+        }
         let graph = self.patch.graph().cloned();
         self.board_strip(ui, graph.as_ref(), board);
-        if let Some(g) = &graph {
-            self.destinations(ui, g, board);
-        }
-        ui.add_space(8.0);
+        ui.add_space(8.);
+        self.library_toolbar(ui);
+        ui.add_space(8.);
         if ui.available_width() < NARROW {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 self.pads(ui, board);
@@ -32,28 +35,32 @@ impl MicoApp {
             });
             return;
         }
-        egui::Panel::left(("deck", board))
-            .resizable(true)
-            .default_size(340.0)
-            .size_range(260.0..=560.0)
+        // Never let a long title or a new transport reflow the pad grid.
+        let deck = (ui.available_width() * 0.32).clamp(300., 410.);
+        egui::Panel::right(("deck", board))
+            .resizable(false)
+            .exact_size(deck)
             .frame(egui::Frame::new().inner_margin(egui::Margin {
-                right: 10,
+                left: 12,
                 ..Default::default()
             }))
             .show(ui, |ui| {
+                ui.set_width((deck - 12.).min(ui.available_width()));
+                ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
                 egui::ScrollArea::vertical()
                     .id_salt("deck")
+                    .auto_shrink([false, false])
                     .show(ui, |ui| self.deck(ui, board));
             });
         egui::CentralPanel::default()
             .frame(egui::Frame::new().inner_margin(egui::Margin {
-                left: 12,
-                right: 6,
+                right: 12,
                 ..Default::default()
             }))
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .id_salt("pads")
+                    .auto_shrink([false, false])
                     .show(ui, |ui| self.pads(ui, board));
             });
     }
@@ -83,7 +90,7 @@ impl MicoApp {
     }
 
     pub(crate) fn pause_option(&mut self, ui: &mut Ui) {
-        let help = "New sounds on every board and Player wait for Resume at the start.";
+        let help = "New soundboard pads wait for Resume before playing.";
         if ui
             .checkbox(&mut self.desktop.start_paused, "Start paused")
             .hint(help)
@@ -94,83 +101,113 @@ impl MicoApp {
     }
 
     fn board_strip(&mut self, ui: &mut Ui, graph: Option<&Graph>, board: &str) {
-        let node = graph.and_then(|g| g.node(board));
-        egui::Frame::new()
-            .fill(theme::CARD)
-            .stroke(egui::Stroke::new(1.0, theme::LINE))
-            .corner_radius(theme::RADIUS)
-            .inner_margin(egui::Margin::symmetric(12, 8))
+        egui::Frame::new().fill(theme::CARD).corner_radius(theme::RADIUS).inner_margin(egui::Margin::symmetric(12,8))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().interact_size.y = 28.;
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("Play through").color(theme::DIM));
-                    egui::ComboBox::from_id_salt("default-board")
-                        .selected_text(board_label(graph, board))
-                        .show_ui(ui, |ui| {
-                            if let Some(g) = graph {
-                                for n in g.soundboards() {
-                                    if ui.selectable_label(board == n.id, self.title(n)).clicked() {
-                                        self.desktop.last_board = Some(n.id.clone());
-                                        self.view = crate::shell::View::Board(n.id.clone());
-                                        self.save_desktop();
-                                    }
-                                }
-                            }
-                        })
-                        .response
-                        .hint("Choose the default soundboard for library pads");
-                    if let Some(node) = node {
-                        ui.allocate_ui(Vec2::new(170., 28.), |ui| {
-                            self.gain_bar(ui, node, "Level");
-                        });
-                    }
-                    self.pause_option(ui);
-                    let help = "Click a pad to hear five seconds on your device only.";
-                    if ui
-                        .selectable_label(self.board.preview, "Preview locally")
-                        .hint(help)
-                        .clicked()
-                    {
-                        self.board.preview = !self.board.preview;
-                        if !self.board.preview && self.cue.is_some() {
-                            self.link.send(Request::Record {
-                                action: mico_ipc::RecordAction::StopPreview,
-                            });
+                    let preview = self.board.preview;
+                    let image = Icon::Headphones.image(ui,if preview {theme::accent()} else {theme::DIM},16.);
+                    if ui.add(egui::Button::image_and_text(image,"Only me").selected(preview))
+                        .hint("Listen to the first five seconds of a pad without sending it to Mico Mic. Other sounds keep playing.")
+                        .clicked() {
+                        self.board.preview = !preview;
+                        if preview && self.cue.is_some() {
+                            self.link.send(Request::Record { action: mico_ipc::RecordAction::StopPreview });
                         }
                     }
-                    // always available: the window's idea of what plays may lag
-                    if ui.button("Stop all").clicked() {
-                        self.link.send(Request::StopAll);
+                    ui.separator();
+                    if preview {
+                        ui.label(RichText::new("Pads bypass Mico Mic · 5 second preview").color(theme::accent()));
+                    } else {
+                        ui.label(RichText::new("Play through").color(theme::DIM));
+                        egui::ComboBox::from_id_salt("default-board")
+                            .selected_text(board_label(graph,board)).width(126.).truncate()
+                            .show_ui(ui, |ui| {
+                                if let Some(g) = graph {
+                                    for n in g.soundboards() {
+                                        if ui.selectable_label(board==n.id,self.title(n)).clicked() {
+                                            self.desktop.last_board=Some(n.id.clone());
+                                            self.view=crate::shell::View::Board(n.id.clone());
+                                            self.save_desktop();
+                                        }
+                                    }
+                                }
+                            }).response.hint("Choose the default soundboard for library pads");
+                        if let Some(node)=graph.and_then(|g|g.node(board)) {
+                            ui.allocate_ui(Vec2::new(158.,28.), |ui| {self.gain_bar(ui,node,"Level");});
+                        }
+                        self.pause_option(ui);
                     }
-                });
-                ui.horizontal_wrapped(|ui| {
-                    if Icon::Import.button(ui, "Add sounds…").clicked() && self.picker.is_none() {
-                        let (tx, rx) = mpsc::channel();
-                        let ctx = ui.ctx().clone();
-                        std::thread::spawn(move || {
-                            let _ = tx.send(pick_audio_files());
-                            ctx.request_repaint();
+                    if let Some(g)=graph.filter(|_| !preview) {
+                        ui.scope(|ui| {
+                            ui.visuals_mut().override_text_color=Some(theme::DIM);
+                            self.destinations(ui,g,board);
                         });
-                        self.picker = Some(rx);
-                    }
-                    self.browse_button(ui);
-                    if !self.board.browser.open {
-                        self.board.search(ui);
                     }
                 });
             });
+    }
+
+    fn library_toolbar(&mut self, ui: &mut Ui) {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = 28.;
+            if ui
+                .add(egui::Button::image_and_text(
+                    Icon::Import.image(ui, theme::accent(), 16.),
+                    "Browse folders",
+                ))
+                .hint("Explore your Music folder or open another location")
+                .clicked()
+            {
+                self.browse_button();
+            }
+            if ui
+                .button("Add sounds…")
+                .hint("Choose files to add to Unsorted")
+                .clicked()
+                && self.picker.is_none()
+            {
+                let (tx, rx) = mpsc::channel();
+                let ctx = ui.ctx().clone();
+                std::thread::spawn(move || {
+                    let _ = tx.send(pick_audio_files());
+                    ctx.request_repaint();
+                });
+                self.picker = Some(rx);
+            }
+            if ui.button("New collection…").clicked() {
+                self.board.begin_collection();
+            }
+            self.board.search(ui);
+        });
         if self.picker_missing {
-            ui.label(
-                RichText::new("Drop media files here or use Browse folders to enter a path.")
-                    .color(theme::DIM),
-            );
+            ui.label(RichText::new("Drop files here or use Browse folders.").color(theme::DIM));
+        }
+        let mut actions = Vec::new();
+        self.board.new_collection(ui, &mut actions);
+        for r in actions {
+            self.link.send(r);
         }
     }
 
     /// What is playing out of this board.
     fn deck(&mut self, ui: &mut Ui, board: &str) {
-        ui.label(theme::caption("Now playing"));
+        ui.horizontal(|ui| {
+            ui.label(theme::caption("Queue"));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .add(egui::Button::image_and_text(
+                        Icon::Stop.image(ui, theme::DIM, 14.),
+                        "Stop all",
+                    ))
+                    .hint("Stop sounds on all boards")
+                    .clicked()
+                {
+                    self.link.send(Request::StopAll);
+                }
+            });
+        });
         ui.add_space(4.0);
         let requests = self.now_playing.draw(ui, &self.clips, board);
         for r in requests {
@@ -193,7 +230,7 @@ impl MicoApp {
         let label = if previewing {
             "Stop preview"
         } else {
-            "Preview locally"
+            "Only me"
         };
         r.widget_info(|| {
             egui::WidgetInfo::labeled(
@@ -209,7 +246,7 @@ impl MicoApp {
                 clip.name
             )
         } else {
-            "Load this sound, finish recording and choose an unmuted local output in Mix."
+            "Load this sound, finish recording and choose an unmuted local output in Patch."
                 .to_owned()
         };
         if r.hint(tip).clicked() && enabled {
@@ -230,25 +267,7 @@ impl MicoApp {
     pub(crate) fn pads(&mut self, ui: &mut Ui, board: &str) {
         let clips = self.clips.clone();
         let mut actions = Vec::new();
-        self.board.tabs(ui, &clips, &mut actions);
-        ui.add_space(8.0);
-        if self.board.browser.open {
-            for request in actions {
-                self.link.send(request);
-            }
-            self.folders(ui);
-            return;
-        }
-        if self.board.preview {
-            ui.label(
-                RichText::new("Preview only · Click a pad to hear up to 5 seconds locally.")
-                    .color(theme::accent()),
-            );
-        }
         if clips.is_empty() {
-            for request in actions {
-                self.link.send(request);
-            }
             egui::Frame::new()
                 .stroke(egui::Stroke::new(1.0, theme::LINE))
                 .corner_radius(theme::RADIUS)
@@ -265,24 +284,57 @@ impl MicoApp {
                         if ui.button("Add applause, chime and pop").clicked() { self.add_starters(board); }
                     });
                 });
-            return;
         }
         self.board.preparation(ui, &clips, &mut actions);
-        let visible = self.board.visible(&clips);
-        let bank_clips: Vec<_> = clips
-            .iter()
-            .filter(|c| Board::in_collection(c, &self.board.active))
+        let mut found = false;
+        let groups: Vec<_> = self
+            .board
+            .filters()
+            .filter(|s| !s.is_empty())
+            .map(String::from)
             .collect();
-        if visible.is_empty() {
-            ui.label(RichText::new("No matching sounds in this collection.").color(theme::DIM));
+        for name in groups {
+            let visible = self.board.visible(&clips, &name);
+            if visible.is_empty() && self.board.searching() {
+                continue;
+            }
+            found = true;
+            ui.push_id(&name, |ui| {
+                if self.board.section(ui, &name, visible.len(), &mut actions) && !visible.is_empty()
+                {
+                    ui.add_space(3.);
+                    self.pad_grid(ui, board, &name, &visible, &mut actions);
+                }
+                ui.add_space(6.);
+            });
         }
-        ui.horizontal_wrapped(|ui| {
+        if !found {
+            ui.label(RichText::new("No matching sounds").color(theme::DIM));
+        }
+        for request in actions {
+            self.link.send(request);
+        }
+    }
+
+    fn pad_grid(
+        &mut self,
+        ui: &mut Ui,
+        board: &str,
+        name: &str,
+        visible: &[&ClipInfo],
+        actions: &mut Vec<Request>,
+    ) {
+        ui.scope(|ui| {
             let gap = 8.0;
             ui.spacing_mut().item_spacing = Vec2::splat(gap);
             let width = ui.available_width();
             let columns = ((width + gap) / (150.0 + gap)).floor().clamp(1.0, 8.0);
             let pad_width = ((width - gap * (columns - 1.0)) / columns).floor();
-            for c in visible {
+            let columns = columns as usize;
+            for (line, clips) in visible.chunks(columns).enumerate() {
+                ui.horizontal(|ui| {
+                for (col, &c) in clips.iter().enumerate() {
+                let i = line * columns + col;
                 let progress = self.now_playing.progress(&c.id);
                 let r = ui
                     .push_id(&c.id, |ui| pad(ui, c, pad_width, progress))
@@ -295,7 +347,8 @@ impl MicoApp {
                         egui::StrokeKind::Inside,
                     );
                 }
-                self.board.configure_pad(ui, &r, c, &mut actions);
+                self.board
+                    .configure_pad(ui, &r, name, c, visible.get(i + 1).copied(), actions);
                 if let Some(on) = star_button(ui, r.rect, c) {
                     actions.push(Request::UpdateClip {
                         clip: c.id.clone(),
@@ -331,17 +384,16 @@ impl MicoApp {
                         self.link.send(Request::Stop { clip: c.id.clone() });
                         ui.close();
                     }
-                    self.board.pad_menu(ui, c, &bank_clips, &mut actions);
+                    self.board.pad_menu(ui, c, name, visible, actions);
                     if ui.button("Remove sound…").clicked() {
                         self.confirm_remove = Some(c.id.clone());
                         ui.close();
                     }
                 });
+                }
+                });
             }
         });
-        for request in actions {
-            self.link.send(request);
-        }
     }
 }
 
@@ -507,16 +559,20 @@ impl MicoApp {
             chosen.clear();
         }
         let old = chosen.clone();
-        egui::ComboBox::from_id_salt(("collection", board))
-            .width(ui.available_width())
-            .selected_text(bank_label(&chosen))
-            .show_ui(ui, |ui| {
-                for filter in self.board.filters() {
-                    ui.selectable_value(&mut chosen, filter.into(), bank_label(filter));
-                }
-            })
-            .response
-            .hint("Choose a collection of sounds for this board");
+        ui.horizontal(|ui| {
+            egui::ComboBox::from_id_salt(("collection", board))
+                .width((ui.available_width() - 110.).max(54.))
+                .truncate()
+                .selected_text(bank_label(&chosen))
+                .show_ui(ui, |ui| {
+                    for filter in self.board.filters() {
+                        ui.selectable_value(&mut chosen, filter.into(), bank_label(filter));
+                    }
+                })
+                .response
+                .hint("Choose a collection of sounds for this board");
+            self.pause_option(ui);
+        });
         if old != chosen {
             self.desktop
                 .collections
@@ -524,33 +580,6 @@ impl MicoApp {
             self.save_desktop();
         }
         self.collection_pads(ui, board, &chosen);
-        self.pause_option(ui);
-        ui.horizontal_wrapped(|ui| {
-            if ui.button("Open library").clicked() {
-                self.board.active = chosen;
-                self.open_board(board);
-            }
-            let ids = self.now_playing.ids(board);
-            let count = if !ids.is_empty() {
-                ids.len()
-            } else {
-                self.clips
-                    .iter()
-                    .filter(|c| c.playing && c.board == *board)
-                    .count()
-            };
-            if count > 0 {
-                ui.label(theme::caption(&format!("{count} playing")));
-            }
-            if !ids.is_empty() && Icon::Stop.button(ui, "Stop all").clicked() {
-                for playback in ids {
-                    self.link.send(Request::Transport {
-                        playback,
-                        action: Transport::Stop,
-                    });
-                }
-            }
-        });
         for r in self.now_playing.compact(ui, &self.clips, board) {
             self.link.send(r);
         }

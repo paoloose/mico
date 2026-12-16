@@ -65,7 +65,7 @@ before installing the first update.
 
 1. Choose a microphone in **Patch**. The meter follows your voice while the Microphone module is enabled. Turn off that module to release the input, or select **None**. **System default** follows device changes.
 2. In your call app, select the input named on the **Mico Mic** card. **In use** means an app has opened the device. Watch the output meter to see whether audio is reaching it. The other app can still apply its own mute or noise suppression.
-3. Open **Sound Library**. You can add three offline starter clips from an empty board or drop in audio files. **Preview locally** plays up to five seconds through your selected playback device, outside the patch. Use headphones to avoid speaker bleed. Clicking the pad itself plays through the destinations shown on the board. The default board goes to both you and the call.
+3. Open **Sound Library**. You can add three offline starter clips from an empty board or drop in audio files. **Only me** plays up to five seconds through your selected playback device, outside the patch. Use headphones to avoid speaker bleed. Clicking the pad itself plays through the destinations shown on the board. The default board goes to both you and the call.
 
 Find the guide under **Settings → Getting started**.
 
@@ -175,9 +175,9 @@ This file sits next to `config.toml` and also stores module positions, sizes, co
 
 **Sound Library** brings your sounds together. Browse Music or open your own folders, then add the files you want. You can also drop files onto the window. Mico reads M4A and extracts audio from supported videos into a local copy. Some codecs require FFmpeg.
 
-Organize sounds in **collections**. Star a pad to include it in **Favorites** without moving it. Each **Soundboard** module can display a different collection. A library pad plays through the selected Soundboard, so keep at least one in your patch. **Preview locally** lets you audition sounds on the selected playback device without sending them to Mico Mic.
+Organize sounds in **collections**. Drag a pad to another pad to reorder it or to a collection header to move it. Click a header to fold its pads. Star a pad to include it in **Favorites** without moving it. Each **Soundboard** module can display a different collection. A library pad plays through the selected Soundboard, so keep at least one in your patch. **Only me** lets you audition sounds on the selected playback device without sending them to Mico Mic.
 
-Choose a **Player** to keep a single sound ready. Search across collections and select a sound. Use its waveform to seek, pause, loop or stop. **Start paused** prepares new sounds for playback without immediately starting them.
+Choose a **Player** to keep a single sound ready. Search across collections and select a sound. Use its waveform to seek, pause, loop or stop. **Start paused** queues new Soundboard pads until you resume them. It does not affect Players.
 
 **Settings** groups controls by task.
 
