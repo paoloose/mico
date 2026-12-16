@@ -684,14 +684,16 @@ impl MicoApp {
         }
         let last_board =
             matches!(node.kind, NodeKind::Soundboard { .. }) && graph.soundboards().count() == 1;
-        if !matches!(node.kind, NodeKind::MicoMic { .. })
-            && ui
-                .add_enabled(
-                    !last_board,
-                    egui::Button::new(RichText::new("Delete").color(theme::LIVE)),
-                )
-                .on_disabled_hover_text("Keep one Soundboard for Sound Library playback")
-                .clicked()
+        if !matches!(
+            node.kind,
+            NodeKind::MicoMic { .. } | NodeKind::Microphone { .. }
+        ) && ui
+            .add_enabled(
+                !last_board,
+                egui::Button::new(RichText::new("Delete").color(theme::LIVE)),
+            )
+            .on_disabled_hover_text("Keep one Soundboard for Sound Library playback")
+            .clicked()
         {
             let r = self.patch.edit(|g| {
                 g.remove_node(&id);
@@ -785,10 +787,19 @@ impl MicoApp {
 
     /// A node's own level as a value bar.
     pub(crate) fn gain_bar(&mut self, ui: &mut Ui, node: &Node, label: &str) {
+        self.gain_bar_tinted(ui, node, label, theme::node_color(&node.kind));
+    }
+
+    pub(crate) fn gain_bar_tinted(
+        &mut self,
+        ui: &mut Ui,
+        node: &Node,
+        label: &str,
+        color: egui::Color32,
+    ) {
         let Some(mut db) = node.gain_db() else {
             return;
         };
-        let color = theme::node_color(&node.kind);
         let r = ValueBar::new(label, &mut db, -24.0, 24.0)
             .unit("dB")
             .color(color)
