@@ -1,4 +1,5 @@
 //! Performance panel for the bundled mono processor. Address CLAP ids, not row order.
+use crate::theme::Hint as _;
 use crate::{
     app::MicoApp,
     theme::{self, Category},
@@ -149,7 +150,7 @@ impl MicoApp {
                         if response.changed() {
                             v = index as f32;
                         }
-                        return response.on_hover_text(&p.name);
+                        return response.hint(&p.name);
                     }
                     if dial {
                         return knob(ui, &p.name, &mut v, tint);
@@ -253,7 +254,7 @@ fn knob(ui: &mut Ui, name: &str, value: &mut f32, tint: Color32) -> egui::Respon
         FontId::proportional(11.),
         theme::TEXT,
     );
-    r.on_hover_text(format!(
+    r.hint(format!(
         "{name} · {value:.1}%\nDrag up or down · Shift for fine adjustment · Double-click to reset"
     ))
 }

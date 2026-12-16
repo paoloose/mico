@@ -5,7 +5,7 @@
 //! zooms, and egui reports their positions before its transform.
 //!
 //! These fixtures start on Patch: modules with their controls, an on/off light each, the
-//! add menu, cables between ports. Sounds groups boards and players.
+//! add menu, cables between ports. Sound Library shares sounds across nodes.
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -93,6 +93,8 @@ fn status(consumers: u32, warnings: Vec<String>) -> Status {
             })
             .collect(),
         consumers,
+        mic_selection: "default".into(),
+        monitor_selection: "default".into(),
         mic_listeners: vec![],
         latency_ms: 6.8,
         playing: vec![],
@@ -386,7 +388,7 @@ fn a_level_changes_live_and_undo_restores_it() {
     let sent = set_nodes(&mock);
     let (node, patch) = sent.last().expect("a level was sent");
     assert_eq!(node, "mic");
-    assert!(patch.gain_db.unwrap() > 0.5, "{patch:?}");
+    assert!((patch.gain_db.unwrap() - 0.48).abs() < 0.001, "{patch:?}");
     h.get_by_label("Undo").click();
     h.run_steps(2);
     assert_eq!(
@@ -411,6 +413,8 @@ fn the_add_menu_adds_any_module_and_undo_takes_it_away() {
     h.get_by_label("Search modules").type_text("gain");
     h.run_steps(2);
     h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter); // confirm placement
     h.run_steps(3);
     let g = applied(&mock);
     let gain = g
@@ -556,6 +560,8 @@ fn several_instances_of_one_plugin_are_added_with_their_own_names() {
         h.get_by_label("Search modules").type_text("delay");
         h.run_steps(2);
         h.key_press(egui::Key::Enter);
+        h.run_steps(2);
+        h.key_press(egui::Key::Enter); // confirm placement
         h.run_steps(3);
         let g = applied(&mock);
         assert!(g.nodes.iter().any(|n| n.title() == expected), "{expected}");
@@ -654,7 +660,9 @@ fn a_refused_edit_shows_the_daemon_patch_again() {
 fn preview_only_requests_local_playback() {
     let mock = Mock::default();
     let mut h = loaded(&mock, 0);
-    tab(&mut h, "Sounds");
+    tab(&mut h, "Sound Library");
+    h.get_by_label("Preview locally").click();
+    h.run_steps(2);
     h.get_by_label("Preview locally · airhorn")
         .click_accesskit();
     h.run_steps(3);
@@ -690,7 +698,7 @@ fn favorites_are_starred_on_pads_and_played_from_the_module() {
         "only favorites are in the module"
     );
     // a pad's star marks it
-    tab(&mut h, "Sounds");
+    tab(&mut h, "Sound Library");
     h.get_by_label("Favorite bruh").click_accesskit();
     h.run_steps(2);
     assert!(mock.sent().iter().any(|r| matches!(
@@ -706,7 +714,7 @@ fn favorites_are_starred_on_pads_and_played_from_the_module() {
 }
 
 #[test]
-fn each_soundboard_has_a_tab_with_its_own_pads() {
+fn library_plays_legacy_sounds_through_the_default_board() {
     let mock = Mock::default();
     let mut g = patch();
     g.nodes
@@ -714,37 +722,48 @@ fn each_soundboard_has_a_tab_with_its_own_pads() {
     let mut secret = clip("P1", "whisper");
     secret.board = "private".into();
     let mut h = loaded_with(&mock, 0, g, vec![clip("A1", "airhorn"), secret]);
-    tab(&mut h, "Sounds");
-    tab(&mut h, "Private");
-    h.get_by_label("whisper");
-    assert!(h.query_by_label("airhorn").is_none());
-    tab(&mut h, "Soundboard");
+    tab(&mut h, "Sound Library");
     h.get_by_label("airhorn");
-    assert!(h.query_by_label("whisper").is_none());
+    h.get_by_label("whisper").click();
+    h.run_steps(2);
+    assert!(mock.sent().contains(&Request::Play {
+        clip: "P1".into(),
+        gain_db: None,
+        board: Some("board".into())
+    }));
+    h.state_mut().desktop.last_board = Some("private".into());
+    h.run_steps(2);
+    h.get_by_label("airhorn").click();
+    h.run_steps(2);
+    assert!(mock.sent().contains(&Request::Play {
+        clip: "A1".into(),
+        gain_db: None,
+        board: Some("private".into())
+    }));
 }
 
 #[test]
 fn empty_library_explains_how_to_add_clips() {
     let mock = Mock::default();
     let mut h = loaded_with(&mock, 0, patch(), vec![]);
-    tab(&mut h, "Sounds");
-    h.get_by_label_contains("A soundboard plays short sounds");
+    tab(&mut h, "Sound Library");
+    h.get_by_label_contains("Drop audio or video files");
     h.get_by_label("Add applause, chime and pop");
-    h.get_by_label("Add clips…");
+    h.get_by_label("Add sounds…");
 }
 
 #[test]
 fn clicking_a_pad_plays_the_clip() {
     let mock = Mock::default();
     let mut h = loaded(&mock, 0);
-    tab(&mut h, "Sounds");
+    tab(&mut h, "Sound Library");
     h.get_by_label("airhorn").click();
     h.run_steps(2);
     assert!(
         mock.sent().contains(&Request::Play {
             clip: "A1".into(),
             gain_db: None,
-            board: None
+            board: Some("board".into())
         }),
         "{:?}",
         mock.sent()
@@ -755,7 +774,7 @@ fn clicking_a_pad_plays_the_clip() {
 fn stop_all_button_stops_everything() {
     let mock = Mock::default();
     let mut h = loaded(&mock, 0);
-    tab(&mut h, "Sounds");
+    tab(&mut h, "Sound Library");
     h.get_by_label("Stop all").click();
     h.run_steps(2);
     assert!(mock.sent().contains(&Request::StopAll));
@@ -821,10 +840,13 @@ fn disconnected_state_is_visible() {
 }
 
 #[test]
-fn current_devices_are_shown_in_their_modules() {
+fn default_devices_keep_the_selection_and_identify_the_active_device() {
     let mock = Mock::default();
     let h = loaded(&mock, 0);
-    for name in ["Blue Snowball", "soundcore Q30"] {
+    for name in [
+        "System default · Blue Snowball",
+        "System default · soundcore Q30",
+    ] {
         assert!(
             h.query_by_value(name).is_some() || h.query_by_label_contains(name).is_some(),
             "{name} not shown"
@@ -856,7 +878,7 @@ fn playing_clips_are_tracked() {
 fn editing_a_clip_sends_an_update() {
     let mock = Mock::default();
     let mut h = loaded(&mock, 0);
-    tab(&mut h, "Sounds");
+    tab(&mut h, "Sound Library");
     h.get_by_label("bruh").click_secondary();
     h.run_steps(2);
     h.get_by_label("Edit…").click();
@@ -887,7 +909,7 @@ fn editing_a_clip_sends_an_update() {
             assert_eq!(clip, "B2");
             assert_eq!(patch.name.as_deref(), Some("bruh"));
             assert_eq!(patch.emoji, Some(Some("👩🏽‍🎤".into())));
-            assert_eq!(patch.board.as_deref(), Some("board"));
+            assert_eq!(patch.board, None);
         }
         _ => unreachable!(),
     }
@@ -898,10 +920,10 @@ fn editing_a_clip_sends_an_update() {
 fn removing_a_clip_asks_for_confirmation() {
     let mock = Mock::default();
     let mut h = loaded(&mock, 0);
-    tab(&mut h, "Sounds");
+    tab(&mut h, "Sound Library");
     h.get_by_label("airhorn").click_secondary();
     h.run_steps(2);
-    h.get_by_label("Remove clip…").click();
+    h.get_by_label("Remove sound…").click();
     h.run_steps(2);
     assert!(
         !mock
@@ -946,7 +968,7 @@ fn only_audio_files_are_imported() {
 fn imported_clip_reply_adds_a_pad() {
     let mock = Mock::default();
     let mut h = loaded(&mock, 0);
-    tab(&mut h, "Sounds");
+    tab(&mut h, "Sound Library");
     mock.push(Incoming::Reply(Response::Clip(clip("C3", "applause"))));
     h.run_steps(2);
     h.get_by_label("applause");
@@ -1004,14 +1026,7 @@ fn settings_change_the_mic_rescan_plugins_and_reset_the_layout() {
     })));
     h.run_steps(3);
 
-    h.get_by_label("Always").click();
-    h.run_steps(2);
-    assert!(mock.sent().contains(&Request::SetSettings {
-        patch: mico_ipc::SettingsPatch {
-            mic_open: Some("always".into()),
-            ..Default::default()
-        },
-    }));
+    assert!(h.query_by_label("Only while needed").is_none());
     h.get(By::new().role(egui::accesskit::Role::Slider).label("Tempo"))
         .increment_accesskit();
     h.run_steps(2);
@@ -1093,58 +1108,44 @@ fn a_keyboard_module_sends_notes_from_its_keys() {
 }
 
 #[test]
-fn a_player_has_a_transport_and_a_playlist_to_play_from() {
+fn player_plays_only_one_sound_selected_across_collections() {
     let mock = Mock::default();
     let mut g = patch();
     g.nodes.push(Node::new("player-1", NodeKind::player()));
-    let mut song = clip("S1", "first song");
-    song.board = "player-1".into();
+    let song = clip("S1", "first song");
     let mut other = clip("S2", "second song");
-    other.board = "player-1".into();
+    other.bank = "Music".into();
     let mut h = loaded_with(&mock, 0, g, vec![song, other]);
-    let sent_player = |mock: &Mock| {
-        mock.sent()
-            .into_iter()
-            .filter_map(|r| match r {
-                Request::Player { player, action } => Some((player, action)),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-    };
-    h.get_by_label("Player play").click_accesskit();
-    h.get_by_label("Player next").click_accesskit();
-    h.run_steps(2);
-    assert_eq!(
-        sent_player(&mock),
-        [
-            (
-                "player-1".into(),
-                mico_ipc::PlayerAction::Play { clip: None }
-            ),
-            ("player-1".into(), mico_ipc::PlayerAction::Next),
-        ]
+    h.get_by_label("Choose a sound…").click_accesskit();
+    h.run_steps(3);
+    let search = h.get(
+        By::new()
+            .role(egui::Role::TextInput)
+            .predicate(|node| node.placeholder() == Some("Search all sounds")),
     );
-    // repeat goes through its modes as a patch edit
-    h.get_by_label("Repeat all").click_accesskit();
+    search.type_text("music");
     h.run_steps(2);
-    assert!(matches!(
-        applied(&mock).node("player-1").unwrap().kind,
-        NodeKind::Player { settings, .. } if settings.repeat == mico_graph::Repeat::One
-    ));
-    // its tab lists the tracks; a click plays one
-    tab(&mut h, "Sounds");
-    tab(&mut h, "Player");
-    h.get_by_label("second song").click_accesskit();
-    h.run_steps(2);
-    assert_eq!(
-        sent_player(&mock).last().unwrap(),
-        &(
-            "player-1".to_string(),
-            mico_ipc::PlayerAction::Play {
-                clip: Some("S2".into())
-            }
-        )
+    h.get(
+        By::new()
+            .label("second song")
+            .predicate(|node| node.toggled().is_some()),
+    )
+    .click_accesskit();
+    h.run_steps(3);
+    assert_eq!(h.state().desktop.player_sounds["player-1"], "S2");
+    assert!(
+        !mock
+            .sent()
+            .iter()
+            .any(|r| matches!(r, Request::Play { .. }))
     );
+    h.get_by_label("Play").click_accesskit();
+    h.run_steps(2);
+    assert!(mock.sent().contains(&Request::Play {
+        clip: "S2".into(),
+        board: Some("player-1".into()),
+        gain_db: None
+    }));
 }
 
 #[test]
@@ -1184,15 +1185,9 @@ fn recorder_picks_the_call_and_reviews_before_saving() {
     use mico_ipc::{RecordAction as A, Recording};
     let mock = Mock::default();
     let mut h = loaded(&mock, 0);
-    h.get_by_label("Record").click();
+    h.get_by_label("Mico Mic actions").click_accesskit();
     h.run_steps(4);
-    h.get_by_label("Record an output");
-    h.get(
-        By::new()
-            .role(egui::accesskit::Role::Button)
-            .label("Mico Mic"),
-    )
-    .click();
+    h.get_by_label("Record output").click();
     h.run_steps(3);
     assert!(mock.sent().contains(&Request::Record {
         action: A::Start {
@@ -1232,7 +1227,7 @@ fn recorder_picks_the_call_and_reviews_before_saving() {
         }));
         h.run_steps(3);
     }
-    h.get_by_label("Stop · 0:03").click();
+    h.get_by_label("Stop capture").click_accesskit();
     h.run_steps(3);
     assert!(mock.sent().contains(&Request::Record { action: A::Stop }));
     t.recording = false;
@@ -1351,19 +1346,23 @@ fn copying_a_plugin_uses_its_live_values_and_bypass_state() {
 }
 
 #[test]
-fn mix_holds_only_during_check_and_mutes_the_selected_scope() {
+fn mix_mutes_the_selected_scope_without_a_check_mode() {
     let mock = Mock::default();
     let mut h = loaded(&mock, 1);
-    h.get_by_label("Check level").click_accesskit();
-    h.run_steps(2);
-    assert!(mock.sent().contains(&Request::HoldMic { on: true }));
+    assert!(h.query_by_label("Check level").is_none());
+    assert!(h.query_by_label("Mute Mico Mic").is_none());
+    assert!(h.query_by_label("Record").is_none());
     tab(&mut h, "Mix");
     h.get_by_label("Mute voice").click();
     h.run_steps(2);
     assert!(mock.sent().iter().any(|r|matches!(r,Request::SetNode{node,patch} if node==mico_graph::MIC && patch.enabled==Some(false))));
-    tab(&mut h, "Sounds");
-    assert!(mock.sent().contains(&Request::HoldMic { on: false }));
-    h.get_by_label("Mute Mico Mic").click();
+    assert!(
+        !mock
+            .sent()
+            .iter()
+            .any(|r| matches!(r, Request::HoldMic { .. }))
+    );
+    h.get_by_label("Mute output").click();
     h.run_steps(2);
     assert!(mock.sent().iter().any(|r|matches!(r,Request::SetNode{node,patch} if node==mico_graph::CALL && patch.enabled==Some(false))));
     assert!(h.query_by_label("Unmute Mico Mic").is_none());
@@ -1398,6 +1397,8 @@ fn module_picker_searches_by_purpose_and_remembers_favorites() {
     h.run_steps(2);
     assert!(h.state().desktop.favorite_modules.contains("Meter"));
     h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter); // confirm placement
     h.run_steps(3);
     assert!(
         applied(&mock)

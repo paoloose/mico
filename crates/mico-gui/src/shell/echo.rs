@@ -89,7 +89,7 @@ mod tests {
         g.node_mut("tab").unwrap().enabled = false;
         assert!(warning(&g, &listeners).is_none());
         g.node_mut("tab").unwrap().enabled = true;
-        g.link_mut("send").unwrap().gain_db = f32::NEG_INFINITY;
+        g.node_mut("tab").unwrap().set_gain_db(f32::NEG_INFINITY);
         assert!(warning(&g, &listeners).is_none());
     }
 }

@@ -1,6 +1,7 @@
 //! Plugin controls built from each plugin's description (and the Discord-style threshold
-//! bar), shown inside plugin modules and in their own windows, and "Test mic".
+//! bar), shown inside plugin modules and in their own windows.
 
+use crate::theme::Hint as _;
 mod voice;
 
 use std::collections::{BTreeSet, HashMap};
@@ -20,8 +21,7 @@ const SEND_EVERY: Duration = Duration::from_millis(30);
 pub struct EffectsState {
     pub effects: Vec<EffectInfo>,
     pub plugins: Option<PluginList>,
-    /// "Test mic" is on (this window holds the mic open).
-    pub testing: bool,
+
     /// Effects whose controls are open in their own window.
     pub inspectors: BTreeSet<String>,
     last_sent: HashMap<(String, String), Instant>,
@@ -245,7 +245,7 @@ impl MicoApp {
                     )
                     .sense(egui::Sense::click()),
                 )
-                .on_hover_text(format!(
+                .hint(format!(
                     "{name} moves this control; turn it off or point it elsewhere to set it \
                      by hand. Click to select {name}."
                 ));
@@ -346,7 +346,7 @@ impl MicoApp {
                             format!("{}{}", names[note % 12], note as i32 / 12 - 1)
                         },
                     ))
-                    .on_hover_text("Drag or use the arrow keys to choose a chromatic note")
+                    .hint("Drag or use the arrow keys to choose a chromatic note")
                     .changed();
                 let play = ui
                     .button(if previous.is_some() {
@@ -391,17 +391,27 @@ impl MicoApp {
                 &format!("{title} — Mico"),
                 [460.0, 320.0],
                 |ui| {
+                    let tint = theme::Category::Effects.color();
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(&title).size(17.0).strong());
+                        ui.set_height(30.);
+                        ui.add(
+                            egui::Label::new(RichText::new(&title).size(16.0).color(tint).strong())
+                                .truncate(),
+                        );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if Icon::Close.button(ui, "Close").clicked() {
                                 close = true;
                             }
                         });
                     });
+                    ui.separator();
                     egui::ScrollArea::vertical()
                         .auto_shrink([false, true])
-                        .show(ui, |ui| self.plugin_controls(ui, &id));
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.spacing_mut().slider_width = (ui.available_width() - 90.).max(60.);
+                            self.plugin_controls(ui, &id);
+                        });
                 },
             );
             if closed || close {

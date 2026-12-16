@@ -3,6 +3,9 @@
 //! the collapse arrow and a menu; dragging it moves the module (and the rest of the
 //! selection).
 
+use crate::theme::Hint as _;
+mod output;
+
 use egui::{Pos2, Rect, RichText, Sense, Stroke, Ui, UiBuilder, Vec2, vec2};
 use mico_graph::{Endpoint, Graph, Node, NodeKind, VocoderSettings};
 use mico_ipc::{MeterPair, NodePatch, Request};
@@ -238,7 +241,7 @@ impl MicoApp {
             [c - vec2(0.0, arm), c + vec2(0.0, arm)],
             Stroke::new(2.0, ink),
         );
-        r.on_hover_text(format!("{name}: adds every cable into it"))
+        r.hint(format!("{name}: adds every cable into it"))
     }
 
     /// Draws module `node` with its top-left corner at `at`.
@@ -290,6 +293,7 @@ impl MicoApp {
                         ui.set_width(w);
                         ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
                         let title = self.title_bar(ui, graph, node, tint, collapsed);
+                        self.node_health(ui, node);
                         if !collapsed {
                             let min_h = Self::ports_height(&node.kind) - TITLE_H;
                             egui::Frame::new()
@@ -437,6 +441,9 @@ impl MicoApp {
             self.mic_icon(&mut row, node, graph, tip);
         } else if let NodeKind::Application { application, .. } = &node.kind {
             self.app_icons.show(&mut row, application);
+        } else if let NodeKind::Output { device, .. } = &node.kind {
+            let icon = self.output_icon(device.as_deref());
+            row.add(icon.image(&row, tint, 18.));
         }
         let renaming = self
             .patch
@@ -448,6 +455,7 @@ impl MicoApp {
             Some(mut text) => {
                 let r = row.add(
                     egui::TextEdit::singleline(&mut text)
+                        .align(egui::Align2::LEFT_CENTER)
                         .desired_width(w - 80.0)
                         .font(egui::FontId::proportional(12.0)),
                 );
@@ -545,7 +553,7 @@ impl MicoApp {
             ui.close();
         }
         if let NodeKind::Soundboard { .. } = node.kind
-            && ui.button("Open view").clicked()
+            && ui.button("Open Sound Library").clicked()
         {
             self.open_board(&id);
             ui.close();
@@ -660,9 +668,15 @@ impl MicoApp {
             self.start_take(&id);
             ui.close();
         }
+        let last_board =
+            matches!(node.kind, NodeKind::Soundboard { .. }) && graph.soundboards().count() == 1;
         if !matches!(node.kind, NodeKind::MicoMic { .. })
             && ui
-                .button(RichText::new("Delete").color(theme::LIVE))
+                .add_enabled(
+                    !last_board,
+                    egui::Button::new(RichText::new("Delete").color(theme::LIVE)),
+                )
+                .on_disabled_hover_text("Keep one Soundboard for Sound Library playback")
                 .clicked()
         {
             let r = self.patch.edit(|g| {
@@ -675,6 +689,20 @@ impl MicoApp {
     }
 
     fn reset_controls(&mut self, node: &Node) {
+        if node.kind.is_board() {
+            self.desktop.collections.remove(&node.id);
+            self.desktop.player_sounds.remove(&node.id);
+            if matches!(node.kind, NodeKind::Player { .. }) {
+                for playback in self.now_playing.ids(&node.id) {
+                    self.link.send(Request::Transport {
+                        playback,
+                        action: mico_ipc::Transport::Stop,
+                    });
+                }
+            }
+            self.save_desktop();
+        }
+
         if node.source_gain_db != 0. {
             self.live(
                 &node.id,
@@ -742,12 +770,13 @@ impl MicoApp {
     }
 
     /// A node's own level as a value bar.
-    pub(crate) fn gain_bar(&mut self, ui: &mut Ui, node: &Node, label: &str, max: f32) {
+    pub(crate) fn gain_bar(&mut self, ui: &mut Ui, node: &Node, label: &str) {
         let Some(mut db) = node.gain_db() else {
             return;
         };
         let color = theme::node_color(&node.kind);
-        let r = ValueBar::db(label, &mut db, -60.0, max)
+        let r = ValueBar::new(label, &mut db, -24.0, 24.0)
+            .unit("dB")
             .color(color)
             .show(ui);
         if r.changed() {
@@ -788,7 +817,7 @@ impl MicoApp {
 
     pub(crate) fn mic_icon(&mut self, ui: &mut Ui, node: &Node, graph: &Graph, tip: &str) {
         let (bounds, r) = ui.allocate_exact_size(Vec2::splat(22.), Sense::hover());
-        r.on_hover_text(tip);
+        r.hint(tip);
         if matches!(node.kind, NodeKind::MicoMic { .. }) {
             let logo = self.logo(ui.ctx());
             egui::Image::from_texture(logo).paint_at(ui, bounds);
@@ -830,7 +859,135 @@ impl MicoApp {
         p.line_segment([center + vec2(-4., 10.), center + vec2(4., 10.)], stroke);
     }
 
-    fn module_body(&mut self, ui: &mut Ui, graph: &Graph, node: &Node) {
+    pub(crate) fn node_health(&self, ui: &mut Ui, node: &Node) {
+        if !node.enabled {
+            return;
+        }
+        let Some((error, short, details)) = self.issue(node) else {
+            return;
+        };
+        let color = if error { theme::LIVE } else { theme::WARN };
+        let prefix = if error { "Error" } else { "Warning" };
+        egui::Frame::new()
+            .inner_margin(egui::Margin::symmetric(7, 3))
+            .fill(theme::mix(theme::CARD, color, 0.09))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(
+                    RichText::new(format!("{prefix} · {short}"))
+                        .size(11.)
+                        .color(color),
+                );
+            })
+            .response
+            .hint(details);
+    }
+
+    fn issue(&self, node: &Node) -> Option<(bool, &'static str, String)> {
+        use mico_ipc::EffectStatus;
+        let live = self.patch.live.as_ref()?;
+        match &node.kind {
+            NodeKind::Microphone { .. } => {
+                let s = self.status.as_ref()?;
+                if s.mic.is_none() && s.mic_selection != "none" {
+                    return Some((
+                        false,
+                        "Microphone unavailable",
+                        format!(
+                            "Cannot open {}. Check the connection and microphone permissions, or choose another input.",
+                            if s.mic_selection == "default" {
+                                "the system microphone"
+                            } else {
+                                &s.mic_selection
+                            }
+                        ),
+                    ));
+                }
+            }
+            NodeKind::Application { application, .. }
+                if !live.applications.iter().any(|a| {
+                    a.id == application.id
+                        && (application.title.is_none() || application.title == a.title)
+                }) =>
+            {
+                return Some((
+                    false,
+                    "App audio unavailable",
+                    format!(
+                        "No active stream from {}. Start playback in the app or choose another source.",
+                        application.display_name()
+                    ),
+                ));
+            }
+            NodeKind::MicoMic { .. } if self.virtual_mic_unavailable() => return Some((
+                true,
+                "Mico Mic unavailable",
+                "Your call cannot receive audio. Open Session details to check the virtual device."
+                    .into(),
+            )),
+            NodeKind::Output { device, .. } => {
+                let s = self.status.as_ref()?;
+                let selection = device.as_ref().unwrap_or(&s.monitor_selection);
+                if selection != "none"
+                    && (if device.is_none() {
+                        s.monitor.is_none()
+                    } else {
+                        !self.devices.is_empty()
+                            && !self.devices.iter().any(|d| {
+                                d.class == "sink"
+                                    && (selection == "default" || d.name == *selection)
+                            })
+                    })
+                {
+                    return Some((
+                        false,
+                        "Output unavailable",
+                        format!("Reconnect {selection} or choose another playback device."),
+                    ));
+                }
+            }
+            NodeKind::Plugin { .. } => {
+                if let Some(e) = self.fx.effects.iter().find(|e| e.id == node.id) {
+                    match &e.status {
+                        EffectStatus::Missing => {
+                            return Some((
+                                true,
+                                "Plugin missing",
+                                format!(
+                                    "Install {} from the plugin library or rescan your plugins.",
+                                    e.plugin
+                                ),
+                            ));
+                        }
+                        EffectStatus::Failed { reason } => {
+                            return Some((true, "Plugin failed", reason.clone()));
+                        }
+                        EffectStatus::Restarting => {
+                            return Some((
+                                false,
+                                "Plugin restarting",
+                                "Processing is temporarily unavailable.".into(),
+                            ));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+        live.problems
+            .iter()
+            .find(|p| p.node.as_ref() == Some(&node.id))
+            .map(|p| {
+                (
+                    p.severity == mico_graph::Severity::Error,
+                    "Check module",
+                    p.message.clone(),
+                )
+            })
+    }
+
+    pub(crate) fn module_body(&mut self, ui: &mut Ui, graph: &Graph, node: &Node) {
         match &node.kind {
             NodeKind::Add => {}
             NodeKind::Player { .. } => self.player_body(ui, graph, node),
@@ -842,60 +999,22 @@ impl MicoApp {
                 let current = self
                     .status
                     .as_ref()
-                    .and_then(|s| s.mic.as_ref().map(|d| d.name.clone()))
+                    .map(|s| s.mic_selection.clone())
                     .unwrap_or_else(|| "default".into());
                 if let Some(dev) =
                     self.device_combo(ui, "mic-device", "source", &current, "Microphone device")
                 {
                     self.link.send(Request::SetMic { device: dev });
                 }
-                self.gain_bar(ui, node, "Level", 24.0);
+                self.gain_bar(ui, node, "Level");
                 self.port_meter(ui, graph, node, "out", true, "level");
-                self.check_input(ui);
             }
-            NodeKind::Soundboard { .. } => {
-                self.gain_bar(ui, node, "Level", 12.0);
-                self.port_meter(ui, graph, node, "out", true, "level");
-                let count = self.board_clips(&node.id).count();
-                let playing = self.board_clips(&node.id).filter(|c| c.playing).count();
-                ui.label(
-                    RichText::new(match playing {
-                        0 => format!("{count} clips"),
-                        n => format!("{count} clips · {n} playing"),
-                    })
-                    .size(11.0)
-                    .color(theme::DIM),
-                );
-                // Keep the launch controls above the variable-height playback queue.
-                ui.push_id(("favorites", &node.id), |ui| {
-                    self.favorites_strip(ui, &node.id)
-                });
-                ui.horizontal(|ui| {
-                    if ui.button("Open pads").clicked() {
-                        self.open_board(&node.id);
-                    }
-                    if playing > 0 && Icon::Stop.button(ui, "Stop all").clicked() {
-                        for c in self
-                            .board_clips(&node.id)
-                            .filter(|c| c.playing)
-                            .cloned()
-                            .collect::<Vec<_>>()
-                        {
-                            self.link.send(Request::Stop { clip: c.id });
-                        }
-                    }
-                });
-                // Everything playing now, to seek, pause, loop or stop.
-                let clips: Vec<_> = self.board_clips(&node.id).cloned().collect();
-                for r in self.now_playing.compact(ui, &clips, &node.id) {
-                    self.link.send(r);
-                }
-            }
+            NodeKind::Soundboard { .. } => self.soundboard_body(ui, graph, node),
             NodeKind::Application {
                 application,
                 exclusive,
             } => {
-                self.gain_bar(ui, node, "Level", 12.);
+                self.gain_bar(ui, node, "Level");
                 ui.label(
                     RichText::new(application.display_name())
                         .size(11.0)
@@ -906,7 +1025,7 @@ impl MicoApp {
                 // Core Audio process taps (muted taps)
                 if cfg!(any(target_os = "linux", target_os = "macos", windows)) {
                     let mut only = *exclusive;
-                    let r = ui.checkbox(&mut only, "Only to Mico").on_hover_text(
+                    let r = ui.checkbox(&mut only, "Only to Mico").hint(
                         "Mute normal playback even without cables. Connect to Headphones to listen through Mico. Uncheck to restore normal playback or turn off the module to stop capture.",
                     );
                     if r.changed() {
@@ -923,7 +1042,7 @@ impl MicoApp {
                 }
             }
             NodeKind::Plugin { .. } => {
-                self.gain_bar(ui, node, "Level", 12.);
+                self.gain_bar(ui, node, "Level");
                 if self.fx.effects.iter().any(|e| e.id == node.id) {
                     ui.spacing_mut().slider_width = (ui.available_width() - 90.0).max(60.0);
                     self.plugin_controls(ui, &node.id);
@@ -969,7 +1088,7 @@ impl MicoApp {
                 self.port_meter(ui, graph, node, "out", true, "sum");
             }
             NodeKind::Gain { .. } => {
-                self.gain_bar(ui, node, "Gain", 24.0);
+                self.gain_bar(ui, node, "Gain");
                 self.port_meter(ui, graph, node, "out", true, "level");
             }
             NodeKind::Pan { pan } => {
@@ -1104,7 +1223,7 @@ impl MicoApp {
                 }
             }
             NodeKind::MicoMic { .. } => {
-                self.gain_bar(ui, node, "Level", 12.0);
+                self.gain_bar(ui, node, "Level");
                 meter(
                     ui,
                     self.meters.output.peak,
@@ -1131,59 +1250,45 @@ impl MicoApp {
                     info.widget_info(|| {
                         egui::WidgetInfo::labeled(egui::Role::Button, true, "Listening apps")
                     });
-                    let tint = if info.hovered() || info.has_focus() {
-                        theme::FOCUS
-                    } else {
-                        theme::TEXT
-                    };
-                    ui.painter()
-                        .circle_stroke(rect.center(), 7.0, Stroke::new(1.2, tint));
-                    ui.painter().text(
-                        rect.center(),
-                        egui::Align2::CENTER_CENTER,
-                        "i",
-                        egui::FontId::monospace(12.0),
-                        tint,
-                    );
-                    if info
-                        .on_hover_text("Show apps listening to this Mico Mic")
-                        .clicked()
-                    {
-                        ui.ctx().data_mut(|data| data.insert_temp(popup_id, true));
-                    }
-                });
-                let mut open = ui
-                    .ctx()
-                    .data(|data| data.get_temp::<bool>(popup_id))
-                    .unwrap_or(false);
-                if open {
-                    let status = self.status.as_ref();
-                    let instance = status.map_or("Mico Mic", |s| &s.virtual_mic);
-                    let names = status.map_or(&[][..], |s| s.mic_listeners.as_slice());
-                    egui::Window::new(format!("Listening apps · {instance}"))
-                        .id(popup_id)
-                        .open(&mut open)
-                        .default_width(300.0)
-                        .default_height(120.0)
-                        .vscroll(true)
-                        .show(ui.ctx(), |ui| {
-                            if apps == 0 {
-                                ui.label("No apps are listening right now.");
-                            } else if names.is_empty() {
-                                ui.label("The system hasn’t provided app names.");
-                            } else {
-                                for name in names { ui.label(name); }
+                    let tint = if info.hovered() || info.has_focus() { theme::TEXT } else { theme::DIM.gamma_multiply(0.75) };
+                    Icon::Info.image(ui,tint,15.).paint_at(ui,Rect::from_center_size(rect.center(),Vec2::splat(15.)));
+                    let info=info.hint("Apps using Mico Mic");
+                    egui::Popup::from_toggle_button_response(&info).id(popup_id)
+                        .gap(5.).width(264.).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                        .frame(egui::Frame::popup(ui.style()).inner_margin(12).corner_radius(6))
+                        .show(|ui| {
+                            ui.set_width(240.);
+                            ui.horizontal(|ui| {
+                                ui.strong("Apps using Mico Mic");
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui| {
+                                    if Icon::Close.button(ui,"Close").clicked(){ui.close();}
+                                });
+                            });
+                            ui.separator();
+                            let names=self.status.as_ref().map_or(&[][..],|s|s.mic_listeners.as_slice());
+                            if apps == 0 {ui.label("No apps are listening right now.");}
+                            else if names.is_empty(){ui.label("The system hasn't provided app names.");}
+                            else {
+                                egui::ScrollArea::vertical().max_height(180.).show(ui,|ui|{
+                                    for name in names {
+                                        let known=self.patch.live.as_ref().and_then(|live|live.applications.iter().find(|a|a.name.eq_ignore_ascii_case(name)));
+                                        let fallback=mico_graph::Application{id:format!("app:{name}"),name:name.clone(),title:None};
+                                        ui.horizontal(|ui|{
+                                            self.app_icons.show(ui,known.unwrap_or(&fallback));
+                                            ui.label(name);
+                                        });
+                                    }
+                                });
                             }
                             if apps > 0 && graph.nodes.iter().any(|source| {
                                 matches!(source.kind, NodeKind::Application { .. })
                                     && graph.audible(&Endpoint::new(&source.id, "out"), &node.id)
                             }) {
                                 ui.separator();
-                                ui.label("Missing app audio? A browser or call app can filter out its own playback as echo. Try playing the source in a different browser or disabling echo cancellation while using headphones.");
+                                ui.label("Call apps can filter their own playback as echo. Try playing the source in another browser.");
                             }
                         });
-                    ui.ctx().data_mut(|data| data.insert_temp(popup_id, open));
-                }
+                });
                 if limiting {
                     ui.label(
                         RichText::new(format!("Limiting {:.0} dB", self.meters.limiter_gr_db))
@@ -1192,27 +1297,7 @@ impl MicoApp {
                     );
                 }
             }
-            NodeKind::Output { .. } => {
-                let current = self
-                    .status
-                    .as_ref()
-                    .and_then(|s| s.monitor.as_ref().map(|d| d.name.clone()))
-                    .unwrap_or_else(|| "default".into());
-                if let Some(dev) =
-                    self.device_combo(ui, "monitor-device", "sink", &current, "Headphones device")
-                {
-                    self.link.send(Request::SetMonitor { device: dev });
-                }
-                self.gain_bar(ui, node, "Level", 12.0);
-                let m = self.meters.monitor;
-                meter(
-                    ui,
-                    m.peak,
-                    m.rms,
-                    &format!("{} output", self.title(node)),
-                    6.0,
-                );
-            }
+            NodeKind::Output { device, .. } => self.output_body(ui, node, device.as_deref()),
         }
     }
 

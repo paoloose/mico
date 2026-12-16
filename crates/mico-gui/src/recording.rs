@@ -1,4 +1,5 @@
 //! Patch output picker and private review player.
+use crate::theme::Hint as _;
 use crate::{
     app::MicoApp,
     icons::Icon,
@@ -85,17 +86,14 @@ impl MicoApp {
             });
     }
 
-    pub(crate) fn record_button(&mut self, ui: &mut Ui) {
-        self.record_control(ui, false);
-    }
-
+    #[cfg(feature = "showcase")]
     fn record_control(&mut self, ui: &mut Ui, show_sources: bool) {
         if let Some(t) = &self.recorder.take {
             if t.recording {
                 let label = format!("Stop · {}", stamp(t.duration));
                 if ui
                     .button(RichText::new(label).strong().color(theme::LIVE))
-                    .on_hover_text(format!("Recording {} · 5 min maximum", t.node))
+                    .hint(format!("Recording {}", t.node))
                     .clicked()
                 {
                     self.link.send(Request::Record {
@@ -124,7 +122,7 @@ impl MicoApp {
         popup.show(|ui| {
             ui.set_min_width(215.0);
             ui.strong("Record an output");
-            ui.weak("Select to start · up to 5 min");
+            ui.weak("Select to start");
             ui.separator();
             egui::ScrollArea::vertical()
                 .max_height(340.0)
@@ -176,135 +174,132 @@ impl MicoApp {
             .and_then(|g| g.node(&t.node))
             .map_or_else(|| t.node.clone(), |n| self.title(n));
         let mut action = None;
-        egui::Window::new("Review recording")
-            .default_width(364.0)
-            .default_pos(ctx.content_rect().center() - egui::vec2(182.0, 135.0))
-            .collapsible(false)
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.strong(title);
-                    ui.weak("Headphones only");
-                });
-                if let Some(msg) = &t.notice {
-                    ui.colored_label(theme::WARN, msg);
+        egui::Modal::new(egui::Id::unique("review-recording")).show(ctx, |ui| {
+            ui.set_width(364.);
+            ui.label(RichText::new("Review recording").strong().size(17.));
+            ui.horizontal(|ui| {
+                ui.strong(title);
+                ui.weak("Headphones only");
+            });
+            if let Some(msg) = &t.notice {
+                ui.colored_label(theme::WARN, msg);
+            }
+            if t.duration > 0.0 {
+                let mut pos = t.position;
+                if waveform(
+                    ui,
+                    "recording",
+                    Some(&t.peaks),
+                    theme::accent(),
+                    &mut pos,
+                    t.duration,
+                    58.0,
+                )
+                .changed()
+                {
+                    action = Some(Action::Seek { seconds: pos });
                 }
-                if t.duration > 0.0 {
-                    let mut pos = t.position;
-                    if waveform(
-                        ui,
-                        "recording",
-                        Some(&t.peaks),
-                        theme::accent(),
-                        &mut pos,
-                        t.duration,
-                        58.0,
-                    )
-                    .changed()
-                    {
-                        action = Some(Action::Seek { seconds: pos });
-                    }
-                    ui.horizontal(|ui| {
-                        let (icon, name, op) = if t.playing {
-                            (Icon::Pause, "Pause recording", Action::Pause)
-                        } else {
-                            (Icon::Play, "Play recording", Action::Play)
-                        };
-                        if icon.button(ui, name).clicked() {
-                            action = Some(op);
-                        }
-                        if Icon::Stop.button(ui, "Rewind recording").clicked() {
-                            action = Some(Action::Stop);
-                        }
-                        ui.monospace(format!("{} / {}", stamp(pos), stamp(t.duration)));
-                    });
-                    ui.separator();
-                    if let Some(path) = &t.saved {
-                        ui.label("Saved WAV");
-                        ui.label(path);
-                        if !self.recorder.imported && ui.button("Add to soundboard").clicked() {
-                            self.link.send(Request::ImportClip {
-                                path: path.clone(),
-                                name: None,
-                                board: None,
-                            });
-                            self.recorder.imported = true;
-                        }
+                ui.horizontal(|ui| {
+                    let (icon, name, op) = if t.playing {
+                        (Icon::Pause, "Pause recording", Action::Pause)
                     } else {
-                        let folder = self
+                        (Icon::Play, "Play recording", Action::Play)
+                    };
+                    if icon.button(ui, name).clicked() {
+                        action = Some(op);
+                    }
+                    if Icon::Stop.button(ui, "Rewind recording").clicked() {
+                        action = Some(Action::Stop);
+                    }
+                    ui.monospace(format!("{} / {}", stamp(pos), stamp(t.duration)));
+                });
+                ui.separator();
+                if let Some(path) = &t.saved {
+                    ui.label("Saved WAV");
+                    ui.label(path);
+                    if !self.recorder.imported && ui.button("Add to Sound Library").clicked() {
+                        self.link.send(Request::ImportClip {
+                            path: path.clone(),
+                            name: None,
+                            board: None,
+                        });
+                        self.recorder.imported = true;
+                    }
+                } else {
+                    let folder = self
+                        .recorder
+                        .folder
+                        .as_ref()
+                        .or(self.desktop.recording_folder.as_ref())
+                        .cloned();
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add_enabled(
+                                self.recorder.picker.is_none() && !t.saving,
+                                egui::Button::new("Choose folder…"),
+                            )
+                            .clicked()
+                        {
+                            let ctx = ctx.clone();
+                            let start = folder.clone();
+                            self.recorder.picker = Some(std::thread::spawn(move || {
+                                let result = choose_folder(start);
+                                ctx.request_repaint();
+                                result
+                            }));
+                        }
+                        let path = folder
+                            .as_ref()
+                            .map_or_else(|| "Mico recordings".into(), |p| p.display().to_string());
+                        ui.add(egui::Label::new(&path).truncate()).hint(&path);
+                    });
+                    ui.weak("File name · WAV");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.recorder.name)
+                            .align(egui::Align2::LEFT_CENTER)
+                            .desired_width(f32::INFINITY),
+                    );
+                }
+            }
+            ui.horizontal(|ui| {
+                if t.saved.is_none()
+                    && t.duration > 0.0
+                    && ui
+                        .add_enabled(
+                            self.recorder.picker.is_none()
+                                && !t.saving
+                                && !self.recorder.name.trim().is_empty(),
+                            egui::Button::new(if t.saving { "Saving…" } else { "Save WAV" }),
+                        )
+                        .clicked()
+                {
+                    action = Some(Action::Save {
+                        name: self
                             .recorder
                             .folder
                             .as_ref()
                             .or(self.desktop.recording_folder.as_ref())
-                            .cloned();
-                        ui.horizontal(|ui| {
-                            if ui
-                                .add_enabled(
-                                    self.recorder.picker.is_none() && !t.saving,
-                                    egui::Button::new("Choose folder…"),
-                                )
-                                .clicked()
-                            {
-                                let ctx = ctx.clone();
-                                let start = folder.clone();
-                                self.recorder.picker = Some(std::thread::spawn(move || {
-                                    let result = choose_folder(start);
-                                    ctx.request_repaint();
-                                    result
-                                }));
-                            }
-                            let path = folder.as_ref().map_or_else(
-                                || "Mico recordings".into(),
-                                |p| p.display().to_string(),
-                            );
-                            ui.add(egui::Label::new(&path).truncate())
-                                .on_hover_text(&path);
-                        });
-                        ui.weak("File name · WAV");
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.recorder.name)
-                                .desired_width(f32::INFINITY),
-                        );
-                    }
+                            .map_or_else(
+                                || self.recorder.name.trim().to_owned(),
+                                |d| {
+                                    d.join(self.recorder.name.trim())
+                                        .to_string_lossy()
+                                        .into_owned()
+                                },
+                            ),
+                    });
                 }
-                ui.horizontal(|ui| {
-                    if t.saved.is_none()
-                        && t.duration > 0.0
-                        && ui
-                            .add_enabled(
-                                self.recorder.picker.is_none()
-                                    && !t.saving
-                                    && !self.recorder.name.trim().is_empty(),
-                                egui::Button::new(if t.saving { "Saving…" } else { "Save WAV" }),
-                            )
-                            .clicked()
-                    {
-                        action = Some(Action::Save {
-                            name: self
-                                .recorder
-                                .folder
-                                .as_ref()
-                                .or(self.desktop.recording_folder.as_ref())
-                                .map_or_else(
-                                    || self.recorder.name.trim().to_owned(),
-                                    |d| {
-                                        d.join(self.recorder.name.trim())
-                                            .to_string_lossy()
-                                            .into_owned()
-                                    },
-                                ),
-                        });
-                    }
-                    if ui
-                        .add_enabled(
-                            !t.saving,
-                            egui::Button::new(if t.saved.is_some() { "Done" } else { "Discard" }),
-                        )
-                        .clicked()
-                    {
-                        action = Some(Action::Discard);
-                    }
-                });
+                if ui
+                    .add_enabled(
+                        !t.saving,
+                        egui::Button::new(if t.saved.is_some() { "Done" } else { "Discard" }),
+                    )
+                    .clicked()
+                {
+                    action = Some(Action::Discard);
+                }
             });
+        });
         if let Some(action) = action {
             self.link.send(Request::Record { action });
         }
@@ -361,7 +356,9 @@ impl MicoApp {
 
 /// Run outside the UI thread. Arguments and environment values never
 /// become part of the shell scripts.
-fn choose_folder(start: Option<std::path::PathBuf>) -> Result<Option<std::path::PathBuf>, String> {
+pub(crate) fn choose_folder(
+    start: Option<std::path::PathBuf>,
+) -> Result<Option<std::path::PathBuf>, String> {
     use std::process::Command;
     let mut commands = Vec::new();
     if cfg!(windows) {
@@ -391,7 +388,7 @@ fn choose_folder(start: Option<std::path::PathBuf>) -> Result<Option<std::path::
         let mut cmd = Command::new("osascript");
         cmd.args([
             "-e",
-            r#"POSIX path of (choose folder with prompt "Save recordings in")"#,
+            r#"POSIX path of (choose folder with prompt "Choose a folder")"#,
         ]);
         commands.push(cmd);
     } else {
@@ -403,11 +400,7 @@ fn choose_folder(start: Option<std::path::PathBuf>) -> Result<Option<std::path::
                     cmd.arg(dir);
                 }
             } else {
-                cmd.args([
-                    "--file-selection",
-                    "--directory",
-                    "--title=Save recordings in",
-                ]);
+                cmd.args(["--file-selection", "--directory", "--title=Choose a folder"]);
                 if let Some(dir) = &start {
                     cmd.arg(format!("--filename={}/", dir.display()));
                 }
@@ -425,5 +418,5 @@ fn choose_folder(start: Option<std::path::PathBuf>) -> Result<Option<std::path::
             );
         }
     }
-    Err("No folder picker available. You can enter a full path in File name.".into())
+    Err("No folder picker available. You can enter a path instead.".into())
 }

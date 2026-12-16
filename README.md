@@ -63,9 +63,9 @@ before installing the first update.
 
 ### Your first call
 
-1. Open **Patch**, choose your microphone on the **Microphone** module and press **Check level**. Speak for up to six seconds. The check ends automatically or when you open Sounds or Settings. It does not record, play back or mute your voice. If a call is already using Mico Mic, it can still hear you.
+1. Choose a microphone in **Patch**. The meter follows your voice while the Microphone module is enabled. Turn off that module to release the input, or select **None**. **System default** follows device changes.
 2. In your call app, select the input named on the **Mico Mic** card. **In use** means an app has opened the device. Watch the output meter to see whether audio is reaching it. The other app can still apply its own mute or noise suppression.
-3. Open **Sounds**. You can add three offline starter clips from an empty board or drop in audio files. **Preview locally** plays up to five seconds through your selected playback device, outside the patch. Use headphones to avoid speaker bleed. Clicking the pad itself plays through the destinations shown on the board. The default board goes to both you and the call.
+3. Open **Sound Library**. You can add three offline starter clips from an empty board or drop in audio files. **Preview locally** plays up to five seconds through your selected playback device, outside the patch. Use headphones to avoid speaker bleed. Clicking the pad itself plays through the destinations shown on the board. The default board goes to both you and the call.
 
 Find the guide under **Settings → Getting started**.
 
@@ -75,7 +75,7 @@ Opening the window turns Mico on. Click the status at the bottom left for **Sess
 
 **Patch** is the starting workspace. Use **Add** to browse installed modules, star favorites or search for a sound by purpose. Hover an audio cable and choose **+** to insert an effect. A module’s **Connect to…** menu offers compatible destinations.
 
-**Mix** controls that same patch during a call. The outputs stay in view as you scroll. Expand a source to see its effects or playback controls. Use **••• → Show in Patch** to change its wiring. **Mute voice** affects the microphone source. **Mute Mico Mic** silences the entire virtual output, including pads, while local playback can continue. **Sounds** groups boards and players. **Settings** holds device and application preferences.
+**Mix** shows the sources routed to your outputs. Expand a row for controls and effects or choose **Open in window** to keep them alongside Patch. **Mute voice** stops your microphone. **Mute output** on Mico Mic silences the call mix while local playback can continue. Add **Output** modules for other speakers or headphones. Each starts with **None** selected.
 
 New profiles open in Patch. Mico remembers the last workspace and board. Closing Settings does not change the saved workspace.
 
@@ -83,13 +83,11 @@ If you upgrade while Mico is running, the window checks the daemon’s protocol 
 showing controls. Choose **Restart audio server** when you are ready to interrupt audio.
 For a headless daemon, run `mico daemon restart` instead.
 
-**Record** opens a list of audio outputs. Hover to highlight a module on the patch,
-then click to start recording. You can also choose **••• → Record output** on a module.
+Choose **••• → Record output** on a module to start recording.
 Pause, resume or stop from the timer strip on that module. Paused time is excluded from
 the take. Choose **Mico Mic** for the final call mix. Click **Stop**
-to listen through Headphones, pause or seek on the waveform. Each take stays in memory
-for review (up to five minutes of audio). Save before closing the window. **Save WAV**
-writes a 48 kHz stereo file named `mico_recording_<timestamp>.wav`. Edit the name or use
+to listen through Headphones, pause or seek on the waveform. Mico stores the take in a temporary file until you discard it or close the window. Available storage determines the duration. Save before closing the window. **Save WAV**
+writes a 48 kHz stereo file (RF64 for takes larger than 4 GiB) named `mico_recording_<timestamp>.wav`. Edit the name or use
 **Choose folder**. Mico remembers the last successful folder. You can then add the file to the soundboard.
 
 Click **ⓘ** beside the listener count on Mico Mic to see the apps the system identifies.
@@ -98,7 +96,8 @@ to reset it. The Stereo meter magnifies quiet signals automatically without chan
 the audio level. The Spectrum view shows both channels from 20 Hz to 20 kHz.
 
 **Patch** is where sound goes. Every box is a *module*, and cables carry audio from an
-output port (right) to an input port (left). A fresh profile has three cables:
+output arrow to an input socket. Ports move to face their connections as you rearrange
+the modules. A fresh profile has three cables. Older patches keep their cable levels as visible Gain modules.
 
 ```
 Microphone ──▶ Mico Mic
@@ -106,17 +105,17 @@ Soundboard ──▶ Mico Mic
 Soundboard ──▶ Headphones
 ```
 
-Everything else is a cable or a module setting, not a separate option:
+Try these routes.
 
 - *Hear yourself*: connect **Microphone → Headphones**.
 - *Clips only you hear*: add a second **Soundboard** and connect it only to **Headphones**.
-  Pick a clip's board in the pad editor.
-- *Quieter clips in the call*: select the **Soundboard → Mico Mic** cable and drag its gain.
+  Select it under **Play through** in the Sound Library.
+- *Quieter clips in the call*: hover the **Soundboard → Mico Mic** cable, choose **+**,
+  place a **Gain** module and lower its level. Your monitoring volume stays the same.
 - *Share an app*: add its **Application** module and connect it to **Mico Mic**.
 
-An output can feed any number of inputs, and every input sums any number of cables, each with
-its own gain. The **Adder**, a small round **+**, groups cables into one: connect several
-cables into it and take one out. Each module has its controls inside (device, level,
+An output can feed multiple inputs. The **Adder**, a small round **+**, groups cables
+into one. Connect several cables into it and take one out. Each module has its controls inside (device, level,
 meter, plugin parameters), a light in its title bar that turns it on or off (off silences a
 source, Mixer or output and lets sound pass unchanged through an effect, Vocoder, Gain or
 Pan), a caret to collapse it, and a **•••** menu to rename, duplicate, put it on a cable,
@@ -124,10 +123,11 @@ disconnect, delete, or open its own view or editor.
 
 **Add** a module from the **Add** button, by right-clicking empty space, or by just typing. The
 list covers inputs, soundboards, every installed plugin (as many instances as you like),
-utilities (**Adder**, **Mixer** with a level per cable, **Gain**, **Pan**, **Meter**, **Note**, **Vocoder**, **LFO**,
-**Envelope Follower**) and outputs. New
-modules arrive unconnected where you clicked. Drop a cable on empty space to add a module
-already connected to it, or drop a module onto a cable to insert it there.
+utilities (**Adder**, **Mixer** with a meter per input, **Gain**, **Pan**, **Meter**, **Note**, **Vocoder**, **LFO**,
+**Envelope Follower**) and outputs. The module follows your pointer until you click or
+press **Enter** to place it. Move over a compatible cable to preview insertion, or start
+from **+** on a cable to keep it attached while placing the module. **Esc** cancels.
+Drop a new cable on empty space to choose a compatible module for its free end.
 
 A **Meter** offers five views. Choose **Levels** (a bar, its recent history and
 the numbers), **Scope** (the waveform, held still on a steady tone), **Spectrum** (the level
@@ -137,7 +137,7 @@ history, newest on the right, with brighter colors for louder sounds) or **Stere
 line, with the left/right correlation and levels). Switching views never touches the sound.
 
 **Instruments** (VST3, CLAP and LV2 plugins that play notes) are Sources. Add a **Keyboard** and
-connect its square notes output to an instrument's notes input (notes cables are dashed); then
+connect its diamond notes output to an instrument's square notes input. Notes cables are dashed. Then
 click its keys, or select it and play on your computer keyboard (A W S E D F T G Y H U J K O
 L; Z / X change the octave). Several notes play at once.
 
@@ -150,9 +150,11 @@ the white point sideways to skew the wave, Shift+drag to shift its phase. A dott
 the module it moves, and the control itself is locked there ("moved by LFO") and shows the
 moving value; turned off, the control goes back to its own value.
 
-To connect, drag from a port to another or click one and then the other. Right-click a port
-to disconnect it. Click a cable to select it and set its gain. Every change applies live:
-**Ctrl+Z** undoes and **Ctrl+Y** (or **Ctrl+Shift+Z**) redoes.
+Drag from a free port or click two ports to connect them. Incompatible modules dim.
+Drag a connected tip to move that end. If several cables share a tip, hover the cable you
+want first. **Shift**+drag starts a new branch. Hover a cable and click the trash icon
+to remove it, or right-click a port to disconnect all cables on that side of the port.
+Changes apply live. **Ctrl+Z** undoes and **Ctrl+Y** (or **Ctrl+Shift+Z**) redoes.
 
 | On the patch | |
 |---|---|
@@ -171,38 +173,15 @@ Choose **Settings → Workspace → Color theme** for Mico, Classic (the origina
 The top-level `theme` key in `desktop.toml` accepts `"mico"`, `"classic"` or `"glacier"`.
 This file sits next to `config.toml` and also stores module positions, sizes, collapsed modules and the view.
 
-**Soundboard** tabs open from a Soundboard module (**Open pads**). Click a pad to play it;
-while it plays, its pad fills up as it goes. Open its actions with right-click or Shift+F10 to
-edit its emoji, color, level or board. Banks are the tiles above the pads: organize clips in
-named banks and drag pads within or between banks. Add WAV, MP3, OGG, or FLAC files to the
-active bank with **Add clips…** or by dropping them onto the window. Repeated presses start
-independent instances by default; set **Pressing again** in the pad editor to restart or
-toggle instead.
+**Sound Library** brings your sounds together. Browse Music or open your own folders, then add the files you want. You can also drop files onto the window. Mico reads M4A and extracts audio from supported videos into a local copy. Some codecs require FFmpeg.
 
-The **star** in a pad's corner (shown on hover, and always once set) makes it a favorite. The
-Soundboard module on the Patch lists everything playing out of that board, one compact row
-each (name, times, level, pause, loop, stop, and a waveform to click or drag to seek), and its
-favorites as emoji tiles: click one to play it, drag it to reorder (the tiles show the order
-they would end in while you drag).
+Organize sounds in **collections**. Star a pad to include it in **Favorites** without moving it. Each **Soundboard** module can display a different collection. A library pad plays through the selected Soundboard, so keep at least one in your patch. **Preview locally** lets you audition sounds on the selected playback device without sending them to Mico Mic.
 
-The strip at the top sets the board's **Level** (the same as its module on the Patch), a
-**Next play** level added to the pads you play next, and the **Fade time** used by **Fade**
-and **Fade all**. **Now playing** on the left has a card per instance: click or drag on its
-waveform to seek, and pause, loop, fade, stop or set its level. Drag the edge between Now
-playing and the pads to resize it. Long files stream from disk, so you can play from two
-positions in the same file.
-
-A **Player** (Add → Sources) plays a playlist, one track after another, for music under a
-stream or a call. Its module has previous, play/pause, stop and next, the track playing with a
-waveform to seek on, **Repeat** (off, all, one), **Shuffle** and a **Crossfade** (the next
-track starts that long before the end while the current one fades out). **Open playlist**
-opens its tab: add tracks with **Add tracks…** or by dropping files, click one to play it,
-drag one to move it, right-click to edit or remove it. Its tracks are clips like a
-Soundboard's, so the same files, levels and streaming apply.
+Choose a **Player** to keep a single sound ready. Search across collections and select a sound. Use its waveform to seek, pause, loop or stop. **Start paused** prepares new sounds for playback without immediately starting them.
 
 **Settings** groups controls by task.
 
-- **Audio** controls when the microphone opens, its stereo channel, tempo and time signature.
+- **Audio** controls the microphone channel, tempo and time signature.
 - **Plugins** lists installed plugins, scanned folders, **Rescan** and Mico Picks.
 - **Workspace** resets the patch layout without changing your connections.
 - **Session** shows devices, latency, listening apps, warnings, diagnostics and logs.
@@ -235,8 +214,7 @@ If a call is using Mico Mic when you close the window, Mico asks first and lets 
 on the cable, or **•••** → **Put on a cable**) to process your voice before it reaches the call. Try **Voice Tweaker** for a deeper voice, scale-aware tuning, harmonies and reverb. See the [Voice Tweaker controls](plugins/mico-voice/README.md).
 
 Mico ships **Input Sensitivity**, a voice gate like Discord's: drag the threshold on the
-level bar so your voice is green and the background noise stays yellow (silenced). Press
-**Test mic** to tune it before a call.
+level bar so your voice is green and the background noise stays yellow (silenced). Watch the live meter as you speak.
 
 You can also use **CLAP, VST3, LV2 and LADSPA** effects: noise suppression (RNNoise,
 DeepFilterNet), gates, compressors, equalisers. Reviewed plugins install in one click from
@@ -268,7 +246,7 @@ mico set airhorn --gain -3 --board board-private --retrigger toggle
 mico node                            # the patch: nodes, levels and cables
 mico node set board --gain -6        # a node's level in dB (also: on / off; --pan, --name)
 mico status                          # what's going on
-mico settings --mic-open always      # keep the real mic open (default: on-demand)
+mico settings --mic-open always      # keep the input open even when running headless
 mico settings --tempo 90 --meter 3/4 # the clock tempo-synced plugins follow
 mico plugins                         # installed effect plugins
 mico fx add "Input Sensitivity"      # add an effect (mico fx: list them with their controls)
@@ -324,8 +302,7 @@ copy report). Set `MICO_LOG=debug` before starting `micod` to log more from the 
 - **"No real-time priority" for effects**: Mico asks rtkit (like PipeWire does); if that fails,
   allow real-time priority for your user (for example by joining the `pipewire` or `audio`
   group). Without it, effects may crackle when the computer is very busy.
-- **A short silence when an app starts using Mico Mic** is normal: your real mic is only opened
-  while an app is listening (turn on **Test mic** to keep it open).
+- **A short silence when a call starts** can occur when running headless with on-demand capture. Use `mico settings --mic-open always` to keep the input active while its module is enabled.
 
 ## What works
 

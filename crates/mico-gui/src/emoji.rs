@@ -1,6 +1,7 @@
 //! Offline Unicode emoji names and a Noto atlas. Egui's text renderer does not shape color
 //! emoji ligatures, so each display sequence occupies a single atlas cell.
 
+use crate::theme::Hint as _;
 use std::sync::LazyLock;
 
 use egui::{Color32, Rect, Ui, Vec2, pos2};
@@ -73,11 +74,12 @@ pub(crate) fn editor(ui: &mut Ui, ed: &mut crate::app::ClipEditor) {
         ui.label(egui::RichText::new(&ed.name).strong());
         ui.add(
             egui::TextEdit::singleline(&mut ed.emoji)
+                .align(egui::Align2::LEFT_CENTER)
                 .desired_width(95.0)
                 .char_limit(40)
                 .hint_text("Paste emoji"),
         );
-        if ui.button("Clear").on_hover_text("Clear emoji").clicked() {
+        if ui.button("Clear").hint("Clear emoji").clicked() {
             ed.emoji.clear();
         }
     });
@@ -118,6 +120,7 @@ pub(crate) fn editor(ui: &mut Ui, ed: &mut crate::app::ClipEditor) {
     };
     let search = ui.add(
         egui::TextEdit::singleline(&mut ed.emoji_search)
+            .align(egui::Align2::LEFT_CENTER)
             .id(search_id)
             .hint_text("Search emoji by name"),
     );
@@ -179,7 +182,7 @@ pub(crate) fn editor(ui: &mut Ui, ed: &mut crate::app::ClipEditor) {
                         Rect::from_center_size(r.rect.center(), Vec2::splat(24.0)),
                         index,
                     );
-                    if r.on_hover_text(name).clicked() {
+                    if r.hint(name).clicked() {
                         ed.emoji = sequence.into();
                         ed.emoji_picker_open = false;
                     }

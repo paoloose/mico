@@ -1,5 +1,6 @@
 //! Resolve a stable audio application identity once, keeping the texture after
 //! the playback stream disappears. Never execute a desktop entry or launch an app.
+use crate::theme::Hint as _;
 use egui::{TextureHandle, Ui, Vec2};
 use mico_graph::Application;
 use std::{collections::HashMap, process::Command, thread::JoinHandle};
@@ -41,7 +42,7 @@ impl Icons {
             *entry = Entry::Ready(task.join().ok().flatten().and_then(|png| decode(ui, &png)));
         }
         let (rect, r) = ui.allocate_exact_size(Vec2::splat(20.), egui::Sense::hover());
-        r.on_hover_text(&app.name);
+        r.hint(&app.name);
         if let Entry::Ready(Some(tex)) = entry {
             egui::Image::from_texture(&*tex).paint_at(ui, rect);
         } else {

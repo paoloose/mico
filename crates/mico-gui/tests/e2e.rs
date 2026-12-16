@@ -144,7 +144,7 @@ fn the_window_imports_and_plays_a_clip_and_patches_real_effects() {
     h.input_mut()
         .dropped_files
         .push(std::sync::Arc::new(Dropped(wav.clone())));
-    show_tab(&mut h, "Sounds");
+    show_tab(&mut h, "Sound Library");
     run_until(&mut h, 15, "the beep pad", |h| {
         h.state()
             .clips
@@ -178,19 +178,12 @@ fn the_window_imports_and_plays_a_clip_and_patches_real_effects() {
         d.log()
     );
 
-    // --- the deck has a card per instance; Fade all fades both out and they end
+    // --- the deck has a card per instance; Stop all ends both instances
     run_until(&mut h, 5, "two deck cards", |h| {
         h.query_all_by_label("Seek beep").count() == 2
     });
-    h.get_by_label("Fade all").click();
-    run_until(&mut h, 2, "both instances fading", |_| {
-        let voices = playing(&mut c);
-        voices.len() == 2
-            && voices
-                .iter()
-                .all(|v| v.state == mico_ipc::PlaybackState::Stopping)
-    });
-    run_until(&mut h, 5, "faded out", |_| playing(&mut c).is_empty());
+    h.get_by_label("Stop all").click();
+    run_until(&mut h, 5, "stopped", |_| playing(&mut c).is_empty());
 
     // --- add Mico's Input Sensitivity from the add menu (once: its presets are settings of
     // the module, not modules of their own), then put it on the microphone's cable from its
@@ -207,6 +200,8 @@ fn the_window_imports_and_plays_a_clip_and_patches_real_effects() {
         "a preset is not a second module"
     );
     h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter); // confirm placement
     run_until(&mut h, 10, "Input Sensitivity running", |_| {
         effects(&mut c)
             .iter()
@@ -270,6 +265,8 @@ fn the_window_imports_and_plays_a_clip_and_patches_real_effects() {
             })
         });
         h.key_press(egui::Key::Enter);
+        h.run_steps(2);
+        h.key_press(egui::Key::Enter); // confirm placement
         run_until(&mut h, 15, "Compressor Mono running", |_| {
             effects(&mut c)
                 .iter()
@@ -443,6 +440,8 @@ fn adds_vital_and_sets_up_the_voice_vocoder() {
         h.query(menu_entry("Vital")).is_some()
     });
     h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter); // confirm placement
     run_until(&mut h, 10, "Vital controls", |h| {
         h.query_by_label("Set up voice vocoder").is_some()
     });

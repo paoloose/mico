@@ -1,6 +1,7 @@
 //! The window around the views: the toolbar (tabs, Add, undo and redo), the footer
 //! (status, Turn off), Session details and native secondary windows.
 
+use crate::theme::Hint as _;
 mod echo;
 
 use egui::{Color32, RichText, Ui, Vec2};
@@ -61,10 +62,20 @@ pub fn native_window(
     ctx.show_viewport_immediate(
         egui::ViewportId::from_hash_of(("mico-window", key)),
         egui::ViewportBuilder::default()
+            .with_icon(
+                eframe::icon_data::from_png_bytes(include_bytes!(
+                    "../../../packaging/linux/mico.png"
+                ))
+                .expect("valid Mico window icon"),
+            )
             .with_title(title)
             .with_app_id(APP_ID)
             .with_inner_size(size)
-            .with_min_inner_size([260.0, 160.0])
+            .with_min_inner_size(if key == "mix" {
+                [450., 360.]
+            } else {
+                [300., 200.]
+            })
             .with_window_type(egui::X11WindowType::Dialog),
         |ui, class| {
             let Some(body) = body.take() else {
@@ -89,10 +100,8 @@ pub fn native_window(
 
 impl MicoApp {
     pub(crate) fn toolbar(&mut self, ui: &mut Ui) {
-        let compact = ui.available_width() < 1020.
-            && (matches!(self.view, View::Patch | View::Settings)
-                || self.cue.is_some()
-                || self.recorder.take.is_some());
+        let compact = ui.available_width() < 755.
+            && (matches!(self.view, View::Patch | View::Settings) || self.cue.is_some());
         ui.horizontal(|ui| {
             ui.set_height(32.);
             if ui.available_width() > 570. {
@@ -106,8 +115,15 @@ impl MicoApp {
             }
             self.tabs(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if self.running() {
-                    self.output_toggle(ui);
+                if self.view == View::Mix
+                    && self.running()
+                    && ui
+                        .button("Open in window")
+                        .hint("Keep Mix open alongside your patch")
+                        .clicked()
+                {
+                    self.mix.detached = true;
+                    self.view = View::Patch;
                 }
                 if !compact {
                     self.workspace_actions(ui);
@@ -129,36 +145,12 @@ impl MicoApp {
                 action: mico_ipc::RecordAction::StopPreview,
             });
         }
-        if self.running() && self.cue.is_none() {
-            self.record_button(ui);
-        }
+
         if self.view != View::Patch && self.view != View::Settings {
             return;
         }
         ui.separator();
         if self.view == View::Patch && self.running() {
-            if ui.available_width() > 600. {
-                ui.menu_button("Jump to", |ui| {
-                    let recording = self
-                        .recorder
-                        .take
-                        .as_ref()
-                        .map(|t| t.node.clone())
-                        .unwrap_or_default();
-                    for (id, name) in [
-                        (mico_graph::MIC, "Microphone"),
-                        (mico_graph::CALL, "Mico Mic"),
-                        (&recording, "Recording"),
-                    ] {
-                        if self.patch.graph().is_some_and(|g| g.node(id).is_some())
-                            && ui.button(name).clicked()
-                        {
-                            self.jump_to(id);
-                            ui.close();
-                        }
-                    }
-                });
-            }
             let redo = ui
                 .add_enabled_ui(self.patch.can_redo(), |ui| Icon::Redo.button(ui, "Redo"))
                 .inner;
@@ -177,7 +169,7 @@ impl MicoApp {
             }
             if Icon::Fit
                 .button(ui, "Show everything")
-                .on_hover_text("Home to fit · Ctrl + scroll to zoom · Space + drag to pan")
+                .hint("Home to fit · Ctrl + scroll to zoom · Space + drag to pan")
                 .clicked()
             {
                 self.fit_patch();
@@ -186,7 +178,7 @@ impl MicoApp {
         }
         let library = ui.add(egui::Button::new("Plugin library").min_size(Vec2::new(0.0, 26.0)));
         if library
-            .on_hover_text("Browse and install plugins from Mico's registry")
+            .hint("Browse and install plugins from Mico's registry")
             .clicked()
         {
             let ctx = ui.ctx().clone();
@@ -202,7 +194,7 @@ impl MicoApp {
         add.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Add"));
         let r = add.rect;
         if add
-            .on_hover_text("Add a module (or right-click / type on the canvas)")
+            .hint("Add a module (or right-click / type on the canvas)")
             .clicked()
         {
             let at = self.patch.view.center();
@@ -248,7 +240,7 @@ impl MicoApp {
                 LinkState::Disconnected(why) => format!("{STATUS_TIP}\n{why}"),
                 _ => STATUS_TIP.to_string(),
             };
-            if r.on_hover_text(tip).clicked() {
+            if r.hint(tip).clicked() {
                 self.session_open = !self.session_open;
             }
             let power_width = if self.running() { 104.0 } else { 0.0 };
@@ -271,7 +263,7 @@ impl MicoApp {
                         .frame(false)
                         .truncate(),
                 );
-                if warning.on_hover_text("Open Session details").clicked() {
+                if warning.hint("Open Session details").clicked() {
                     self.session_open = true;
                 }
             }
@@ -282,7 +274,7 @@ impl MicoApp {
                             Icon::Power.image(ui, theme::TEXT, 15.0),
                             "Turn off",
                         ))
-                        .on_hover_text("Stop Mico and remove Mico Mic from all apps")
+                        .hint("Stop Mico and remove Mico Mic from all apps")
                         .clicked()
                 {
                     if self.unsaved_take() {
@@ -300,21 +292,13 @@ impl MicoApp {
     /// Stable navigation, independent of the number of soundboards.
     fn tabs(&mut self, ui: &mut Ui) {
         let board = self
-            .patch
-            .graph()
-            .and_then(|g| {
-                let selected = self.desktop.last_board.as_deref();
-                g.boards()
-                    .find(|n| Some(n.id.as_str()) == selected)
-                    .or_else(|| g.boards().next())
-                    .map(|n| n.id.clone())
-            })
+            .default_board()
             .unwrap_or_else(|| mico_graph::BOARD.into());
         let color = theme::accent();
         for (view, label) in [
             (View::Patch, "Patch"),
             (View::Mix, "Mix"),
-            (View::Board(board), "Sounds"),
+            (View::Board(board), "Sound Library"),
             (View::Settings, "Settings"),
         ] {
             let on = self.view == view
@@ -338,59 +322,36 @@ impl MicoApp {
             );
             r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, label));
             if r.clicked() {
+                if view == View::Mix {
+                    self.mix.detached = false;
+                }
                 self.view = view;
             }
         }
     }
 
-    /// Native secondary windows owned by the shell.
-    pub(crate) fn sounds_view(&mut self, ui: &mut Ui, mut id: String) {
-        let Some(g) = self.patch.graph() else {
-            ui.spinner();
-            return;
-        };
-        let boards: Vec<_> = g
-            .boards()
-            .map(|n| (n.id.clone(), n.title().to_owned()))
-            .collect();
-        let Some(first) = boards.first() else {
-            ui.heading("Sounds");
-            ui.label("Add a Soundboard or Player to your patch to play audio.");
+    pub(crate) fn sounds_view(&mut self, ui: &mut Ui, _id: String) {
+        let Some(board) = self.default_board() else {
+            ui.label("Add a Soundboard to play sounds.");
             if ui.button("Open Patch").clicked() {
                 self.view = View::Patch;
             }
             return;
         };
-        if !boards.iter().any(|(key, _)| *key == id) {
-            id = first.0.clone();
-        }
-        if boards.len() > 1 {
-            egui::ScrollArea::horizontal()
-                .id_salt("boards")
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        for (key, name) in boards {
-                            let r = ui.selectable_label(key == id, &name);
-                            r.widget_info(|| {
-                                egui::WidgetInfo::selected(egui::Role::Tab, true, key == id, &name)
-                            });
-                            if r.clicked() {
-                                id = key;
-                            }
-                        }
-                    });
-                });
-            ui.separator();
-        }
-        self.open_board(&id);
-        if self.is_player(&id) {
-            self.player_view(ui, &id)
-        } else {
-            self.board_view(ui, &id)
-        }
+        self.view = View::Board(board.clone());
+        self.board_view(ui, &board);
     }
 
+    /// Native secondary windows owned by the shell.
     pub(crate) fn secondary_windows(&mut self, ctx: &egui::Context) {
+        if self.running()
+            && self.mix.detached
+            && native_window(ctx, "mix", "Mix — Mico", [850., 570.], |ui| {
+                self.mix_view(ui)
+            })
+        {
+            self.mix.detached = false;
+        }
         if self.session_open {
             let closed = native_window(
                 ctx,

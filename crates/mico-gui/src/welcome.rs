@@ -9,20 +9,16 @@ use crate::{MicoApp, theme};
 impl MicoApp {
     pub(crate) fn guide(&mut self, ctx: &egui::Context) {
         let mut done = false;
-        let board = self
-            .patch
-            .graph()
-            .and_then(|g| g.boards().find(|n| !self.is_player(&n.id)))
-            .map(|n| n.id.clone());
+        let board = self.default_board();
         let modal = egui::Modal::new(egui::Id::unique("getting-started")).frame(egui::Frame::window(&ctx.global_style()).inner_margin(22)).show(ctx, |ui| {
             ui.set_width(420.0_f32.min(ctx.content_rect().width() - 48.0));
             ui.label(RichText::new("Welcome to Mico").size(24.0).strong());
             ui.label("Mix your voice and sound effects into one microphone.");
             ui.add_space(12.0);
             for (title, body) in [
-                ("1   Check your voice", "In Patch, choose your microphone and press Check level. Speak for a few seconds and watch the meter."),
+                ("1   Choose your microphone", "Choose your input in Patch. The meter follows your voice while the Microphone module is on."),
                 ("2   Connect your call", "Choose Mico Mic in your call app. In use means an app has opened it. Check the output meter for signal."),
-                ("3   Try a sound", "In Sounds, Preview locally plays up to five seconds on your device. A pad follows the destinations shown above it. Change those connections in Patch."),
+                ("3   Try a sound", "In Sound Library, Preview locally plays up to five seconds on your device. A pad follows the destinations shown above it. Change those connections in Patch."),
             ] {
                 ui.label(RichText::new(title).strong().color(theme::accent()));
                 ui.label(body);
@@ -32,8 +28,8 @@ impl MicoApp {
             ui.add_space(14.0);
             ui.horizontal_wrapped(|ui| {
                 if let Some(board) = board {
-                    let empty = self.board_clips(&board).next().is_none();
-                    let action = if empty {"Add 3 starter sounds"} else {"Open soundboard"};
+                    let empty = self.clips.is_empty();
+                    let action = if empty {"Add 3 starter sounds"} else {"Open library"};
                     if ui.add(egui::Button::new(RichText::new(action).strong().color(theme::ON_ACCENT)).fill(theme::accent())).clicked() {
                         self.open_board(&board);
                         if empty { self.add_starters(&board); }
@@ -45,7 +41,7 @@ impl MicoApp {
                     done = true;
                 }
             });
-            ui.label(theme::caption("Mute Mico Mic stops the whole mix from reaching your call."));
+            ui.label(theme::caption("Turning off the Mico Mic module stops the whole mix from reaching your call."));
         });
         if done || modal.should_close() {
             self.show_guide = false;

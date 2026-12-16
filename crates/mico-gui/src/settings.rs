@@ -1,6 +1,7 @@
 //! The Settings tab: what is not part of the patch. The microphone's behaviour, plugins and
 //! where Mico looks for them, Mico Picks, the session and diagnostics, and the window layout.
 
+use crate::theme::Hint as _;
 use egui::{RichText, Ui};
 use mico_ipc::{Request, SettingsPatch};
 
@@ -30,21 +31,6 @@ fn section(ui: &mut Ui, title: &str, body: impl FnOnce(&mut Ui)) {
         });
     ui.add_space(6.0);
 }
-
-const MIC_OPEN: [(&str, &str, &str); 2] = [
-    (
-        "on-demand",
-        "Only while needed",
-        "Opens your microphone while an app records Mico Mic, while you hear yourself, or \
-         during Test mic.",
-    ),
-    (
-        "always",
-        "Always",
-        "Keeps your microphone open while Mico runs, so the first words of a call are never \
-         cut. Your desktop may show the mic as in use.",
-    ),
-];
 
 const CHANNELS: [(&str, &str); 3] = [
     ("mono-mix", "Both channels mixed"),
@@ -211,23 +197,7 @@ impl MicoApp {
             ui.spinner();
             return;
         };
-        ui.label("When should Mico open your microphone?");
-        for (value, label, tip) in MIC_OPEN {
-            if ui
-                .radio(s.mic_open == value, label)
-                .on_hover_text(tip)
-                .clicked()
-                && s.mic_open != value
-            {
-                self.set_settings(SettingsPatch {
-                    mic_open: Some(value.into()),
-                    ..Default::default()
-                });
-            }
-        }
-        if let Some((_, _, tip)) = MIC_OPEN.iter().find(|(value, _, _)| *value == s.mic_open) {
-            ui.label(RichText::new(*tip).color(theme::DIM));
-        }
+        ui.label("The Microphone module opens your input while enabled. Switch it off in Patch to stop capture.");
         ui.separator();
         ui.horizontal_wrapped(|ui| {
             let label = ui.label("Stereo input");
@@ -329,7 +299,7 @@ impl MicoApp {
                     ui.label(RichText::new("Scanning…").color(theme::DIM));
                 } else if ui
                     .button("Rescan")
-                    .on_hover_text("Look for plugins installed since Mico started")
+                    .hint("Look for plugins installed since Mico started")
                     .clicked()
                 {
                     self.link.send(Request::RescanPlugins);
@@ -400,7 +370,7 @@ impl MicoApp {
             ui.label(RichText::new("Plugins reviewed and tested with Mico.").color(theme::DIM));
             if ui
                 .button("Open the plugin library")
-                .on_hover_text("Every plugin in Mico's registry on GitHub")
+                .hint("Every plugin in Mico's registry on GitHub")
                 .clicked()
             {
                 let ctx = ui.ctx().clone();
@@ -429,7 +399,7 @@ impl MicoApp {
                     } else if pick.download().is_some() {
                         if ui
                             .button("Install")
-                            .on_hover_text("Downloads the reviewed build and checks it")
+                            .hint("Downloads the reviewed build and checks it")
                             .clicked()
                         {
                             let ctx = ui.ctx().clone();
@@ -438,7 +408,7 @@ impl MicoApp {
                     } else if !pick.downloads.is_empty() {
                         ui.label(RichText::new("Unavailable on this platform").color(theme::DIM));
                     } else if let Some(url) = &url {
-                        if ui.button("How to install").on_hover_text(url).clicked()
+                        if ui.button("How to install").hint(url).clicked()
                             && let Err(e) = crate::open_external(url)
                         {
                             self.toast(format!("Could not open {url}: {e}"));

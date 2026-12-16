@@ -1,4 +1,5 @@
 //! Daily controls for the same nodes and links as Patch. No separate mixer state.
+use crate::theme::Hint as _;
 use crate::{MicoApp, shell::View, theme, widgets::meter};
 use egui::{RichText, Ui};
 use mico_graph::{CALL, Endpoint, Graph, Group, HEADPHONES, MIC, Node, NodeKind};
@@ -9,21 +10,12 @@ use std::time::{Duration, Instant};
 pub(crate) struct MixState {
     expanded: std::collections::BTreeSet<String>,
     pub focus: Option<String>,
-    check: Option<Instant>,
-    detected: Option<bool>,
+    pub detached: bool,
     sample: Option<Instant>,
-    output_activity: Option<Instant>,
 }
 impl MixState {
-    pub fn observe(&mut self, m: &Meters) {
-        let now = Instant::now();
-        self.sample = Some(now);
-        if m.output.peak > -55. {
-            self.output_activity = Some(now);
-        }
-        if self.check.is_some() && m.mic.peak > -45. {
-            self.detected = Some(true);
-        }
+    pub fn observe(&mut self, _: &Meters) {
+        self.sample = Some(Instant::now());
     }
     fn fresh(&self) -> bool {
         self.sample
@@ -57,9 +49,7 @@ fn route(g: &Graph, id: &str, dest: &str) -> Route {
     };
     if g.node(id).is_some_and(|n| open(n, "out"))
         && g.reaches_through(&from, dest, |l| {
-            audio(l)
-                && l.gain_db.is_finite()
-                && g.node(&l.to.node).is_some_and(|n| open(n, &l.to.port))
+            audio(l) && g.node(&l.to.node).is_some_and(|n| open(n, &l.to.port))
         })
     {
         Route::Open
@@ -73,37 +63,17 @@ fn source(n: &Node) -> bool {
         && !matches!(n.kind, NodeKind::Keyboard)
 }
 
-impl MicoApp {
-    pub(crate) fn tick_mix(&mut self) {
-        if let Some(start) = self.mix.check
-            && (start.elapsed() >= Duration::from_secs(6)
-                || !matches!(self.view, View::Mix | View::Patch)
-                || !self.fx.testing)
-        {
-            self.end_check();
-        }
-    }
-    fn end_check(&mut self) {
-        if self.mix.check.take().is_some() && self.fx.testing {
-            self.link.send(Request::HoldMic { on: false });
-            self.fx.testing = false;
-        }
-    }
+fn destinations(g: &Graph) -> impl Iterator<Item = &Node> {
+    g.nodes.iter().filter(|n| {
+        n.kind.group() == Group::Outputs && (n.id == CALL || g.links_to(&n.id).next().is_some())
+    })
+}
 
-    // Use the daemon's last confirmed enable state. An optimistic graph
-    // edit must never tell the user that the microphone has already muted.
-    pub(crate) fn output_toggle(&mut self, ui: &mut Ui) {
-        let Some(n) = self
-            .patch
-            .live
-            .as_ref()
-            .and_then(|i| i.graph.node(CALL))
-            .cloned()
-        else {
-            return;
-        };
-        self.toggle_mix(ui, &n, "Mico Mic");
-    }
+fn connected(g: &Graph, n: &Node) -> bool {
+    destinations(g).any(|dest| g.reaches(&Endpoint::new(&n.id, "out"), &dest.id))
+}
+
+impl MicoApp {
     fn toggle_mix(&mut self, ui: &mut Ui, n: &Node, label: &str) {
         let Some(active) = self
             .patch
@@ -158,12 +128,9 @@ impl MicoApp {
             return;
         };
         let compact = ui.available_width() < 730.;
-        let outputs = g
-            .nodes
-            .iter()
-            .filter(|n| matches!(n.id.as_str(), CALL | HEADPHONES))
-            .count();
-        let reserve = outputs as f32 * if compact { 82. } else { 70. } + 22.;
+        let outputs: Vec<_> = destinations(&g).collect();
+        let reserve = (outputs.len() as f32 * if compact { 90. } else { 72. } + 22.)
+            .min(ui.available_height() * 0.55);
         let height = (ui.available_height() - reserve).max(44.);
         egui::ScrollArea::vertical()
             .id_salt("live-sources")
@@ -191,22 +158,24 @@ impl MicoApp {
                 {
                     self.session_open = true;
                 }
-                for n in g.nodes.iter().filter(|n| source(n)) {
+                for n in g.nodes.iter().filter(|n| source(n) && connected(&g, n)) {
                     ui.separator();
                     ui.push_id(&n.id, |ui| self.channel(ui, &g, n, compact));
                 }
-                if !g.nodes.iter().any(source) && ui.button("Add sources in Patch").clicked() {
+                if !g.nodes.iter().any(|n| source(n) && connected(&g, n))
+                    && ui.button("Add sources in Patch").clicked()
+                {
                     self.view = View::Patch;
                 }
-                for b in g
-                    .boards()
-                    .filter(|b| self.board_clips(&b.id).any(|c| c.favorite.is_some()))
-                    .collect::<Vec<_>>()
+                if let Some(b) = self.default_board().and_then(|id| g.node(&id))
+                    && connected(&g, b)
+                    && self.clips.iter().any(|c| c.favorite.is_some())
                 {
                     ui.add_space(14.);
                     ui.label(theme::caption(&format!("FAVORITES  /  {}", self.title(b))));
                     let mut pads: Vec<_> = self
-                        .board_clips(&b.id)
+                        .clips
+                        .iter()
                         .filter(|c| c.favorite.is_some())
                         .cloned()
                         .collect();
@@ -220,11 +189,7 @@ impl MicoApp {
                                 self.now_playing.progress(&c.id),
                             );
                             if r.clicked() && c.loaded {
-                                self.link.send(Request::Play {
-                                    clip: c.id,
-                                    gain_db: None,
-                                    board: None,
-                                });
+                                self.play_sound(&c.id, &b.id);
                             }
                         }
                     });
@@ -235,19 +200,23 @@ impl MicoApp {
             .inner_margin(8)
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                for id in [CALL, HEADPHONES] {
-                    if let Some(n) = g.node(id) {
-                        if id == HEADPHONES {
-                            ui.separator();
+                egui::ScrollArea::vertical()
+                    .id_salt("live-outputs")
+                    .max_height((reserve - 16.).max(40.))
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        for (index, n) in outputs.iter().enumerate() {
+                            if index > 0 {
+                                ui.separator();
+                            }
+                            ui.push_id(&n.id, |ui| self.channel(ui, &g, n, compact));
                         }
-                        ui.push_id(id, |ui| self.channel(ui, &g, n, compact));
-                    }
-                }
+                    });
             });
     }
     fn channel(&mut self, ui: &mut Ui, g: &Graph, n: &Node, compact: bool) {
         let id = n.id.as_str();
-        let output = matches!(id, CALL | HEADPHONES);
+        let output = n.kind.group() == Group::Outputs;
         let tint = theme::node_color(&n.kind);
         let name = match id {
             MIC => "My microphone".into(),
@@ -272,6 +241,13 @@ impl MicoApp {
             HEADPHONES => status
                 .and_then(|s| s.monitor.as_ref())
                 .map_or("No device".into(), |m| m.description.clone()),
+            _ if output => match &n.kind {
+                NodeKind::Output {
+                    device: Some(device),
+                    ..
+                } => self.output_name(device),
+                _ => String::new(),
+            },
             _ => self.route_text(g, id),
         };
         let level = if !self.mix.fresh() {
@@ -280,6 +256,7 @@ impl MicoApp {
             match id {
                 CALL => self.meters.output,
                 HEADPHONES => self.meters.monitor,
+                _ if output => self.meters.mixes.get(id).copied().unwrap_or_default(),
                 _ => self
                     .port_level(g, &Endpoint::new(id, "out"), true)
                     .unwrap_or_default(),
@@ -299,7 +276,7 @@ impl MicoApp {
                 meter(ui, level.peak, level.rms, &format!("{name} signal"), 8.);
             });
             ui.allocate_ui(egui::vec2(w * 0.60 - 12., 22.), |ui| {
-                app.gain_bar(ui, n, "Level", if id == MIC { 24. } else { 12. })
+                app.gain_bar(ui, n, "Level")
             });
         };
         ui.add_space(5.);
@@ -315,6 +292,9 @@ impl MicoApp {
                         if let NodeKind::Application { application, .. } = &n.kind {
                             self.app_icons.show(ui, application);
                         }
+                        if let NodeKind::Output { device, .. } = &n.kind {
+                            ui.add(self.output_icon(device.as_deref()).image(ui, tint, 17.));
+                        }
                         if self.capturing(id) {
                             ui.colored_label(theme::LIVE, "● REC");
                         }
@@ -322,31 +302,29 @@ impl MicoApp {
                             self.mic_icon(ui, n, g, &name);
                         }
                         let open = self.mix.expanded.contains(id);
-                        let prefix = if output {
-                            ""
-                        } else if open {
-                            "−  "
+                        let icon = if open {
+                            crate::icons::Icon::Collapse
                         } else {
-                            "+  "
+                            crate::icons::Icon::Expand
                         };
-                        if ui
-                            .add(
-                                egui::Button::new(
-                                    RichText::new(format!("{prefix}{name}"))
-                                        .size(15.)
-                                        .strong()
-                                        .color(tint),
-                                )
-                                .frame(false)
-                                .truncate(),
+                        let toggle = ui.add(
+                            egui::Button::image_and_text(
+                                icon.image(ui, theme::DIM, 14.),
+                                RichText::new(&name).size(15.).strong().color(tint),
                             )
+                            .frame(false)
+                            .truncate(),
+                        );
+                        if toggle
+                            .hint(if open {
+                                "Hide controls"
+                            } else {
+                                "Show controls"
+                            })
                             .clicked()
+                            && !self.mix.expanded.remove(id)
                         {
-                            if output {
-                                self.jump_to(id);
-                            } else if !self.mix.expanded.remove(id) {
-                                self.mix.expanded.insert(id.into());
-                            }
+                            self.mix.expanded.insert(id.into());
                         }
                     });
                     ui.add(
@@ -359,7 +337,7 @@ impl MicoApp {
                         ))
                         .truncate(),
                     )
-                    .on_hover_text(&sub);
+                    .hint(&sub);
                 },
             );
             if !compact {
@@ -402,6 +380,7 @@ impl MicoApp {
                         MIC => "voice",
                         CALL => "output",
                         HEADPHONES => "local",
+                        _ if output => "output",
                         _ => "source",
                     },
                 );
@@ -410,38 +389,41 @@ impl MicoApp {
         if compact {
             ui.horizontal(|ui| controls(self, ui, width));
         }
-        if !output && self.mix.expanded.contains(id) {
-            ui.indent("chain", |ui| {
-                if id == MIC {
-                    self.check_input(ui);
+        if self.mix.expanded.contains(id) {
+            ui.indent("controls", |ui| {
+                if self.capturing(id) {
+                    self.capture_strip(ui, id);
                 }
-                if n.kind.is_board() {
-                    if ui.button("Open sounds").clicked() {
-                        self.open_board(id);
-                    }
-                    for r in self.now_playing.compact(ui, &self.clips, id) {
-                        self.link.send(r);
-                    }
+                self.node_health(ui, n);
+                self.module_body(ui, g, n);
+                if output {
+                    return;
                 }
                 let from = Endpoint::new(id, "out");
                 for idx in g.order().unwrap_or_default() {
                     let fx = &g.nodes[idx];
-                    if fx.kind.group() != Group::Effects || !g.reaches(&from, &fx.id) {
+                    if !matches!(fx.kind.group(), Group::Effects | Group::Utilities)
+                        || !g.reaches(&from, &fx.id)
+                        || !connected(g, fx)
+                    {
                         continue;
                     }
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(self.title(fx));
-                        if g.nodes
-                            .iter()
-                            .filter(|s| {
-                                source(s) && g.reaches(&Endpoint::new(&s.id, "out"), &fx.id)
-                            })
-                            .count()
-                            > 1
-                        {
-                            ui.label("Shared");
-                        }
-                        self.toggle_mix(ui, fx, "effect");
+                    ui.push_id(&fx.id, |ui| {
+                        ui.collapsing(self.title(fx), |ui| {
+                            if g.nodes
+                                .iter()
+                                .filter(|s| {
+                                    source(s) && g.reaches(&Endpoint::new(&s.id, "out"), &fx.id)
+                                })
+                                .count()
+                                > 1
+                            {
+                                ui.label(theme::caption("Shared by multiple sources"));
+                            }
+                            self.toggle_mix(ui, fx, "effect");
+                            self.node_health(ui, fx);
+                            self.module_body(ui, g, fx);
+                        });
                     });
                 }
             });
@@ -460,7 +442,13 @@ impl MicoApp {
     fn route_text(&self, g: &Graph, id: &str) -> String {
         let g = self.patch.live.as_ref().map_or(g, |info| &info.graph);
         let mut names = Vec::new();
-        for (dest, label) in [(CALL, "Mico Mic"), (HEADPHONES, "Local playback")] {
+        for n in destinations(g) {
+            let dest = n.id.as_str();
+            let label = match dest {
+                CALL => "Mico Mic".into(),
+                HEADPHONES => "Local playback".into(),
+                _ => self.title(n),
+            };
             match route(g, id, dest) {
                 Route::Open => names.push(label.to_owned()),
                 Route::Blocked => names.push(format!("{label} (muted)")),
@@ -473,38 +461,6 @@ impl MicoApp {
         } else {
             format!("To  {}", names.join("  ·  "))
         }
-    }
-    pub(crate) fn check_input(&mut self, ui: &mut Ui) {
-        let testing = self.mix.check.is_some();
-        if self.consumers() > 0 && !testing {
-            ui.label("An app is using Mico Mic. This check does not mute it.");
-        }
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .add_enabled(
-                    testing
-                        || self.status.as_ref().is_some_and(|s| s.mic.is_some())
-                            && !self.fx.testing,
-                    egui::Button::new(if testing { "Stop check" } else { "Check level" }),
-                )
-                .clicked()
-            {
-                if testing {
-                    self.end_check();
-                } else {
-                    self.mix.check = Some(Instant::now());
-                    self.mix.detected = Some(false);
-                    self.fx.testing = true;
-                    self.link.send(Request::HoldMic { on: true });
-                }
-            }
-            ui.label(match self.mix.detected {
-                Some(true) => "Sound detected",
-                Some(false) if testing => "Speak into your microphone…",
-                Some(false) => "No level detected. Check input and permissions.",
-                None => "Opens your mic for 6 seconds. No recording.",
-            });
-        });
     }
 }
 

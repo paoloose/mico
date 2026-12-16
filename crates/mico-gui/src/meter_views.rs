@@ -2,6 +2,7 @@
 //! (`mico_graph::MeterView`). The daemon computes them from the Meter's input; these draw
 //! them. Flat, on the canvas color, with faint guide lines.
 
+use crate::theme::Hint as _;
 use egui::{Color32, CornerRadius, FontId, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2, pos2};
 
 use crate::theme;
@@ -258,7 +259,7 @@ pub(crate) fn stereo(
         None => format!("{label} stereo"),
     };
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, &text));
-    r.on_hover_text(
+    r.hint(
         "Automatic magnification affects only the display. A mono signal is a vertical line; wider sound spreads sideways. \
          The bar is the correlation: right of the middle is in phase, left of it cancels in mono",
     )
@@ -387,7 +388,7 @@ impl Spectrogram {
         if let Some(p) = r.hover_pos().filter(|p| plot.contains(*p)) {
             let hz = 20.0 * 1000.0f32.powf((plot.bottom() - p.y) / plot.height());
             let ago = (plot.right() - p.x) / plot.width() * COLUMNS as f32 * 0.033;
-            r.on_hover_text(format!("{hz:.0} Hz · ~{ago:.1} s ago"));
+            r.hint(format!("{hz:.0} Hz · ~{ago:.1} s ago"));
         }
     }
 }

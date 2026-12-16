@@ -1,5 +1,6 @@
 //! The Mico window.
 
+use crate::theme::Hint as _;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::mpsc;
@@ -23,8 +24,6 @@ pub struct ClipEditor {
     pub id: String,
     pub name: String,
     pub gain_db: f32,
-    /// The Soundboard node it plays out of.
-    pub board: String,
     pub retrigger: RetriggerName,
     pub hotkey: String,
     pub color: String,
@@ -40,7 +39,7 @@ impl ClipEditor {
             id: c.id.clone(),
             name: c.name.clone(),
             gain_db: c.gain_db,
-            board: c.board.clone(),
+
             retrigger: c.retrigger,
             hotkey: c.hotkey.clone().unwrap_or_default(),
             emoji: c.emoji.clone().unwrap_or_default(),
@@ -104,10 +103,7 @@ pub struct MicoApp {
     pub(crate) spectrograms: HashMap<String, crate::meter_views::Spectrogram>,
     /// Each spectrum Meter's peak per band, falling slowly.
     pub(crate) spectrum_peaks: HashMap<String, Vec<f32>>,
-    /// What each Player plays, as the daemon says.
-    pub(crate) players: std::collections::BTreeMap<String, mico_ipc::PlayerStatus>,
-    /// A playlist row being dragged, and where it would land.
-    pub(crate) track_drag: Option<(String, usize)>,
+
     /// The daemon's settings (Settings tab), once asked for.
     pub(crate) settings: Option<mico_ipc::Settings>,
     pub(crate) settings_page: crate::settings::Page,
@@ -177,7 +173,7 @@ pub fn meter(ui: &mut Ui, peak_db: f32, rms_db: f32, label: &str) {
     } else {
         format!("{label}: silent")
     };
-    resp.on_hover_text(shown);
+    resp.hint(shown);
 }
 
 /// The name of Soundboard `id` in `graph` (its id when it is not in the patch).
@@ -263,8 +259,7 @@ impl MicoApp {
             showcase_note: None,
             spectrograms: HashMap::new(),
             spectrum_peaks: HashMap::new(),
-            players: Default::default(),
-            track_drag: None,
+
             updates: None,
             allow_close: false,
             picker: None,
@@ -298,27 +293,14 @@ impl MicoApp {
         }
     }
 
-    /// The clips that play out of Soundboard `board` (clips of a board that is no longer in
-    /// the patch play out of the first one).
-    pub(crate) fn board_clips<'a>(&'a self, board: &'a str) -> impl Iterator<Item = &'a ClipInfo> {
-        let boards: Vec<&str> = self
-            .patch
-            .graph()
-            .map(|g| g.boards().map(|b| b.id.as_str()).collect())
-            .unwrap_or_default();
-        let first = boards.first().copied() == Some(board);
-        self.clips
-            .iter()
-            .filter(move |c| c.board == board || (first && !boards.contains(&c.board.as_str())))
-    }
-
     /// Where module `id` is on the Patch (canvas points), as drawn last frame.
     pub fn patch_position(&self, id: &str) -> egui::Pos2 {
         self.patch.positions.get(id).copied().unwrap_or_default()
     }
 
-    /// Shows Soundboard `id`'s tab.
+    /// Opens the shared Sound Library.
     pub(crate) fn open_board(&mut self, id: &str) {
+        self.board.browser.open = false;
         self.view = crate::shell::View::Board(id.to_string());
     }
 
@@ -431,7 +413,7 @@ impl MicoApp {
         self.link.set_power(false);
         self.status = None;
         self.meters = Meters::default();
-        self.fx.testing = false;
+
         for c in &mut self.clips {
             c.playing = false;
         }
@@ -483,7 +465,7 @@ impl MicoApp {
                 | Incoming::Reply(Response::Playbacks { playbacks }) => {
                     self.now_playing.snapshot(playbacks)
                 }
-                Incoming::Event(Event::Players { players }) => self.players = players,
+                Incoming::Event(Event::Players { .. }) => {}
                 Incoming::Event(Event::Positions { positions }) => {
                     self.now_playing.positions(positions)
                 }
@@ -592,26 +574,21 @@ impl MicoApp {
 
     pub fn import(&mut self, files: Vec<PathBuf>) {
         for f in files {
+            if f.is_dir() {
+                self.browse_folder(f);
+                continue;
+            }
             if !is_audio(&f) {
                 self.toast(format!(
-                    "{} is not a supported audio file (WAV, MP3, OGG, FLAC)",
+                    "{} is not a supported audio file or video",
                     f.display()
                 ));
                 continue;
             }
             let path = f.display().to_string();
-            // into the Soundboard or Player whose tab is open
-            let board = match &self.view {
-                crate::shell::View::Board(id) if id != mico_graph::BOARD => Some(id.clone()),
-                _ => None,
-            };
-            let player = board.as_deref().is_some_and(|b| {
-                self.patch
-                    .graph()
-                    .and_then(|g| g.node(b))
-                    .is_some_and(|n| matches!(n.kind, mico_graph::NodeKind::Player { .. }))
-            });
-            self.link.send(if self.board.active.is_empty() || player {
+            let board = None;
+            let bank = self.board.import_collection();
+            self.link.send(if bank.is_empty() {
                 Request::ImportClip {
                     path,
                     name: None,
@@ -620,7 +597,7 @@ impl MicoApp {
             } else {
                 Request::ImportToBank {
                     path,
-                    bank: self.board.active.clone(),
+                    bank: bank.to_owned(),
                     board,
                 }
             });
@@ -693,6 +670,18 @@ impl MicoApp {
         });
     }
 
+    pub(crate) fn device_name(&self, class: &str, current: &str) -> String {
+        match current {
+            "default" | "" => "System default".to_string(),
+            "none" => "None".to_string(),
+            name => self
+                .devices
+                .iter()
+                .find(|d| d.class == class && d.name == name)
+                .map_or_else(|| name.to_string(), |d| d.description.clone()),
+        }
+    }
+
     pub(crate) fn device_combo(
         &mut self,
         ui: &mut Ui,
@@ -702,22 +691,34 @@ impl MicoApp {
         label: &str,
     ) -> Option<String> {
         let mut choice = None;
-        let shown = match current {
-            "default" | "" => "System default".to_string(),
-            "none" => "None".to_string(),
-            name => self
-                .devices
-                .iter()
-                .find(|d| d.name == name)
-                .map_or(name.to_string(), |d| d.description.clone()),
-        };
+        let mut shown = self.device_name(class, current);
+        if matches!(current, "default" | "") {
+            let active = if class == "source" {
+                self.status.as_ref().and_then(|s| s.mic.as_ref())
+            } else if id == "monitor-device"
+                && self
+                    .status
+                    .as_ref()
+                    .is_some_and(|s| s.monitor_selection == "default")
+            {
+                self.status.as_ref().and_then(|s| s.monitor.as_ref())
+            } else {
+                self.devices
+                    .iter()
+                    .find(|d| d.class == class && d.is_default)
+            };
+            if let Some(device) = active {
+                shown.push_str(" · ");
+                shown.push_str(&device.description);
+            }
+        }
         egui::ComboBox::from_id_salt(id)
             .selected_text(&shown)
             .width((ui.available_width() - 14.0).clamp(86.0, 300.0))
             .truncate()
             .show_ui(ui, |ui| {
                 if ui
-                    .selectable_label(current == "default", "System default")
+                    .selectable_label(matches!(current, "default" | ""), "System default")
                     .clicked()
                 {
                     choice = Some("default".to_string());
@@ -737,7 +738,7 @@ impl MicoApp {
                 }
             })
             .response
-            .on_hover_text(format!("{label} · {shown}"));
+            .hint(format!("{label} · {shown}"));
         choice
     }
 
@@ -800,7 +801,7 @@ impl MicoApp {
                 }
                 if ui
                     .button("Keep running")
-                    .on_hover_text(
+                    .hint(
                         "Close the window but keep Mico Mic working. Open Mico again or run \
                          `mico daemon stop` to turn it off.",
                     )
@@ -826,15 +827,6 @@ impl MicoApp {
 
     /// The pad editor, in its own window.
     pub(crate) fn editor_window(&mut self, ctx: &egui::Context) {
-        let boards: Vec<(String, String)> = self
-            .patch
-            .graph()
-            .map(|g| {
-                g.boards()
-                    .map(|b| (b.id.clone(), b.title().to_string()))
-                    .collect()
-            })
-            .unwrap_or_default();
         let Some(ed) = self.editor.as_mut() else {
             return;
         };
@@ -842,7 +834,7 @@ impl MicoApp {
         let mut save = false;
         let title = format!("Edit {} — Mico", ed.name);
         let closed = crate::shell::native_window(ctx, "pad-editor", &title, [460.0, 570.0], |ui| {
-            ui.heading("Edit clip");
+            ui.heading("Edit sound");
             egui::Panel::bottom("clip-editor-actions")
                 .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(4, 6)))
                 .show(ui, |ui| {
@@ -863,28 +855,19 @@ impl MicoApp {
                         .spacing([12.0, 8.0])
                         .show(ui, |ui| {
                             ui.label("Name");
-                            ui.add(egui::TextEdit::singleline(&mut ed.name).desired_width(146.0));
+                            ui.add(
+                                egui::TextEdit::singleline(&mut ed.name)
+                                    .align(egui::Align2::LEFT_CENTER)
+                                    .desired_width(146.0),
+                            );
                             ui.end_row();
                             ui.label("Volume");
                             ui.allocate_ui(egui::vec2(146., 24.), |ui| {
-                                crate::widgets::ValueBar::new("Volume", &mut ed.gain_db, -30., 12.)
+                                crate::widgets::ValueBar::new("Volume", &mut ed.gain_db, -24., 24.)
                                     .external_label()
                                     .unit("dB")
                                     .show(ui);
                             });
-                            ui.end_row();
-                            ui.label("Plays in");
-                            let current = boards
-                                .iter()
-                                .find(|(id, _)| *id == ed.board)
-                                .map_or(ed.board.clone(), |(_, name)| name.clone());
-                            egui::ComboBox::from_id_salt("edit-board")
-                                .selected_text(current)
-                                .show_ui(ui, |ui| {
-                                    for (id, name) in &boards {
-                                        ui.selectable_value(&mut ed.board, id.clone(), name);
-                                    }
-                                });
                             ui.end_row();
                             ui.label("Pressing again");
                             egui::ComboBox::from_id_salt("edit-retrigger")
@@ -906,6 +889,7 @@ impl MicoApp {
                             ui.label("Shortcut");
                             ui.add(
                                 egui::TextEdit::singleline(&mut ed.hotkey)
+                                    .align(egui::Align2::LEFT_CENTER)
                                     .hint_text("e.g. Ctrl+Alt+1")
                                     .desired_width(130.0),
                             );
@@ -915,6 +899,7 @@ impl MicoApp {
                                 crate::board::edit_color(ui, &mut ed.color);
                                 ui.add(
                                     egui::TextEdit::singleline(&mut ed.color)
+                                        .align(egui::Align2::LEFT_CENTER)
                                         .hint_text("#3984d6")
                                         .desired_width(84.0),
                                 );
@@ -941,7 +926,7 @@ impl MicoApp {
                 patch: ClipPatch {
                     name: Some(ed.name.clone()),
                     gain_db: Some(ed.gain_db),
-                    board: Some(ed.board.clone()),
+                    board: None,
                     retrigger: Some(ed.retrigger),
                     hotkey: Some(opt(&ed.hotkey)),
                     color: Some(opt(&ed.color)),
@@ -963,22 +948,24 @@ impl MicoApp {
             .iter()
             .find(|c| c.id == id)
             .map_or(id.clone(), |c| c.name.clone());
-        egui::Window::new("Remove clip?")
-            .collapsible(false)
-            .resizable(false)
-            .show(ctx, |ui| {
-                ui.label(format!("Remove “{name}” from the soundboard?"));
-                ui.horizontal(|ui| {
-                    if ui.button("Remove").clicked() {
-                        self.link.send(Request::RemoveClip { clip: id.clone() });
-                        self.clips.retain(|c| c.id != id);
-                        self.confirm_remove = None;
-                    }
-                    if ui.button("Cancel").clicked() {
-                        self.confirm_remove = None;
-                    }
-                });
+        let result = egui::Modal::new(egui::Id::unique("remove-sound")).show(ctx, |ui| {
+            ui.set_max_width(340.);
+            ui.strong("Remove sound?");
+            ui.label(format!("Remove “{name}” from the Sound Library?"));
+            ui.horizontal(|ui| {
+                if ui.button("Remove").clicked() {
+                    self.link.send(Request::RemoveClip { clip: id.clone() });
+                    self.clips.retain(|c| c.id != id);
+                    self.confirm_remove = None;
+                }
+                if ui.button("Cancel").clicked() {
+                    self.confirm_remove = None;
+                }
             });
+        });
+        if result.should_close() {
+            self.confirm_remove = None;
+        }
     }
 
     /// Draws the whole window.
@@ -987,7 +974,7 @@ impl MicoApp {
         self.pump();
         let ctx = ui.ctx().clone();
         self.handle_close(&ctx);
-        self.tick_mix();
+
         let busy = self.consumers() > 0 || self.unsaved_take();
         if let Some(updates) = &mut self.updates
             && updates.show(ui, busy)
@@ -1008,10 +995,7 @@ impl MicoApp {
             self.import(dropped);
         }
         let running = self.running();
-        if !running {
-            // a new daemon knows nothing about our test
-            self.fx.testing = false;
-        }
+
         egui::Panel::top("toolbar")
             .frame(
                 egui::Frame::new()
@@ -1062,7 +1046,7 @@ impl MicoApp {
             let modal=egui::Modal::new(egui::Id::unique("confirm-stop")).show(&ctx,|ui|{
                 ui.set_max_width(330.);
                 ui.heading("Turn off Mico?");
-                ui.label("Apps using Mico Mic will lose the device. Mute Mico Mic to silence it without disconnecting.");
+                ui.label("Apps using Mico Mic will lose the device. Switch off the Mico Mic module to silence it without disconnecting.");
                 ui.horizontal(|ui|{
                     if ui.button("Cancel").clicked(){self.confirm_power=false;}
                     if ui.add_enabled(!self.unsaved_take(),egui::Button::new("Turn off device")).clicked(){self.confirm_power=false;self.power_off();}

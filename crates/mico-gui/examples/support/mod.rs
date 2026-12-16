@@ -87,6 +87,15 @@ impl Fake {
             name: "Firefox".into(),
             title: Some("Music tab".into()),
         }];
+        if self.has("outputs") {
+            use mico_graph::{Endpoint, MIC, NodeKind};
+            let cue = graph.add_node(NodeKind::Output {
+                device: Some("headset".into()),
+                gain_db: 0.,
+            });
+            graph.connect(&Endpoint::new(MIC, "out"), &Endpoint::new(&cue, "in"));
+            graph.add_node(NodeKind::output());
+        }
         if self.has("apps") {
             graph.nodes.push(mico_graph::Node::new(
                 "browser",
@@ -201,6 +210,8 @@ impl Fake {
                 })
                 .collect(),
             consumers: if self.has("live") { 2 } else { 0 },
+            mic_selection: "default".into(),
+            monitor_selection: "default".into(),
             mic_listeners: if self.has("live") {
                 vec!["Discord".into(), "Firefox".into()]
             } else {
@@ -472,7 +483,12 @@ impl DaemonLink for Fake {
             out.push(Incoming::Event(Event::Devices {
                 devices: vec![
                     dev("snowball", "Blue Snowball Mono", "source", "alsa"),
-                    dev("hdmi", "HDMI / DisplayPort", "sink", "alsa"),
+                    Device {
+                        is_default: true,
+                        ..dev("hdmi", "HDMI / DisplayPort", "sink", "alsa")
+                    },
+                    dev("headset", "Studio headphones", "sink", "alsa"),
+                    dev("speakers", "Desk speakers", "sink", "alsa"),
                 ],
             }));
             out.push(Incoming::Event(Event::Clips {
@@ -610,6 +626,13 @@ impl DaemonLink for Fake {
             })
             .into(),
             mixes: [
+                (
+                    "output-1".into(),
+                    MeterPair {
+                        peak: mic + 6.,
+                        rms: mic,
+                    },
+                ),
                 (
                     "sum".into(),
                     MeterPair {

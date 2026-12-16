@@ -3,6 +3,7 @@
 //! catalog --json`, `install`, `remove`), the same client the terminal uses, so the window
 //! does no networking or file handling of its own and works offline from the built-in copy.
 
+use crate::theme::Hint as _;
 use std::sync::mpsc;
 
 use egui::{Color32, RichText, Ui, Vec2};
@@ -319,9 +320,7 @@ impl MicoApp {
                 }
                 let refreshing = self.library.loading.is_some();
                 let r = ui.add_enabled(!refreshing, egui::Button::new("Refresh"));
-                if r.on_hover_text("Ask GitHub for the newest registry")
-                    .clicked()
-                {
+                if r.hint("Ask GitHub for the newest registry").clicked() {
                     self.load_library(true, &ctx);
                 }
                 if refreshing {
@@ -350,6 +349,7 @@ impl MicoApp {
 
         let search = ui.add(
             egui::TextEdit::singleline(&mut self.library.query)
+                .align(egui::Align2::LEFT_CENTER)
                 .hint_text("Search plugins")
                 .desired_width(f32::INFINITY),
         );

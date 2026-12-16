@@ -5,7 +5,7 @@
 //! Modes: `voice` (Voice Tweaker), `live` (two apps on air), `muted`, `off`, `nofx` (no effects), `apps` (an
 //! application source on the Patch), `meter` (a Meter module on the microphone; `scope`, `spectrum`, `spectrogram` or `stereo` for its other
 //! views), `keys` (a Keyboard module), `adder` (an Adder grouping two cables), `lfo` (an LFO on a plugin control), `player` (a Player with a
-//! playlist), `spawn` (the add menu open), `board` (the Soundboard
+//! selected sound), `spawn` (the add menu open), `board` (the Soundboard
 //! tab), `settings` (the Settings tab), `session` (Session details), `inspector` (the first
 //! plugin in its own window), `editor` (pad editor), `missingmic` (Windows endpoint unavailable),
 //! `library` (the plugin library window, reading the real registry through the `mico` CLI).
@@ -61,6 +61,11 @@ fn main() -> eframe::Result {
                     }
                     "guide" => app.show_guide = true,
                     "mix" => app.view = mico_gui::shell::View::Mix,
+                    "player" => {
+                        app.desktop
+                            .player_sounds
+                            .insert("player-1".into(), "t2".into());
+                    }
                     "board" => app.view = mico_gui::shell::View::Board("board".into()),
                     "classic" => app.desktop.theme = mico_gui::theme::Palette::Classic,
                     "glacier" => app.desktop.theme = mico_gui::theme::Palette::Glacier,

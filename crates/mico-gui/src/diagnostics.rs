@@ -1,5 +1,6 @@
 //! Diagnostics in the window: the daemon's checklist, log level, log file, copyable report.
 
+use crate::theme::Hint as _;
 use std::time::{Duration, Instant};
 
 use egui::{RichText, Ui};
@@ -71,13 +72,13 @@ impl MicoApp {
                 });
             let log = r["log_file"].as_str().map(str::to_string);
             if let Some(log) = &log
-                && ui.button("Open log").on_hover_text(log).clicked()
+                && ui.button("Open log").hint(log).clicked()
             {
                 let _ = crate::open_external(log);
             }
             if ui
                 .button("Copy report")
-                .on_hover_text("Copies the full diagnostic report, for a bug report")
+                .hint("Copies the full diagnostic report, for a bug report")
                 .clicked()
             {
                 let mut text = serde_json::to_string_pretty(&r).unwrap_or_default();
