@@ -1,6 +1,6 @@
 #!/bin/sh
-# Builds the macOS disk image: "Install Mico.pkg" (Mico.app and the Mico Mic driver, in one
-# installer) and a short read-me. Mico.app carries what it needs: lilv for LV2 plugins
+# Builds the drag-to-Applications disk image and the full installer for updates.
+# Requires Python 3.11+ for the isolated Finder layout tool. Mico.app carries what it needs: lilv for LV2 plugins
 # (scripts/macos/build-lilv.sh) and RNNoise next to Mico's own effects. Runs on macOS with the
 # Xcode command line tools; downloads pinned sources.
 #
@@ -104,9 +104,7 @@ for f in "$app"/Contents/MacOS/plugins/*.clap mico mico-fx-host micod micod-core
     case $f in /*) p=$f ;; *) p="$app/Contents/MacOS/$f" ;; esac
     sign --entitlements packaging/macos/entitlements.plist "$p"
 done
-sign --entitlements packaging/macos/entitlements.plist "$app"
 sign "$driver"
-codesign --verify --deep --strict "$app"
 codesign --verify --strict "$driver"
 
 # 5. one installer: the app, then the driver (its script restarts Core Audio and opens Mico).
@@ -121,8 +119,16 @@ component() { # root id scripts out
 }
 mkdir -p "$stage/pkgs" "$stage/app-scripts" "$stage/dmg"
 cp packaging/macos/preinstall "$stage/app-scripts/preinstall"
-component "$app_root" io.github.paoloose.mico "$stage/app-scripts" "$stage/pkgs/app.pkg"
 component "$driver_root" io.github.paoloose.mico.driver "$stage/scripts" "$stage/pkgs/driver.pkg"
+# Finder copies only the app. Seal the same driver inside it for first launch.
+set -- --package "$stage/pkgs/driver.pkg"
+if [ -n "${MICO_INSTALLER_IDENTITY:-}" ]; then
+    set -- "$@" --sign "$MICO_INSTALLER_IDENTITY"
+fi
+productbuild "$@" "$app/Contents/Resources/Install Mico.pkg"
+sign --entitlements packaging/macos/entitlements.plist "$app"
+codesign --verify --deep --strict "$app"
+component "$app_root" io.github.paoloose.mico "$stage/app-scripts" "$stage/pkgs/app.pkg"
 sed "s/@VERSION@/$version/g" packaging/macos/distribution.xml > "$stage/distribution.xml"
 set -- --distribution "$stage/distribution.xml" --package-path "$stage/pkgs"
 if [ -n "${MICO_INSTALLER_IDENTITY:-}" ]; then
@@ -134,7 +140,10 @@ productbuild "$@" "$stage/dmg/Install Mico.pkg"
 cp packaging/macos/README.txt "$stage/dmg/Read me.txt"
 dmg=$out/mico-macos-$version.dmg
 rm -f "$dmg"
-hdiutil create -volname "Mico $version" -srcfolder "$stage/dmg" -fs HFS+ -format UDZO "$dmg"
+swift scripts/macos/background.swift "$stage/dmg/Mico.tiff"
+python3 -m venv "$stage/layout"
+"$stage/layout/bin/pip" install --disable-pip-version-check --only-binary=:all: --require-hashes -r packaging/macos/requirements.txt
+"$stage/layout/bin/dmgbuild" -s packaging/macos/dmg.py -D "app=$app" -D "root=$stage/dmg" "Mico $version" "$dmg"
 if [ "$identity" != - ]; then
     codesign --force --timestamp --sign "$identity" "$dmg"
 fi
@@ -149,6 +158,11 @@ mnt=$stage/mnt
 mkdir "$mnt"
 hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg" >/dev/null
 trap 'hdiutil detach "$mnt" >/dev/null 2>&1 || true; rm -rf "$stage"' EXIT
+[ "$(readlink "$mnt/Applications")" = /Applications ]
+[ -s "$mnt/.DS_Store" ] && [ -s "$mnt/.background.tiff" ] || exit 1
+codesign --verify --deep --strict "$mnt/Mico.app"
+pkgutil --expand-full "$mnt/Mico.app/Contents/Resources/Install Mico.pkg" "$stage/first-launch"
+[ -x "$stage/first-launch/driver.pkg/Payload/Library/Audio/Plug-Ins/HAL/Mico Mic.driver/Contents/MacOS/MicoMic" ]
 pkgutil --expand-full "$mnt/Install Mico.pkg" "$stage/expanded"
 hdiutil detach "$mnt" >/dev/null
 macos=$stage/expanded/app.pkg/Payload/Applications/Mico.app/Contents/MacOS

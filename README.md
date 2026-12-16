@@ -32,8 +32,8 @@ the CLI, helpers, bundled effects and file checksums. Keep its contents together
 packages put both `mico` and `mico-gui` on your PATH. To build from source, see [Building](#building).
 
 **macOS (preview, Apple silicon and Intel)**: [Download the disk image](https://github.com/paoloose/mico-the-micophone/releases/latest/download/mico-macos.dmg).
-Copy **Install Mico.pkg** to Downloads and open the copy. If Apple can’t verify it, click
-**Done**. In **System Settings → Privacy & Security**, scroll down to **“Install Mico.pkg” was blocked to protect your Mac**.
+Drag **Mico** to **Applications**, open it there and install the Mico Mic driver when prompted. If Apple can’t verify it, click
+**Done**. In **System Settings → Privacy & Security**, scroll down to the warning for **“Mico”** or **“Install Mico.pkg” was blocked to protect your Mac**.
 Click **Open Anyway** and confirm. If that fails, use the Terminal command above.
 Both methods install the virtual microphone driver, require an administrator password and
 briefly interrupt audio. Allow microphone access when Mico opens.
@@ -359,11 +359,11 @@ Binaries end up in `target/release/`: `mico-gui`, `mico`, `micod`, `micod-pipewi
 the same directory: `micod` looks for its helpers next to itself. LV2 support uses `liblilv`
 at run time if it is installed (no build dependency).
 
-**macOS (preview)**: Rust and the Xcode command line tools are enough
+**macOS (preview)**: Use Rust and the Xcode command line tools
 (`xcode-select --install`); `cargo build --release` builds `micod-coreaudio` instead of
 `micod-pipewire`, and the Mico Mic driver (`libmico_mic_driver.dylib`). The driver only works
-inside its bundle: `sh scripts/package-macos.sh` makes the `.dmg` with one installer for the
-app and the driver. The app ships lilv, so LV2 plugins need no Homebrew.
+inside its bundle: `sh scripts/package-macos.sh` uses Python 3.11+ to lay out the `.dmg`.
+Mico.app includes the driver installer. The app ships lilv, so LV2 plugins need no Homebrew.
 
 **Windows (preview)**: Rust with the MSVC toolchain (Visual Studio Build Tools) is enough;
 `cargo build --release` builds `micod-wasapi`. Mico Mic needs usbip-win2 installed. On Windows
