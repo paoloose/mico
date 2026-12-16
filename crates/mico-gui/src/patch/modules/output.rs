@@ -8,10 +8,6 @@ use mico_graph::{DeviceKind, Node, NodeKind};
 use mico_ipc::Request;
 
 impl MicoApp {
-    pub(crate) fn output_name(&self, device: &str) -> String {
-        self.device_name("sink", device)
-    }
-
     pub(crate) fn output_selection<'a>(&'a self, device: Option<&'a str>) -> &'a str {
         device.unwrap_or_else(|| {
             self.status

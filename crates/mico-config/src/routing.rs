@@ -83,6 +83,13 @@ pub fn load_routing(path: &Path, legacy: &LegacyProfile<'_>) -> Result<Loaded<Gr
         mico_graph::migrate_v1(&mut graph, &legacy.levels, legacy.routes);
     }
     let migrated_levels = graph.migrate_levels();
+    let needs_mic = graph.node(mico_graph::MIC).is_none();
+    if needs_mic {
+        // Restore the control without opening a device the user had removed.
+        let mut mic = mico_graph::Node::new(mico_graph::MIC, mico_graph::NodeKind::microphone());
+        mic.enabled = false;
+        graph.nodes.push(mic);
+    }
     let needs_board = graph.soundboards().next().is_none();
     if needs_board {
         graph.add_node(mico_graph::NodeKind::soundboard());
@@ -90,7 +97,7 @@ pub fn load_routing(path: &Path, legacy: &LegacyProfile<'_>) -> Result<Loaded<Gr
     Ok(Loaded {
         value: graph,
         created: false,
-        migrated: l.migrated || needs_board || migrated_levels,
+        migrated: l.migrated || needs_mic || needs_board || migrated_levels,
     })
 }
 

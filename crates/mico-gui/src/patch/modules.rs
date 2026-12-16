@@ -594,7 +594,11 @@ impl MicoApp {
             .any(|l| l.from.node == id || l.to.node == id);
         if unconnected && node.kind.takes_sound() && !node.kind.outputs().is_empty() {
             ui.menu_button("Put on a cable", |ui| {
-                for l in graph.links.iter().filter(|l| l.to.port != "notes") {
+                for l in graph
+                    .links
+                    .iter()
+                    .filter(|l| l.to.port != "notes" && l.from.port != "tap")
+                {
                     let name = |e: &Endpoint| {
                         graph
                             .node(&e.node)
@@ -615,17 +619,12 @@ impl MicoApp {
                 }
             });
         }
-        if node
-            .kind
-            .outputs()
-            .iter()
-            .any(|p| p.name == "out" && p.channels > 0)
-        {
+        if let Some(port) = node.kind.cable_outputs().iter().find(|p| p.channels > 0) {
             ui.menu_button("Connect to…", |ui| {
                 let mut count = 0;
                 for other in &graph.nodes {
                     for input in other.kind.inputs().iter().filter(|p| p.channels > 0) {
-                        let from = mico_graph::Endpoint::new(&id, "out");
+                        let from = mico_graph::Endpoint::new(&id, port.name);
                         let to = mico_graph::Endpoint::new(&other.id, input.name);
                         if graph.links.iter().any(|l| l.from == from && l.to == to) {
                             continue;
