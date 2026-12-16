@@ -137,7 +137,7 @@ fi
 productbuild "$@" "$stage/dmg/Install Mico.pkg"
 
 # 6. the disk image
-cp packaging/macos/README.txt "$stage/dmg/Read me.txt"
+cp packaging/macos/README.txt "$stage/dmg/README.txt"
 dmg=$out/mico-macos-$version.dmg
 rm -f "$dmg"
 swift scripts/macos/background.swift "$stage/dmg/Mico.tiff"
