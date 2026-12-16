@@ -52,13 +52,7 @@ impl MicoApp {
         let Some(d) = resolved else {
             return DeviceKind::Unknown;
         };
-        let inferred = DeviceKind::infer(&d.description, &d.name);
-        // USB microphones often advertise their monitoring jack as generic speakers.
-        match (d.kind, inferred) {
-            (DeviceKind::Unknown, kind) => kind,
-            (DeviceKind::Speakers, DeviceKind::Microphone) => DeviceKind::Microphone,
-            (kind, _) => kind,
-        }
+        classify_output(d)
     }
 
     pub(crate) fn output_icon(&self, device: Option<&str>) -> Icon {
@@ -126,5 +120,44 @@ impl MicoApp {
             &format!("{} output", self.title(node)),
             6.0,
         );
+    }
+}
+
+/// Each backend reports its native form factor where possible and normalizes
+/// Bluetooth transport. A recognizable device name beats the Bluetooth default.
+fn classify_output(device: &mico_ipc::Device) -> DeviceKind {
+    use DeviceKind::*;
+    let inferred = DeviceKind::infer(&device.description, &device.name);
+    match (device.kind, inferred) {
+        // Generic USB and Bluetooth endpoints sometimes identify as speakers.
+        (Speakers, Microphone | Headphones) => inferred,
+        (Unknown, Unknown) if device.is_bluetooth() => Headphones,
+        (Unknown, _) => inferred,
+        (kind, _) => kind,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn bluetooth_fallback_respects_explicit_devices() {
+        for api in ["bluez5", "bluetooth"] {
+            let mut d = mico_ipc::Device {
+                name: "id".into(),
+                description: "Q30".into(),
+                class: "sink".into(),
+                api: api.into(),
+                is_default: false,
+                kind: DeviceKind::Unknown,
+            };
+            assert_eq!(classify_output(&d), DeviceKind::Headphones);
+            d.description = "Kitchen speaker".into();
+            assert_eq!(classify_output(&d), DeviceKind::Speakers);
+            d.description = "USB mic".into();
+            assert_eq!(classify_output(&d), DeviceKind::Microphone);
+            d.kind = DeviceKind::Display;
+            assert_eq!(classify_output(&d), DeviceKind::Display);
+        }
     }
 }
