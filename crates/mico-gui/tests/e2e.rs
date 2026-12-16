@@ -234,13 +234,15 @@ fn the_window_imports_and_plays_a_clip_and_patches_real_effects() {
 
     // --- a real community plugin from a big bundle: LSP Compressor Mono
     search_add_menu(&mut h, "compressor mono");
-    run_until(&mut h, 10, "the install link for a missing effect", |h| {
-        h.query(menu_entry("Compressor Mono")).is_some_and(|n| {
-            n.accesskit_node()
-                .label()
-                .is_some_and(|l| l.contains("how to install"))
-        })
-    });
+    run_until(
+        &mut h,
+        10,
+        "the plugin library link for a missing effect",
+        |h| {
+            h.query(menu_entry("Compressor Mono")).is_none()
+                && h.query_by_label("Browse plugin library…").is_some()
+        },
+    );
     h.key_press(egui::Key::Escape);
     settle(&mut h);
     if let Some(lsp) = lsp {

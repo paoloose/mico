@@ -93,12 +93,12 @@ fn boards_select_destination() {
 }
 
 #[test]
-fn the_default_patch_puts_clips_lower_in_your_headphones() {
+fn the_default_patch_routes_clips_at_unity_to_both_outputs() {
     let mut h = Harness::new(new_engine(EngineConfig::default()));
     h.send(play(1, clip(1, vec![0.5; 2000])));
     h.run_silent(2000, 256);
-    assert!((peak(&h.out.mic[0]) - 0.5 * db_to_lin(-3.0)).abs() < 1e-4);
-    assert!((peak(&h.out.mon[0]) - 0.5 * db_to_lin(-6.0)).abs() < 1e-4);
+    assert!((peak(&h.out.mic[0]) - 0.5).abs() < 1e-4);
+    assert!((peak(&h.out.mon[0]) - 0.5).abs() < 1e-4);
 }
 
 #[test]
