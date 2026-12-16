@@ -1,5 +1,6 @@
 //! Tintable Phosphor icons. Source and license are recorded with the assets.
 
+use crate::theme::Hint as _;
 use egui::{Button, Color32, Response, Role, TextureHandle, Ui, Vec2, WidgetInfo};
 
 macro_rules! icons {
@@ -24,6 +25,8 @@ icons! {
     Import => "folder-open", Stop => "stop", Play => "play", Pause => "pause",
     Repeat => "repeat", Undo => "arrow-counter-clockwise", Redo => "arrow-clockwise",
     Power => "power", Close => "x", Trash => "trash", Fit => "corners-in", Signal => "waveform",
+    Headphones => "headphones", Speaker => "speaker-high", Display => "monitor", Plug => "plug",
+    Info => "info", Plus => "plus", Expand => "caret-right", Collapse => "caret-down",
 }
 
 impl Icon {
@@ -52,7 +55,7 @@ impl Icon {
         );
         let name = label.to_string();
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
-        response.on_hover_text(label)
+        response.hint(label)
     }
 
     pub(crate) fn button(self, ui: &mut Ui, label: &str) -> Response {
@@ -100,7 +103,7 @@ impl Icon {
                 egui::StrokeKind::Inside,
             );
         }
-        response.on_hover_text(label)
+        response.hint(label)
     }
 }
 

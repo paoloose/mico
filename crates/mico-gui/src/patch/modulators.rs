@@ -7,6 +7,7 @@
 //! move it, drag the turning point sideways to skew the wave, Shift+drag sideways to shift
 //! its phase. Hovering a plugin or control in the pickers rings its module on the canvas.
 
+use crate::theme::Hint as _;
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 use mico_graph::{Graph, LfoShape, ModTarget, Node, NodeKind};
 
@@ -475,7 +476,7 @@ impl Curve {
             p.circle_filled(at, 3.5, theme::accent());
             ui.ctx().request_repaint();
         }
-        r.on_hover_text(
+        r.hint(
             "Drag the To or From line to set the range; drag the white point sideways to skew \
              the wave; Shift+drag sideways to shift its phase",
         )

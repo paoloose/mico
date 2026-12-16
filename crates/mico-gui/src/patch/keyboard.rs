@@ -2,6 +2,7 @@
 //! module is selected (A W S E D F T G Y H U J K O L, Z / X for the octave). Notes go to the
 //! instruments its notes cables reach.
 
+use crate::theme::Hint as _;
 use std::collections::BTreeSet;
 
 use egui::{Color32, Rect, Sense, Ui, Vec2, pos2, vec2};
@@ -49,11 +50,7 @@ impl MicoApp {
         });
         let mut octave = keys.octave;
         ui.horizontal(|ui| {
-            if ui
-                .small_button("−")
-                .on_hover_text("Octave down (Z)")
-                .clicked()
-            {
+            if ui.small_button("−").hint("Octave down (Z)").clicked() {
                 octave -= 1;
             }
             ui.label(
@@ -61,11 +58,7 @@ impl MicoApp {
                     .monospace()
                     .size(11.0),
             );
-            if ui
-                .small_button("+")
-                .on_hover_text("Octave up (X)")
-                .clicked()
-            {
+            if ui.small_button("+").hint("Octave up (X)").clicked() {
                 octave += 1;
             }
         });

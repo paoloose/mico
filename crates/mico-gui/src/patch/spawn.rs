@@ -1,8 +1,9 @@
 //! The add menu: one searchable list of everything that can go on the Patch (node kinds,
 //! installed plugins with Mico Picks first, running applications). Right-click on the canvas,
-//! type on it, use the toolbar's Add, or drop a cable on empty space; the new module appears
-//! there, connected to the cable when there is one.
+//! type on it, use the toolbar's Add, or drop a cable on empty space; click to place the chosen
+//! module after previewing its position and any proposed connections.
 
+use crate::theme::Hint as _;
 use egui::{Pos2, RichText, Ui};
 use mico_graph::{Application, Endpoint, Group, Node, NodeKind};
 use mico_ipc::Request;
@@ -125,6 +126,8 @@ impl Entry {
             match name.as_str() {
                 "meter" => "visualizer spectrum waveform spectrogram",
                 "gain" | "mixer" => "volume loudness",
+                "output" | "headphones" => "headphones speakers monitor playback",
+                "soundboard" | "player" => "clips music sound library samples",
                 _ => "",
             }
         }
@@ -183,6 +186,8 @@ impl MicoApp {
         if self.fx.plugins.is_none() {
             self.link.send(Request::ListPlugins);
         }
+        self.patch.placing = None;
+        self.patch.wire = None;
         self.patch.spawn = Some(spawn);
     }
 
@@ -197,12 +202,12 @@ impl MicoApp {
         out.push(kind(
             NodeKind::soundboard(),
             "Soundboard",
-            "plays its own clips",
+            "trigger sounds from a collection",
         ));
         out.push(kind(
             NodeKind::player(),
             "Player",
-            "plays a playlist, one track after another",
+            "play one sound from your library",
         ));
         out.push(kind(
             NodeKind::Keyboard,
@@ -230,8 +235,12 @@ impl MicoApp {
             "moves a plugin control with a level",
         ));
         out.push(kind(NodeKind::Add, "Adder", "groups cables into one"));
-        out.push(kind(NodeKind::Mix, "Mixer", "a level for each cable"));
-        out.push(kind(NodeKind::gain(), "Gain", "a level"));
+        out.push(kind(
+            NodeKind::Mix,
+            "Mixer",
+            "sum inputs and see their meters",
+        ));
+        out.push(kind(NodeKind::gain(), "Gain", "adjust volume"));
         out.push(kind(
             NodeKind::Pan { pan: 0.0 },
             "Pan",
@@ -252,11 +261,16 @@ impl MicoApp {
             "Vocoder",
             "voice shapes a carrier",
         ));
+        out.push(kind(
+            NodeKind::output(),
+            "Output",
+            "listen on another audio device",
+        ));
         if !has(mico_graph::HEADPHONES) {
             out.push(kind(
-                NodeKind::output(),
+                NodeKind::primary_output(),
                 "Headphones",
-                "your headphones or speakers",
+                "private monitoring and preview",
             ));
         }
         if let Some(info) = &self.patch.live {
@@ -307,14 +321,6 @@ impl MicoApp {
         let entries: Vec<Entry> = self
             .spawn_entries()
             .into_iter()
-            .filter(|e| {
-                q.is_empty()
-                    || e.name().to_lowercase().contains(&q)
-                    || e.aliases().contains(&q)
-                    || e.category().to_lowercase().contains(&q)
-                    || e.detail().to_lowercase().contains(&q)
-                    || group_label(e.group()).to_lowercase().contains(&q)
-            })
             .filter(|e| match (&spawn.wire, &spawn.on_cable, e) {
                 // a cable needs something with a matching input (or, dragged backwards, a
                 // matching output): notes go to instruments, sound to sound
@@ -341,6 +347,7 @@ impl MicoApp {
         let sections = [
             "Quick access",
             "Inputs",
+            "Outputs",
             "Sounds",
             "Voice",
             "Effects",
@@ -348,9 +355,9 @@ impl MicoApp {
             "Routing",
             "Analysis",
             "Modulation",
-            "Outputs",
             "Utilities",
         ];
+        // Keep the category rail stable during a global search.
         let available: Vec<_> = sections
             .into_iter()
             .filter(|c| *c == "Quick access" || entries.iter().any(|e| e.category() == *c))
@@ -363,34 +370,48 @@ impl MicoApp {
             .as_ref()
             .and_then(|id| self.patch.graph()?.link(id))
             .is_some_and(|l| l.from.node == mico_graph::MIC);
-        if q.is_empty() && spawn.category != "Quick access" {
+        if !q.is_empty() {
+            entries.retain(|e| {
+                e.name().to_lowercase().contains(&q)
+                    || e.aliases().contains(&q)
+                    || e.category().to_lowercase().contains(&q)
+                    || e.detail().to_lowercase().contains(&q)
+                    || group_label(e.group()).to_lowercase().contains(&q)
+            });
+        } else if spawn.category != "Quick access" {
             entries.retain(|e| e.category() == spawn.category);
         }
-        entries.sort_by_key(|e| {
-            let key = e.key();
+        let section = |e: &Entry| {
             if !q.is_empty() {
-                return if e.name().to_lowercase().starts_with(&q) {
-                    0
-                } else {
-                    1
-                };
+                return (usize::from(!e.name().to_lowercase().starts_with(&q)), "");
             }
+            let key = e.key();
             if self.desktop.favorite_modules.contains(&key) {
-                return 0;
+                return (0, "Favorites");
             }
             if let Some(i) = self.desktop.recent_modules.iter().position(|k| k == &key) {
-                return 1 + i;
+                return (1 + i, "Recently added");
             }
-            match e.category() {
+            let group = e.category();
+            let order = match group {
                 "Voice" if voice => 10,
-                "Routing" | "Analysis" if spawn.on_cable.is_some() => 11,
-                "Sounds" | "Instruments" => 12,
-                "Voice" => 13,
-                "Routing" | "Analysis" => 14,
+                "Routing" if spawn.on_cable.is_some() => 11,
+                "Analysis" if spawn.on_cable.is_some() => 12,
+                "Sounds" => 13,
+                "Instruments" => 14,
                 "Inputs" => 15,
-                _ => 16,
-            }
-        });
+                "Outputs" => 16,
+                "Voice" => 17,
+                "Routing" => 18,
+                "Analysis" => 19,
+                "Modulation" => 20,
+                "Utilities" => 21,
+                _ => 22,
+            };
+            (order, group)
+        };
+        entries.sort_by_cached_key(section);
+        let groups: Vec<_> = entries.iter().map(|e| section(e).1).collect();
         spawn.highlighted = spawn.highlighted.min(entries.len().saturating_sub(1));
         let mut chosen = None;
         let mut close = false;
@@ -433,6 +454,7 @@ impl MicoApp {
                         let search = ui.add(
                             egui::TextEdit::singleline(&mut spawn.query)
                                 .hint_text("Search modules and plugins")
+                                .align(egui::Align2::LEFT_CENTER)
                                 .desired_width(f32::INFINITY),
                         );
                         search.widget_info(|| {
@@ -524,71 +546,16 @@ impl MicoApp {
                                         let reveal = std::mem::take(&mut spawn.reveal);
                                         for (i, e) in entries.iter().enumerate() {
                                             let highlighted = i == spawn.highlighted;
-                                            let row = ui
-                                                .push_id(e.key(), |ui| {
-                                                    ui.horizontal(|ui| {
-                                                        let key = e.key();
-                                                        let fav = self
-                                                            .desktop
-                                                            .favorite_modules
-                                                            .contains(&key);
-                                                        let (rect, star) = ui.allocate_exact_size(
-                                                            egui::vec2(21., 26.),
-                                                            egui::Sense::click(),
-                                                        );
-                                                        crate::soundboard::paint_star(
-                                                            ui.painter(),
-                                                            rect.center(),
-                                                            7.,
-                                                            if fav {
-                                                                theme::FOCUS
-                                                            } else {
-                                                                egui::Color32::TRANSPARENT
-                                                            },
-                                                            if star.hovered() || fav {
-                                                                theme::FOCUS
-                                                            } else {
-                                                                theme::DIM
-                                                            },
-                                                        );
-                                                        star.widget_info(|| {
-                                                            egui::WidgetInfo::labeled(
-                                                                egui::Role::Button,
-                                                                true,
-                                                                format!("Favorite {}", e.name()),
-                                                            )
-                                                        });
-                                                        if star
-                                                            .on_hover_text("Favorite module")
-                                                            .clicked()
-                                                        {
-                                                            if fav {
-                                                                self.desktop
-                                                                    .favorite_modules
-                                                                    .remove(&key);
-                                                            } else {
-                                                                self.desktop
-                                                                    .favorite_modules
-                                                                    .insert(key);
-                                                            }
-                                                            self.save_desktop();
-                                                        }
-                                                        if let Entry::Application(a) = e {
-                                                            self.app_icons.show(ui, a);
-                                                        } else {
-                                                            ui.add(
-                                                                crate::icons::Icon::Signal.image(
-                                                                    ui,
-                                                                    group_color(e.group()),
-                                                                    15.,
-                                                                ),
-                                                            );
-                                                        }
-                                                        entry_row(ui, e, highlighted)
-                                                    })
-                                                    .inner
-                                                })
-                                                .inner;
+                                            if q.is_empty()
+                                                && spawn.category == "Quick access"
+                                                && (i == 0 || groups[i] != groups[i - 1])
+                                            {
+                                                if i != 0 {
+                                                    ui.add_space(5.);
+                                                }
+                                                ui.label(theme::caption(groups[i]));
+                                            }
+                                            let row = self.module_choice(ui, e, highlighted);
                                             if highlighted && reveal {
                                                 // only when the keyboard moved it: the wheel scrolls freely
                                                 row.scroll_to_me(None);
@@ -613,6 +580,7 @@ impl MicoApp {
                     });
             });
         let clicked_away = ctx.input(|i| i.pointer.any_pressed())
+            && !egui::Popup::is_any_open(ctx)
             && !ctx
                 .layer_id_at(ctx.input(|i| i.pointer.interact_pos().unwrap_or_default()))
                 .is_some_and(|l| l.id == egui::Id::unique("patch-spawn"));
@@ -626,6 +594,55 @@ impl MicoApp {
         } else if !close && !clicked_away {
             self.patch.spawn = Some(spawn);
         }
+    }
+
+    fn module_choice(&mut self, ui: &mut Ui, e: &Entry, highlighted: bool) -> egui::Response {
+        ui.push_id(e.key(), |ui| {
+            ui.horizontal(|ui| {
+                let key = e.key();
+                let fav = self.desktop.favorite_modules.contains(&key);
+                let (rect, star) =
+                    ui.allocate_exact_size(egui::vec2(21., 26.), egui::Sense::click());
+                crate::soundboard::paint_star(
+                    ui.painter(),
+                    rect.center(),
+                    7.,
+                    if fav {
+                        theme::FOCUS
+                    } else {
+                        egui::Color32::TRANSPARENT
+                    },
+                    if star.hovered() || fav {
+                        theme::FOCUS
+                    } else {
+                        theme::DIM
+                    },
+                );
+                star.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::Role::Button,
+                        true,
+                        format!("Favorite {}", e.name()),
+                    )
+                });
+                if star.hint("Favorite module").clicked() {
+                    if fav {
+                        self.desktop.favorite_modules.remove(&key);
+                    } else {
+                        self.desktop.favorite_modules.insert(key);
+                    }
+                    self.save_desktop();
+                }
+                if let Entry::Application(a) = e {
+                    self.app_icons.show(ui, a);
+                } else {
+                    ui.add(crate::icons::Icon::Signal.image(ui, group_color(e.group()), 15.));
+                }
+                entry_row(ui, e, highlighted)
+            })
+            .inner
+        })
+        .inner
     }
 
     fn spawn_entry(&mut self, spawn: &Spawn, entry: Entry) {
@@ -680,75 +697,78 @@ impl MicoApp {
         };
         let mut node = Node::new(&id, kind);
         node.label = label;
-        // the port of the dragged cable's kind (notes or sound)
-        let wire_notes = spawn
-            .wire
-            .as_ref()
-            .is_some_and(|w| port_is_notes(graph, &w.from, !w.reversed));
-        let pick = |ports: &'static [mico_graph::PortSpec]| {
-            ports
-                .iter()
-                .find(|p| (p.channels == 0) == wire_notes)
-                .map(|p| p.name)
-        };
-        let (first_in, first_out) = (pick(node.kind.inputs()), pick(node.kind.outputs()));
-        let mut candidate = graph.clone();
-        if let Some(cable) = &spawn.on_cable {
-            if let Err(e) = mico_graph::insert_on_link(&mut candidate, cable, node) {
-                self.toast(e.to_string());
-                return;
-            }
-        } else {
-            candidate.nodes.push(node);
-            if let Some(w) = &spawn.wire {
-                match (w.reversed, first_in, first_out) {
-                    (false, Some(port), _) => {
-                        candidate.connect(&w.from, &Endpoint::new(&id, port));
-                    }
-                    (true, _, Some(port)) => {
-                        candidate.connect(&Endpoint::new(&id, port), &w.from);
-                    }
-                    _ => return,
-                }
-            }
-        }
-        if !mico_graph::validate(&candidate).is_empty() {
-            self.toast("Cannot connect this module here");
+        self.patch.placing = Some(Placement {
+            node,
+            at: spawn.at,
+            wire: spawn.wire.clone(),
+            on_cable: spawn.on_cable.clone(),
+        });
+        self.patch.cable = None;
+        self.patch.cable_tools = None;
+    }
+
+    pub(super) fn place(&mut self, candidate: mico_graph::Graph, at: Pos2) {
+        let Some(pending) = self.patch.placing.take() else {
             return;
-        }
-        let mut pos = spawn.at;
-        let size = egui::vec2(260., 210.);
-        if spawn.on_cable.is_some() {
-            pos -= size * 0.5;
-        }
-        let origin = pos;
-        'placement: for radius in 0i32..80 {
-            for x in -radius..=radius {
-                for y in [-1, 1] {
-                    let p = origin + egui::vec2(x as f32, (y * (radius - x.abs())) as f32) * 40.;
-                    if !self
-                        .patch
-                        .rects
-                        .values()
-                        .any(|r| r.expand(16.).intersects(egui::Rect::from_min_size(p, size)))
-                    {
-                        pos = p;
-                        break 'placement;
-                    }
-                }
-            }
-        }
+        };
+        let id = pending.node.id;
+        // IDs become available again after deletion. Explicitly clear the
+        // previous module's per-device settings before reusing one.
+        self.desktop.collections.remove(&id);
+        self.desktop.player_sounds.remove(&id);
+        self.desktop.widths.remove(&id);
+        self.desktop.heights.remove(&id);
+        self.desktop.collapsed.remove(&id);
+        self.patch.collapsed.remove(&id);
         self.pin_layout();
         self.desktop
             .routing
-            .insert(id.clone(), NodePos { x: pos.x, y: pos.y });
+            .insert(id.clone(), NodePos { x: at.x, y: at.y });
         self.save_desktop();
-        let request = self.patch.edit(|g| *g = candidate);
-        if let Some(r) = request {
-            self.link.send(r);
-        }
+        let req = self.patch.edit(|g| *g = candidate);
+        self.send(req);
         self.patch.selected = [id].into();
         self.patch.cable = None;
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct Placement {
+    pub node: Node,
+    pub at: Pos2,
+    pub wire: Option<Wire>,
+    pub on_cable: Option<String>,
+}
+
+impl Placement {
+    /// Build exactly the graph that would be committed. Explicit cable actions
+    /// stay attached while positioning. Ordinary adds snap only over valid audio.
+    pub fn preview(&self, g: &mico_graph::Graph, hover: Option<&str>) -> Option<mico_graph::Graph> {
+        let mut next = g.clone();
+        if let Some(w) = &self.wire {
+            let notes = port_is_notes(g, &w.from, !w.reversed);
+            let ports = if w.reversed {
+                self.node.kind.outputs()
+            } else {
+                self.node.kind.inputs()
+            };
+            let port = ports.iter().find(|p| (p.channels == 0) == notes)?;
+            next.nodes.push(self.node.clone());
+            return w.connected(&next, &Endpoint::new(&self.node.id, port.name));
+        }
+        if let Some(cable) = self.on_cable.as_deref().or(hover) {
+            if mico_graph::insert_on_link(&mut next, cable, self.node.clone()).is_ok()
+                && mico_graph::validate(&next).is_empty()
+            {
+                return Some(next);
+            }
+            if self.on_cable.is_some() {
+                return None;
+            }
+            next = g.clone();
+        }
+        next.nodes.push(self.node.clone());
+        mico_graph::validate(&next).is_empty().then_some(next)
     }
 }
 

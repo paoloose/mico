@@ -1,7 +1,7 @@
 # Phosphor icons
 
 These are 64 × 64 alpha masks from the local icons-for-agents Phosphor collection. Controls use
-the filled set (`phosphor/assets/fill/<name>-fill.svg`); Power and Fit use the regular outline set
+the filled set (`phosphor/assets/fill/<name>-fill.svg`); Power, Fit, Info, Plus, Close, the playback device icons and the disclosure carets use the regular outline set
 (`phosphor/assets/regular/<name>.svg`) to keep those utility actions visually quiet. The desktop
 app tints them at draw time. Cable removal uses the regular outline `trash` icon instead of the general
 close icon.

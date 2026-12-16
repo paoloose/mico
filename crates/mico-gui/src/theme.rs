@@ -162,6 +162,8 @@ pub fn apply(ctx: &egui::Context) {
     ctx.set_theme(egui::ThemePreference::Dark);
     ctx.set_visuals_of(Theme::Dark, visuals());
     ctx.all_styles_mut(|s| {
+        s.interaction.tooltip_delay = 0.;
+        s.interaction.show_tooltips_only_when_still = false;
         s.spacing.item_spacing = Vec2::new(6.0, 4.0);
         s.spacing.button_padding = Vec2::new(7.0, 3.0);
         s.spacing.interact_size.y = 24.0;
@@ -209,7 +211,7 @@ fn visuals() -> egui::Visuals {
 
     w.hovered.bg_fill = CONTROL_HOVER;
     w.hovered.weak_bg_fill = CONTROL_HOVER;
-    w.hovered.bg_stroke = Stroke::new(1.0, Color32::from_rgb(0x48, 0x4a, 0x50));
+    w.hovered.bg_stroke = Stroke::new(1.0, mix(LINE, accent(), 0.45));
     w.hovered.fg_stroke = Stroke::new(1.5, TEXT);
     w.hovered.corner_radius = r;
     w.hovered.expansion = 0.0;
@@ -249,6 +251,61 @@ pub fn card<R>(
 /// Compact label used for field names.
 pub fn caption(s: &str) -> egui::RichText {
     egui::RichText::new(s).size(11.0).color(DIM)
+}
+
+/// Compact help with the same accessible description as other egui controls.
+/// Keep the frame on the widget's layer so it follows the canvas at any zoom.
+pub(crate) trait Hint {
+    fn hint(self, text: impl AsRef<str>) -> Self;
+}
+impl Hint for egui::Response {
+    fn hint(self, text: impl AsRef<str>) -> Self {
+        if self.hovered() && !self.dragged() {
+            self.ctx
+                .layer_painter(self.layer_id)
+                .with_clip_rect(self.interact_rect)
+                .rect_stroke(
+                    self.rect,
+                    RADIUS,
+                    Stroke::new(1., mix(LINE, accent(), 0.38)),
+                    egui::StrokeKind::Inside,
+                );
+        }
+        let text = text.as_ref();
+        if self.ctx.has_accesskit_node(self.id) {
+            self.ctx.accesskit_node_builder(self.id, |n| {
+                if n.description().is_none() {
+                    n.set_description(text);
+                }
+                if n.role() != egui::Role::Label
+                    && n.labelled_by().is_empty()
+                    && n.label().is_none_or(str::is_empty)
+                {
+                    n.set_label(text);
+                }
+            });
+        }
+        if !self.dragged() {
+            egui::Tooltip::for_enabled(&self)
+                .gap(6.)
+                .width(270.)
+                .show(|ui| {
+                    ui.set_max_width(270.);
+                    egui::Frame::new()
+                        .inner_margin(egui::Margin::symmetric(5, 3))
+                        .show(ui, |ui| {
+                            let mut lines = text.lines();
+                            if let Some(title) = lines.next() {
+                                ui.label(egui::RichText::new(title).color(TEXT).size(12.));
+                            }
+                            for line in lines {
+                                ui.label(egui::RichText::new(line).color(DIM).size(11.));
+                            }
+                        });
+                });
+        }
+        self
+    }
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 //! The Patch: the canvas where the whole signal flow is edited (ADR 0002).
 //!
-//! Every edit applies immediately. Structural edits (nodes, cables, cable gains) send the
+//! Every edit applies immediately. Structural edits (nodes and cables) send the
 //! whole graph with `apply_graph`; live settings (on/off, levels, pan, names, notes) send
 //! `set_node`. Both go onto one undo history. The canvas shows the graph optimistically:
 //! the daemon's reply (or a refusal, which reloads its graph) settles it.
@@ -13,7 +13,7 @@ mod spawn;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use egui::{Pos2, Rect, Vec2, pos2, vec2};
+use egui::{Pos2, Rect, pos2, vec2};
 use mico_graph::{Endpoint, Graph, Link, Node, NodeKind};
 use mico_ipc::{GraphInfo, NodePatch, Request};
 
@@ -103,21 +103,6 @@ pub(crate) const TITLE_H: f32 = 28.0;
 pub(crate) const PORT_TOP: f32 = TITLE_H + 12.0;
 pub(crate) const PORT_STEP: f32 = 18.0;
 
-/// Where a port sits relative to its module's top-left corner.
-pub(crate) fn port_offset(kind: &NodeKind, port: &str, output: bool, width: f32) -> Option<Vec2> {
-    let ports = if output {
-        kind.outputs()
-    } else {
-        kind.inputs()
-    };
-    let i = ports.iter().position(|p| p.name == port)?;
-    let x = if output { width } else { 0.0 };
-    if is_element(kind) {
-        return Some(vec2(x, ELEMENT / 2.0));
-    }
-    Some(vec2(x, PORT_TOP + i as f32 * PORT_STEP))
-}
-
 /// What the Patch shows and how it is being edited.
 pub(crate) struct Patch {
     /// The daemon's last word.
@@ -151,6 +136,12 @@ pub(crate) struct Patch {
     pub(crate) view: Rect,
     /// A cable being dragged out of a port.
     pub(crate) wire: Option<Wire>,
+    /// Most recently hovered branch at each jack, for moving one of several tips.
+    recent_branches: HashMap<Endpoint, String>,
+    /// Stable canvas anchor and hover area of the two inline cable actions.
+    cable_tools: Option<(String, Pos2, Rect)>,
+    /// A prospective module. The daemon sees nothing until placement is confirmed.
+    placing: Option<spawn::Placement>,
     /// The add menu.
     pub(crate) spawn: Option<Spawn>,
     /// A lasso being drawn (start, current), canvas coordinates.
@@ -171,7 +162,7 @@ pub(crate) struct Patch {
     pub(crate) dragging_copies: bool,
     /// Keyboard modules' octaves and held notes.
     pub(crate) keys: HashMap<String, keyboard::Keys>,
-    /// The graph before a cable gain started moving.
+    /// Before a continuous structural parameter edit (modulation or vocoder).
     pub(crate) cable_drag_base: Option<Graph>,
     /// Where each module is this frame.
     pub(crate) positions: HashMap<String, Pos2>,
@@ -189,6 +180,8 @@ pub(crate) struct Wire {
     pub(crate) from: Endpoint,
     /// Dragged from an input: the cable goes the other way.
     pub(crate) reversed: bool,
+    /// Reconnect this cable atomically on a valid drop. Cancel leaves it intact.
+    moved: Option<String>,
 }
 
 impl Default for Patch {
@@ -212,6 +205,9 @@ impl Default for Patch {
             // nothing yet: the canvas fits the modules on its first frame
             view: Rect::ZERO,
             wire: None,
+            recent_branches: HashMap::new(),
+            cable_tools: None,
+            placing: None,
             spawn: None,
             lasso: None,
             rects: HashMap::new(),
@@ -582,13 +578,11 @@ fn paste(g: &mut Graph, source: &Graph) -> BTreeMap<String, String> {
             continue;
         }
         let id = g.new_link_id();
-        g.links.push(Link {
-            id,
-            from: Endpoint::new(&map[&l.from.node], &l.from.port),
-            to: Endpoint::new(&map[&l.to.node], &l.to.port),
-            gain_db: l.gain_db,
-            v1_level: None,
-        });
+        g.links.push(Link::new(
+            &id,
+            (&map[&l.from.node], &l.from.port),
+            (&map[&l.to.node], &l.to.port),
+        ));
     }
     map
 }

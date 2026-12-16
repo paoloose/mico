@@ -2,6 +2,7 @@
 //! enable lights, and level meters. Each reports itself to screen readers (and to the tests,
 //! which find controls the same way).
 
+use crate::theme::Hint as _;
 use egui::{Color32, CornerRadius, FontId, Response, Sense, Stroke, Ui, Vec2, pos2};
 
 use crate::theme;
@@ -243,6 +244,7 @@ impl<'a> ValueBar<'a> {
             let field = ui.put(
                 rect,
                 egui::TextEdit::singleline(&mut text)
+                    .align(egui::Align2::CENTER_CENTER)
                     .id(field_id)
                     .font(FontId::monospace(11.0))
                     .hint_text(self.label)
@@ -331,9 +333,19 @@ impl<'a> ValueBar<'a> {
             let _ = (min, max);
             info
         });
-        r.on_hover_text(format!(
-            "{}: {}\nDrag to change (Shift: fine steps), double-click to type a value, \
-             Ctrl+click to reset",
+        let purpose = match self.label.to_lowercase().as_str() {
+            "level" | "gain" => "0 dB keeps the original volume. Lower it if the meter turns red.",
+            "pan" => "Move the sound between the left and right channels.",
+            "threshold" => "Lower this to pick up quieter sounds.",
+            "tempo" => "Sets the speed of tempo-synced effects in beats per minute.",
+            "pitch" => "Raise or lower the note you hear.",
+            "attack" => "How quickly processing starts when the signal gets louder.",
+            "release" => "How gradually processing lets go after the signal falls.",
+            "mix" | "wet" => "Blend the processed sound with the original.",
+            _ => "Drag vertically away from the bar for finer adjustments.",
+        };
+        r.hint(format!(
+            "{}  ·  {}\n{purpose}\nDouble-click to type  ·  Ctrl-click to reset",
             self.label,
             self.text(v)
         ))
@@ -358,7 +370,7 @@ pub(crate) fn enable_light(ui: &mut Ui, on: bool, color: Color32, label: &str) -
     }
     let label = label.to_string();
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, &label));
-    r.on_hover_text(if on {
+    r.hint(if on {
         "On: click to turn off"
     } else {
         "Off: click to turn on"
@@ -386,7 +398,7 @@ pub(crate) fn meter(ui: &mut Ui, peak_db: f32, rms_db: f32, label: &str, height:
     };
     let text = shown.clone();
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Meter, true, &text));
-    r.on_hover_text(shown)
+    r.hint(shown)
 }
 
 pub(crate) fn paint_meter(ui: &Ui, rect: egui::Rect, peak_db: f32, rms_db: f32) {
