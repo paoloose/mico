@@ -10,6 +10,9 @@ bitmap.size = size
 NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)!
 NSGraphicsContext.saveGraphicsState()
 NSGraphicsContext.current!.cgContext.translateBy(x: 0, y: 44)
+// Match theme::CANVAS in crates/mico-gui/src/theme.rs.
+NSColor(srgbRed: 26 / 255, green: 27 / 255, blue: 30 / 255, alpha: 1).setFill()
+canvas.fill()
 NSImage(contentsOfFile: "packaging/macos/background.png")!.draw(in: canvas)
 // Finder draws the icons and their names over these two panels.
 let purple = NSColor(srgbRed: 198 / 255, green: 166 / 255, blue: 245 / 255, alpha: 1)
@@ -20,8 +23,6 @@ for x in [192, 576] {
     let panel = NSBezierPath(roundedRect: rect, xRadius: 30, yRadius: 30)
     surface.setFill()
     panel.fill()
-    panel.lineWidth = 2
-    panel.stroke()
 }
 // Finder also draws the README.txt filename in black on custom backgrounds.
 surface.setFill()
