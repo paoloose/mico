@@ -1219,7 +1219,10 @@ impl Controller {
         if !self.gui_clients.is_empty()
             || !self.mic_holders.is_empty()
             || monitor_needs_mic
-            || self.take.is_some()
+            || self
+                .take
+                .as_ref()
+                .is_some_and(recording::Take::is_recording)
         {
             MicOpen::Always
         } else {

@@ -46,6 +46,10 @@ pub(super) struct Take {
 }
 
 impl Take {
+    pub(super) fn is_recording(&self) -> bool {
+        self.capture.is_some()
+    }
+
     fn drain(&mut self) -> bool {
         let Some(rx) = &mut self.capture else {
             return false;
