@@ -927,6 +927,7 @@ impl Controller {
             | Request::SetMute { .. }
             | Request::CheckGraph { .. }
             | Request::ApplyGraph { .. }
+            | Request::RecallScene { .. }
             | Request::AddEffect { .. }
             | Request::AddEffectWithPreset { .. }
             | Request::RemoveEffect { .. }

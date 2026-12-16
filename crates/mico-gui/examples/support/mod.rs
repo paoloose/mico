@@ -423,7 +423,7 @@ impl DaemonLink for Fake {
                 let g = self.current();
                 self.replies.push(Incoming::Reply(Response::Graph(g)))
             }
-            Request::ApplyGraph { mut graph, .. } => {
+            Request::ApplyGraph { mut graph, .. } | Request::RecallScene { mut graph, .. } => {
                 let mut info = self.current();
                 graph.revision = info.graph.revision + 1;
                 info.graph = graph;

@@ -14,11 +14,9 @@ use crate::{icons::Icon, theme};
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum View {
-    /// The same Patch shown as a compact, cable-free control surface.
-    #[serde(alias = "mix")]
-    Controls,
     /// The whole signal flow.
     #[default]
+    #[serde(alias = "controls", alias = "mix")]
     Patch,
     /// A Soundboard node's pads and what it is playing.
     Board(String),
@@ -102,9 +100,8 @@ pub fn native_window(
 
 impl MicoApp {
     pub(crate) fn toolbar(&mut self, ui: &mut Ui) {
-        let compact = ui.available_width() < 874.
-            && (matches!(self.view, View::Patch | View::Controls | View::Settings)
-                || self.cue.is_some());
+        let compact = ui.available_width() < 905.
+            && (matches!(self.view, View::Patch | View::Settings) || self.cue.is_some());
         ui.horizontal(|ui| {
             ui.set_height(32.);
             if ui.available_width() > 570. {
@@ -124,12 +121,12 @@ impl MicoApp {
             });
         });
         if compact {
-            ui.horizontal(|ui| {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    self.workspace_actions(ui)
-                });
-            });
+            ui.horizontal_wrapped(|ui| self.workspace_actions(ui));
         }
+    }
+
+    pub fn open_live_deck(&mut self) {
+        self.mix.detached = true;
     }
 
     fn workspace_actions(&mut self, ui: &mut Ui) {
@@ -139,35 +136,15 @@ impl MicoApp {
             });
         }
 
-        if matches!(self.view, View::Patch | View::Controls) && self.running() {
-            let controls = self.view == View::Controls;
+        if self.view == View::Patch && self.running() {
             if ui
-                .selectable_label(controls, "Controls")
-                .hint("Adjust connected modules without cables")
+                .button("Live Deck")
+                .hint("Open compact controls in a separate window")
                 .clicked()
             {
-                self.mix.detached = false;
-                self.view = View::Controls;
+                self.open_live_deck();
             }
-            if ui
-                .selectable_label(!controls, "Canvas")
-                .hint("Edit modules and connections")
-                .clicked()
-            {
-                self.view = View::Patch;
-            }
-            if controls
-                && ui
-                    .button("Open in window")
-                    .hint("Keep controls beside the canvas")
-                    .clicked()
-            {
-                self.mix.detached = true;
-                self.view = View::Patch;
-            }
-            if controls {
-                return;
-            }
+            self.scenes_menu(ui);
         }
         if self.view != View::Patch && self.view != View::Settings {
             return;
@@ -189,13 +166,6 @@ impl MicoApp {
                 for r in self.patch.step(true) {
                     self.link.send(r);
                 }
-            }
-            if Icon::Fit
-                .button(ui, "Show everything")
-                .hint("Home to fit · Ctrl + scroll to zoom · Space + drag to pan")
-                .clicked()
-            {
-                self.fit_patch();
             }
             ui.separator();
         }
@@ -319,12 +289,11 @@ impl MicoApp {
             .unwrap_or_else(|| mico_graph::BOARD.into());
         let color = theme::accent();
         for (view, label) in [
-            (View::Patch, "Patch"),
+            (View::Patch, "Studio"),
             (View::Board(board), "Sound Library"),
             (View::Settings, "Settings"),
         ] {
             let on = self.view == view
-                || (view == View::Patch && self.view == View::Controls)
                 || matches!((&self.view, &view), (View::Board(_), View::Board(_)));
             let r = ui.add(
                 egui::Button::new(RichText::new(label).color(if on { color } else { theme::TEXT }))
@@ -353,7 +322,7 @@ impl MicoApp {
     pub(crate) fn sounds_view(&mut self, ui: &mut Ui, _id: String) {
         let Some(board) = self.default_board() else {
             ui.label("Add a Soundboard to play sounds.");
-            if ui.button("Open Patch").clicked() {
+            if ui.button("Open Studio").clicked() {
                 self.view = View::Patch;
             }
             return;
@@ -366,7 +335,7 @@ impl MicoApp {
     pub(crate) fn secondary_windows(&mut self, ctx: &egui::Context) {
         if self.running()
             && self.mix.detached
-            && native_window(ctx, "mix", "Patch controls — Mico", [850., 570.], |ui| {
+            && native_window(ctx, "mix", "Live Deck — Mico", [600., 490.], |ui| {
                 self.controls_view(ui)
             })
         {

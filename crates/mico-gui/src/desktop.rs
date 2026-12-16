@@ -21,6 +21,10 @@ pub struct NodePos {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Desktop {
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub scenes: BTreeMap<String, crate::scenes::Scene>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous_scene: Option<crate::scenes::Scene>,
     pub favorite_modules: BTreeSet<String>,
     pub desktop_version: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -54,6 +58,8 @@ pub struct Desktop {
 impl Default for Desktop {
     fn default() -> Self {
         Self {
+            scenes: Default::default(),
+            previous_scene: None,
             favorite_modules: Default::default(),
             desktop_version: DESKTOP_VERSION,
             last_view: None,

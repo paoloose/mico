@@ -1054,9 +1054,9 @@ fn settings_change_the_mic_rescan_plugins_and_reset_the_layout() {
     h.run_steps(2);
     h.get_by_label("/home/u/.clap");
 
-    h.get_by_label("Workspace").click();
+    h.get_by_label("Appearance").click();
     h.run_steps(3);
-    h.get_by_label("Reset patch layout").click_accesskit();
+    h.get_by_label("Reset studio layout").click_accesskit();
     h.run_steps(2);
     assert!(h.state().desktop.routing.is_empty());
 }
@@ -1363,7 +1363,7 @@ fn patch_controls_mute_the_selected_scope_without_a_check_mode() {
     assert!(h.query_by_label("Mute Mico Mic").is_none());
     assert!(h.query_by_label("Record").is_none());
     assert!(h.query_by_label("Mix").is_none());
-    h.get_by_label("Controls").click();
+    h.get_by_label("Live Deck").click();
     h.run_steps(3);
     h.get_by_label("Mute voice").click();
     h.run_steps(2);
@@ -1394,9 +1394,9 @@ fn fresh_profile_starts_in_patch_and_restores_workspace() {
     let mut h = harness_with(app(), egui::vec2(480., 420.));
     assert_eq!(h.state().view, mico_gui::shell::View::Patch);
     assert!(h.query_by_label("Mix").is_none());
-    h.get_by_label("Controls").click();
+    h.get_by_label("Live Deck").click();
     h.run_steps(3);
-    assert_eq!(app().view, mico_gui::shell::View::Controls);
+    assert_eq!(app().view, mico_gui::shell::View::Patch);
 }
 
 #[test]
@@ -1438,4 +1438,39 @@ fn named_output_does_not_borrow_the_previous_headphones_label() {
     h.run_steps(3);
     h.get_by_label("Speakers on");
     assert!(h.query_by_label("Headphones on").is_none());
+}
+
+#[test]
+fn browsing_a_saved_scene_requires_explicit_recall() {
+    let mock = Mock::default();
+    let mut h = loaded(&mock, 0);
+    h.get_by_label("Scenes").click();
+    h.run_steps(3);
+    h.get(
+        By::new()
+            .role(egui::Role::TextInput)
+            .predicate(|n| n.placeholder() == Some("Scene name")),
+    )
+    .type_text("Voice session");
+    h.run_steps(2);
+    h.get_by_label("Save").click_accesskit();
+    h.run_steps(2);
+    assert!(h.state().desktop.scenes.contains_key("Voice session"));
+    assert!(
+        !mock
+            .sent()
+            .iter()
+            .any(|r| matches!(r, Request::RecallScene { .. }))
+    );
+    h.get_by_label("Go live").click_accesskit();
+    h.run_steps(2);
+    assert!(
+        mock.sent()
+            .iter()
+            .any(|r| matches!(r, Request::RecallScene { .. }))
+    );
+    assert!(h.state().desktop.previous_scene.is_none());
+    mock.push(Incoming::GraphApplied(Ok(graph_info(patch()))));
+    h.run_steps(2);
+    assert!(h.state().desktop.previous_scene.is_some());
 }

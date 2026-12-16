@@ -16,9 +16,9 @@ impl MicoApp {
             ui.label("Mix your voice and sound effects into one microphone.");
             ui.add_space(12.0);
             for (title, body) in [
-                ("1   Choose your microphone", "Choose your input in Patch. The meter follows your voice while the Microphone module is on."),
+                ("1   Choose your microphone", "Choose your input in Studio. The meter follows your voice while the Microphone module is on."),
                 ("2   Connect your call", "Choose Mico Mic in your call app. In use means an app has opened it. Check the output meter for signal."),
-                ("3   Try a sound", "In Sound Library, Only me plays up to five seconds on your device. A pad follows the destinations shown above it. Change those connections in Patch."),
+                ("3   Try a sound", "In Sound Library, Only me plays up to five seconds on your device. A pad follows the destinations shown above it. Change those connections in Studio."),
             ] {
                 ui.label(RichText::new(title).strong().color(theme::accent()));
                 ui.label(body);
@@ -36,7 +36,7 @@ impl MicoApp {
                         done = true;
                     }
                 }
-                if ui.button("Explore Patch").clicked() {
+                if ui.button("Explore Studio").clicked() {
                     self.view = crate::shell::View::Patch;
                     done = true;
                 }

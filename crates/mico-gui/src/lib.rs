@@ -7,6 +7,7 @@ pub mod diagnostics;
 pub mod effects;
 pub mod library;
 pub mod link;
+mod scenes;
 pub mod shell;
 pub mod theme;
 

@@ -77,6 +77,7 @@ pub struct MicoApp {
     pub(crate) cue: Option<String>,
     pub(crate) board: crate::board::Board,
     pub(crate) now_playing: crate::now_playing::NowPlaying,
+    pub(crate) scenes: crate::scenes::Session,
     pub(crate) patch: crate::patch::Patch,
     pub devices: Vec<Device>,
     pub meters: Meters,
@@ -235,6 +236,7 @@ impl MicoApp {
             cue: None,
             board: Default::default(),
             now_playing: Default::default(),
+            scenes: Default::default(),
             patch: Default::default(),
             devices: Vec::new(),
             meters: Meters::default(),
@@ -423,6 +425,7 @@ impl MicoApp {
     pub fn pump(&mut self) {
         let incoming = self.link.poll();
         if !self.running() {
+            self.scenes.pending = None;
             self.patch.clear();
             self.cue = None;
             self.status = None;
@@ -478,9 +481,14 @@ impl MicoApp {
                     }
                 }
                 Incoming::GraphApplied(Ok(info)) => {
+                    self.finish_scene();
                     if let Some(r) = self.patch.snapshot(info, true) {
                         self.link.send(r);
                     }
+                }
+                Incoming::GraphConflict if self.scenes.pending.take().is_some() => {
+                    self.link.send(Request::GetGraph);
+                    self.toast("Studio changed. Review the scene and try again.");
                 }
                 Incoming::GraphConflict => {
                     if !self.patch.conflicted() {
@@ -489,6 +497,7 @@ impl MicoApp {
                     self.link.send(Request::GetGraph);
                 }
                 Incoming::GraphApplied(Err(error)) => {
+                    self.scenes.pending = None;
                     self.patch.failed();
                     self.link.send(Request::GetGraph);
                     self.toast(error);
@@ -1021,7 +1030,6 @@ impl MicoApp {
             .show(ui, |ui| match self.view.clone() {
                 _ if !running => self.not_running(ui),
                 crate::shell::View::Patch => self.patch_view(ui),
-                crate::shell::View::Controls => self.controls_view(ui),
                 crate::shell::View::Board(id) => self.sounds_view(ui, id),
                 crate::shell::View::Settings => self.settings_view(ui),
             });

@@ -62,7 +62,7 @@ impl egui::DroppedFile for Dropped {
 /// Opens the add menu and types into its search box.
 fn search_add_menu(h: &mut Harness<'static, MicoApp>, query: &str) {
     settle(h);
-    show_tab(h, "Patch");
+    show_tab(h, "Studio");
     h.get_by_label("Add").click();
     run_until(h, 5, "the add menu", |h| {
         h.query_by_label("Search modules").is_some()

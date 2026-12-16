@@ -655,6 +655,18 @@ impl Routing {
     /// Checks a draft (`check_graph`).
     pub fn check(&self, g: &Graph) -> Vec<Problem> {
         let mut problems = mico_graph::validate(g);
+        if !g
+            .node(mico_graph::MIC)
+            .is_some_and(|n| matches!(n.kind, NodeKind::Microphone { .. }))
+        {
+            problems.push(Problem {
+                severity: Severity::Error,
+                code: ProblemCode::MissingNode,
+                node: Some(mico_graph::MIC.into()),
+                link: None,
+                message: "Keep the microphone module. Turn it off to disable capture.".into(),
+            });
+        }
         if g.soundboards().next().is_none() {
             problems.insert(
                 0,
@@ -1311,6 +1323,38 @@ pub fn request(
                 problems: routing.check(graph),
             },
         ),
+        Request::RecallScene {
+            base_revision,
+            graph,
+        } => {
+            let mut fx = fx;
+            if *base_revision != routing.graph.revision {
+                ServerEnvelope::err(
+                    rid,
+                    ErrorCode::Conflict,
+                    "Studio changed while recalling a scene",
+                )
+            } else if graph.node(mico_graph::MIC).is_none()
+                || graph.node(mico_graph::CALL).is_none()
+                || graph.soundboards().next().is_none()
+            {
+                ServerEnvelope::err(
+                    rid,
+                    ErrorCode::InvalidGraph,
+                    "A scene needs a microphone, Mico Mic and a Soundboard",
+                )
+            } else {
+                // Normal edits preserve concurrent plugin changes. Scene recall is an
+                // explicit restore of all saved values through the same validated commit.
+                match routing.commit(graph.clone(), engine, fx.as_deref_mut()) {
+                    Ok(()) => ServerEnvelope::ok(
+                        rid,
+                        Response::Graph(routing.info(engine, fx.as_deref(), applications)),
+                    ),
+                    Err(r) => err(r),
+                }
+            }
+        }
         Request::ApplyGraph {
             base_revision,
             graph,

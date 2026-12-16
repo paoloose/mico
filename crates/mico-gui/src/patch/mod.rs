@@ -249,6 +249,10 @@ impl Patch {
         self.graph.as_ref()
     }
 
+    pub(crate) fn busy(&self) -> bool {
+        self.applying || self.retry.is_some() || self.placing.is_some()
+    }
+
     pub(crate) fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }

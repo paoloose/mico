@@ -179,7 +179,10 @@ impl SocketLink {
 
 impl DaemonLink for SocketLink {
     fn send(&mut self, req: Request) {
-        let apply_graph = matches!(req, Request::ApplyGraph { .. });
+        let apply_graph = matches!(
+            req,
+            Request::ApplyGraph { .. } | Request::RecallScene { .. }
+        );
         if let Some(c) = &self.client {
             match c.send(req) {
                 Ok(reply) => self.pending.push(Pending { reply, apply_graph }),

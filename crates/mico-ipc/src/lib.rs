@@ -50,7 +50,7 @@ pub const ENVELOPE_VERSION: u32 = 1;
 /// Protocol version spoken by this crate.
 pub const PROTO: Proto = Proto {
     major: 2,
-    minor: 10,
+    minor: 11,
 };
 /// Longest line the daemon accepts from a client (a request).
 pub const MAX_LINE: usize = 1 << 20;
@@ -360,6 +360,11 @@ pub enum Request {
     GetGraph,
     /// Checks a draft without applying it (`graph_check` reply).
     CheckGraph {
+        graph: mico_graph::Graph,
+    },
+    /// Explicit recall restores saved plugin controls too. Since 2.11.
+    RecallScene {
+        base_revision: u64,
         graph: mico_graph::Graph,
     },
     /// Replaces the active graph with `graph`, which was edited from `base_revision`.

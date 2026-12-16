@@ -23,7 +23,8 @@ pub const LINE: Color32 = Color32::from_rgb(0x34, 0x36, 0x3b);
 pub const TEXT: Color32 = Color32::from_rgb(0xe6, 0xe6, 0xe6);
 pub const DIM: Color32 = Color32::from_rgb(0x8a, 0x8d, 0x93);
 /// Focus rings and favorite stars stay gold across palettes.
-pub const FOCUS: Color32 = Color32::from_rgb(0xf2, 0xc2, 0x30);
+pub const FOCUS: Color32 = Color32::from_gray(239);
+pub const GOLD: Color32 = Color32::from_rgb(0xf2, 0xc2, 0x30);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -48,8 +49,12 @@ pub fn select(ctx: &egui::Context, palette: Palette) {
 }
 
 pub fn accent() -> Color32 {
-    match PALETTE.get() {
-        Palette::Classic => FOCUS,
+    palette_accent(PALETTE.get())
+}
+
+pub(crate) fn palette_accent(palette: Palette) -> Color32 {
+    match palette {
+        Palette::Classic => GOLD,
         Palette::Mico => Color32::from_rgb(0xc6, 0xa6, 0xf5),
         Palette::Glacier => Color32::from_rgb(0x74, 0xe2, 0xda),
     }
@@ -84,7 +89,11 @@ impl Category {
 
     /// Title bar, outline and cable color.
     pub fn color(self) -> Color32 {
-        if PALETTE.get() == Palette::Classic {
+        self.color_for(PALETTE.get())
+    }
+
+    pub(crate) fn color_for(self, palette: Palette) -> Color32 {
+        if palette == Palette::Classic {
             return match self {
                 Category::Inputs => Color32::from_rgb(0xd9, 0x8a, 0x3a),
                 Category::Sources => Color32::from_rgb(0xc9, 0xa9, 0x3a),
@@ -93,7 +102,7 @@ impl Category {
                 Category::Outputs => Color32::from_rgb(0x5a, 0xa8, 0x4f),
             };
         }
-        if PALETTE.get() == Palette::Glacier {
+        if palette == Palette::Glacier {
             return match self {
                 Self::Inputs => Color32::from_rgb(112, 205, 246),
                 Self::Sources => Color32::from_rgb(141, 164, 235),
@@ -211,7 +220,7 @@ fn visuals() -> egui::Visuals {
 
     w.hovered.bg_fill = CONTROL_HOVER;
     w.hovered.weak_bg_fill = CONTROL_HOVER;
-    w.hovered.bg_stroke = Stroke::new(1.0, mix(LINE, accent(), 0.45));
+    w.hovered.bg_stroke = Stroke::NONE;
     w.hovered.fg_stroke = Stroke::new(1.5, TEXT);
     w.hovered.corner_radius = r;
     w.hovered.expansion = 0.0;
@@ -254,23 +263,11 @@ pub fn caption(s: &str) -> egui::RichText {
 }
 
 /// Compact help with the same accessible description as other egui controls.
-/// Keep the frame on the widget's layer so it follows the canvas at any zoom.
 pub(crate) trait Hint {
     fn hint(self, text: impl AsRef<str>) -> Self;
 }
 impl Hint for egui::Response {
     fn hint(self, text: impl AsRef<str>) -> Self {
-        if self.hovered() && !self.dragged() {
-            self.ctx
-                .layer_painter(self.layer_id)
-                .with_clip_rect(self.interact_rect)
-                .rect_stroke(
-                    self.rect,
-                    RADIUS,
-                    Stroke::new(1., mix(LINE, accent(), 0.38)),
-                    egui::StrokeKind::Inside,
-                );
-        }
         let text = text.as_ref();
         if self.ctx.has_accesskit_node(self.id) {
             self.ctx.accesskit_node_builder(self.id, |n| {
