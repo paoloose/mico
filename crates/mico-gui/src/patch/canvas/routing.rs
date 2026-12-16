@@ -84,19 +84,16 @@ impl Port {
     }
 
     pub fn wire(&self, graph: &Graph, recent: Option<&String>, branch: bool) -> Wire {
-        if !branch
+        if !self.output
+            && !branch
             && let Some(id) = recent
                 .filter(|id| self.links.contains(id))
                 .or(self.links.last())
             && let Some(l) = graph.link(id)
         {
             return Wire {
-                from: if self.output {
-                    l.to.clone()
-                } else {
-                    l.from.clone()
-                },
-                reversed: self.output,
+                from: l.from.clone(),
+                reversed: false,
                 moved: Some(id.clone()),
             };
         }
@@ -133,7 +130,7 @@ impl MicoApp {
                 continue;
             };
             let mut slots = Vec::new();
-            for (ports, output) in [(n.kind.inputs(), false), (n.kind.outputs(), true)] {
+            for (ports, output) in [(n.kind.inputs(), false), (n.kind.cable_outputs(), true)] {
                 for p in ports {
                     let end = Endpoint::new(&n.id, p.name);
                     let mut faces: Vec<(Face, Vec<String>)> = Vec::new();
@@ -230,6 +227,13 @@ impl Wire {
             } else {
                 (&self.from, &p.end)
             };
+            if a.port == "tap"
+                && !g
+                    .node(&b.node)
+                    .is_some_and(|n| matches!(n.kind, mico_graph::NodeKind::Meter { .. }))
+            {
+                continue;
+            }
             if !g.links.iter().any(|l| l.from == *a && l.to == *b) {
                 targets.insert(p.end.clone());
             }

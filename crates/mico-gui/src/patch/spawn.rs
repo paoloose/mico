@@ -318,14 +318,37 @@ impl MicoApp {
             (Some(w), Some(g)) => port_is_notes(g, &w.from, !w.reversed),
             _ => false,
         };
+        let tap = spawn
+            .wire
+            .as_ref()
+            .is_some_and(|wire| wire.from.port == "tap");
+        let meter = spawn.wire.as_ref().is_some_and(|wire| {
+            wire.reversed
+                && self
+                    .patch
+                    .graph()
+                    .and_then(|g| g.node(&wire.from.node))
+                    .is_some_and(|n| matches!(n.kind, NodeKind::Meter { .. }))
+        });
         let entries: Vec<Entry> = self
             .spawn_entries()
             .into_iter()
+            .filter(|e| {
+                !tap || matches!(
+                    e,
+                    Entry::Kind {
+                        kind: NodeKind::Meter { .. },
+                        ..
+                    }
+                )
+            })
             .filter(|e| match (&spawn.wire, &spawn.on_cable, e) {
                 // a cable needs something with a matching input (or, dragged backwards, a
                 // matching output): notes go to instruments, sound to sound
                 (Some(w), _, Entry::Kind { kind, .. }) => {
-                    let ports = if w.reversed {
+                    let ports = if meter {
+                        kind.cable_outputs()
+                    } else if w.reversed {
                         kind.outputs()
                     } else {
                         kind.inputs()
@@ -579,13 +602,8 @@ impl MicoApp {
                 ui.allocate_exact_size(egui::vec2(ui.available_width(), 34.), egui::Sense::hover());
             let active = highlighted || ui.rect_contains_pointer(bounds);
             if active {
-                ui.painter().rect(
-                    bounds,
-                    theme::RADIUS,
-                    theme::CONTROL_HOVER,
-                    egui::Stroke::new(1., theme::LINE),
-                    egui::StrokeKind::Inside,
-                );
+                ui.painter()
+                    .rect_filled(bounds, theme::RADIUS, theme::CONTROL_HOVER);
             }
             ui.scope_builder(
                 egui::UiBuilder::new()
@@ -601,12 +619,12 @@ impl MicoApp {
                         rect.center(),
                         7.,
                         if fav {
-                            theme::FOCUS
+                            theme::GOLD
                         } else {
                             egui::Color32::TRANSPARENT
                         },
                         if star.hovered() || fav {
-                            theme::FOCUS
+                            theme::GOLD
                         } else {
                             theme::DIM
                         },
@@ -639,19 +657,41 @@ impl MicoApp {
                     let available = ui.available_width();
                     let detail = e.detail();
                     let secondary = (available * 0.48).min(165.);
-                    ui.add_sized(
-                        [available - secondary - ui.spacing().item_spacing.x, 32.],
-                        egui::Label::new(RichText::new(e.name()).color(theme::TEXT))
-                            .selectable(false)
-                            .truncate()
-                            .halign(egui::Align::Min),
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(
+                            (available - secondary - ui.spacing().item_spacing.x).max(1.),
+                            32.,
+                        ),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.add(
+                                egui::Label::new(RichText::new(e.name()).color(theme::TEXT))
+                                    .selectable(false)
+                                    .truncate(),
+                            );
+                        },
                     );
                     ui.add(
                         egui::Label::new(RichText::new(&detail).size(10.5).color(theme::DIM))
                             .selectable(false)
                             .truncate(),
                     );
-                    choice.hint(format!("{} · {}", e.name(), detail))
+                    let key = choice.id.with("hover-start");
+                    if choice.hovered() {
+                        let now = ui.input(|i| i.time);
+                        let elapsed =
+                            ui.data_mut(|d| now - *d.get_temp_mut_or_insert_with(key, || now));
+                        if elapsed >= 2. {
+                            return choice.hint(format!("{} · {}", e.name(), detail));
+                        }
+                        ui.ctx()
+                            .request_repaint_after(std::time::Duration::from_secs_f64(
+                                2. - elapsed,
+                            ));
+                    } else {
+                        ui.data_mut(|d| d.remove::<f64>(key));
+                    }
+                    choice
                 },
             )
             .inner
@@ -762,7 +802,7 @@ impl Placement {
         if let Some(w) = &self.wire {
             let notes = port_is_notes(g, &w.from, !w.reversed);
             let ports = if w.reversed {
-                self.node.kind.outputs()
+                self.node.kind.cable_outputs()
             } else {
                 self.node.kind.inputs()
             };

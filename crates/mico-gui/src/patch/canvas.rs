@@ -507,6 +507,10 @@ impl MicoApp {
             self.patch.wire = None;
         }
 
+        if let Some(factor) = self.zoom_buttons(ui, canvas_rect, to_screen.scaling) {
+            let scale = (to_screen.scaling * factor).clamp(0.25, 2.);
+            view = Rect::from_center_size(view.center(), canvas_rect.size() / scale);
+        }
         if let Some(center) = self.minimap(ui, &graph, canvas_rect, view) {
             view = view.translate(center - view.center());
         }
@@ -545,7 +549,62 @@ impl MicoApp {
         self.patch.rects.retain(|id, _| graph.node(id).is_some());
     }
 
-    /// A map of the whole patch in the corner, shown while some module is out of view.
+    fn zoom_buttons(&self, ui: &Ui, canvas: Rect, zoom: f32) -> Option<f32> {
+        egui::Area::new(ui.scope_id().with("studio-zoom"))
+            .default_size(vec2(57., 30.))
+            .anchor(
+                egui::Align2::RIGHT_BOTTOM,
+                canvas.right_bottom() - ui.ctx().content_rect().right_bottom() - vec2(10., 10.),
+            )
+            .show(ui.ctx(), |ui| {
+                let mut result = None;
+                egui::Frame::new()
+                    .fill(theme::BG.gamma_multiply(0.92))
+                    .corner_radius(theme::RADIUS)
+                    .inner_margin(2)
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 1.;
+                            for (label, factor, enabled) in [
+                                ("Zoom out", 0.8, zoom > 0.251),
+                                ("Zoom in", 1.25, zoom < 1.999),
+                            ] {
+                                let (r, response) =
+                                    ui.allocate_exact_size(Vec2::splat(26.), Sense::click());
+                                response.widget_info(|| {
+                                    egui::WidgetInfo::labeled(egui::Role::Button, enabled, label)
+                                });
+                                if enabled && response.hovered() {
+                                    ui.painter().rect_filled(r, 4., theme::CONTROL_HOVER);
+                                }
+                                let line = Stroke::new(
+                                    1.6,
+                                    if enabled { theme::TEXT } else { theme::DIM },
+                                );
+                                ui.painter().hline(
+                                    r.center().x - 5. ..=r.center().x + 5.,
+                                    r.center().y,
+                                    line,
+                                );
+                                if factor > 1. {
+                                    ui.painter().vline(
+                                        r.center().x,
+                                        r.center().y - 5. ..=r.center().y + 5.,
+                                        line,
+                                    );
+                                }
+                                if response.hint(label).clicked() && enabled {
+                                    result = Some(factor);
+                                }
+                            }
+                        });
+                    });
+                result
+            })
+            .inner
+    }
+
+    /// Only show navigation when multiple nodes are hidden or the user is lost.
     /// Click or drag on it to look there. Returns the canvas point to center the view on.
     fn minimap(&self, ui: &mut Ui, graph: &Graph, canvas: Rect, view: Rect) -> Option<Pos2> {
         let modules: Vec<(Rect, Color32)> = self
@@ -557,7 +616,12 @@ impl MicoApp {
                 Some((*r, theme::node_color(&node.kind)))
             })
             .collect();
-        if modules.iter().all(|(r, _)| view.contains_rect(*r)) {
+        let hidden = modules.iter().filter(|(r, _)| !view.intersects(*r)).count();
+        if hidden == 0
+            || (hidden == 1
+                && modules.len() > 1
+                && modules.iter().any(|(r, _)| view.contains(r.center())))
+        {
             return None;
         }
         let world = modules
@@ -571,7 +635,7 @@ impl MicoApp {
         );
         let scale = (size.x / world.width()).min(size.y / world.height());
         let map = Rect::from_min_size(
-            canvas.right_bottom() - size - vec2(12.0, 12.0),
+            canvas.right_bottom() - size - vec2(12.0, 52.0),
             world.size() * scale,
         );
         let to_map = |p: Pos2| map.min + (p - world.min) * scale;
@@ -593,6 +657,17 @@ impl MicoApp {
                     Stroke::new(1.0, theme::LINE),
                     egui::StrokeKind::Inside,
                 );
+                for l in &graph.links {
+                    if let (Some(a), Some(b)) = (
+                        self.patch.rects.get(&l.from.node),
+                        self.patch.rects.get(&l.to.node),
+                    ) {
+                        p.line_segment(
+                            [to_map(a.center()), to_map(b.center())],
+                            Stroke::new(1., theme::DIM),
+                        );
+                    }
+                }
                 for (rect, color) in &modules {
                     p.rect_filled(
                         Rect::from_min_max(to_map(rect.min), to_map(rect.max)),
@@ -805,7 +880,10 @@ impl MicoApp {
             if self.port_covered(graph, p, p.center) {
                 continue;
             }
-            let rect = Rect::from_center_size(p.center, Vec2::splat(PORT_R * 3.2));
+            let mut rect = Rect::from_center_size(p.center, Vec2::splat(PORT_R * 3.2));
+            if !p.output && !p.links.is_empty() {
+                rect.extend_with(p.center + p.normal * (PORT_R + 9.));
+            }
             let id =
                 ui.scope_id()
                     .with(("port", &p.end, p.output, p.normal.x as i8, p.normal.y as i8));
@@ -847,8 +925,20 @@ impl MicoApp {
             if !allowed {
                 continue;
             }
-            let branch = ui.input(|i| i.modifiers.shift);
+            // On a wired meter, pull the plug to move its cable, or pull
+            // the socket itself to select a different source.
             if r.drag_started_by(egui::PointerButton::Primary) {
+                let tr = ui
+                    .ctx()
+                    .layer_transform_to_global(ui.layer_id())
+                    .unwrap_or_default();
+                let branch = ui.input(|i| {
+                    i.modifiers.shift
+                        || (matches!(node.kind, NodeKind::Meter { .. })
+                            && i.pointer.press_origin().is_some_and(|at| {
+                                (tr.inverse() * at - p.center).dot(p.normal) <= PORT_R
+                            }))
+                });
                 self.patch.wire =
                     Some(p.wire(graph, self.patch.recent_branches.get(&p.end), branch));
                 self.patch.wire_dragging = true;
@@ -870,7 +960,13 @@ impl MicoApp {
                     self.link.send(req);
                 }
             }
-            let hint = if wired {
+            let hint = if p.end.port == "tap" {
+                "Connect a Meter to the output mix"
+            } else if wired && matches!(node.kind, NodeKind::Meter { .. }) {
+                "Drag the socket to change source · Drag the plug to move the cable"
+            } else if p.output && wired {
+                "Drag to add a connection · Right-click to disconnect"
+            } else if wired {
                 "Drag to move this cable · Shift-drag to branch · Right-click to disconnect"
             } else {
                 "Drag or click to connect"
@@ -908,7 +1004,11 @@ impl MicoApp {
             .iter()
             .rev()
             .filter(|q| {
-                q.center.distance(c) < (13. / zoom).clamp(9., 32.)
+                self.patch
+                    .wire
+                    .as_ref()
+                    .is_none_or(|w| w.reversed == q.output)
+                    && q.center.distance(c) < (13. / zoom).clamp(9., 32.)
                     && !self.port_covered(graph, q, c)
                     && !self.port_covered(graph, q, q.center)
             })
@@ -965,12 +1065,7 @@ impl MicoApp {
     /// A fixed-size pair of actions. Keep the anchor stable when crossing off the
     /// curve and onto a button, including on vertical cables and at low zoom.
     fn cable_controls(&mut self, ui: &mut Ui, graph: &Graph, ports: &[Port], tr: TSTransform) {
-        let Some(id) = self
-            .patch
-            .hover_cable
-            .clone()
-            .or_else(|| self.patch.cable.clone())
-        else {
+        let Some(id) = self.patch.cable.clone() else {
             self.patch.cable_tools = None;
             return;
         };
@@ -981,7 +1076,7 @@ impl MicoApp {
             return;
         };
         let curve = bezier(a, b);
-        let add = !a.notes;
+        let add = !a.notes && a.end.port != "tap";
         let scale = tr.scaling.recip();
         let vertical = add
             && (a.center.x - b.center.x).abs() < 70. * scale
@@ -991,30 +1086,24 @@ impl MicoApp {
         } else {
             vec2(if add { 58. } else { 30. }, 30.)
         } * scale;
-        let hover = ui.ctx().pointer_hover_pos().map(|p| tr.inverse() * p);
-        let prior = self
-            .patch
-            .cable_tools
-            .as_ref()
-            .filter(|(last, _, r)| *last == id && hover.is_some_and(|p| r.contains(p)))
-            .map(|(_, p, _)| *p);
-        let desired = hover.unwrap_or(bezier_point(&curve, 0.5));
-        let anchor = prior.or_else(|| {
+        let desired = bezier_point(&curve, 0.5);
+        let anchor = {
+            let offsets = [
+                vec2(0., -size.y),
+                vec2(0., size.y),
+                vec2(size.x, 0.),
+                vec2(-size.x, 0.),
+            ];
             (1..32)
                 .map(|i| bezier_point(&curve, i as f32 / 32.))
+                .chain(offsets.map(|delta| desired + delta))
                 .filter(|&center| {
                     let rect = Rect::from_center_size(center, size).expand(4. * scale);
                     ui.clip_rect().contains_rect(rect)
                         && !self.patch.rects.values().any(|r| r.intersects(rect))
                 })
                 .min_by(|a, b| a.distance_sq(desired).total_cmp(&b.distance_sq(desired)))
-                .or_else(|| {
-                    hover
-                        .filter(|_| self.patch.hover_cable.is_some())
-                        .filter(|p| p.distance(a.center).min(p.distance(b.center)) > 10. * scale)
-                        .map(|p| ui.clip_rect().shrink2(size * 0.5).clamp(p))
-                })
-        });
+        };
         let Some(anchor) = anchor else {
             self.patch.cable_tools = None;
             return;
@@ -1216,9 +1305,12 @@ impl MicoApp {
             .iter()
             .filter(|id| {
                 Some(*id) != keep
-                    && graph
-                        .node(id)
-                        .is_some_and(|n| !matches!(n.kind, NodeKind::MicoMic { .. }))
+                    && graph.node(id).is_some_and(|n| {
+                        !matches!(
+                            n.kind,
+                            NodeKind::MicoMic { .. } | NodeKind::Microphone { .. }
+                        )
+                    })
             })
             .cloned()
             .collect();
@@ -1410,12 +1502,12 @@ struct InsertArea {
 
 impl InsertArea {
     fn new(bounds: Rect, pointer: Pos2, zoom: f32) -> Self {
-        let reach = 18. / zoom.max(0.25);
+        let reach = 11. / zoom.max(0.25);
         let size = bounds.size().min(vec2(260., 176.));
         let center = bounds.center_top() + vec2(0., size.y * 0.5);
         Self {
             center,
-            radii: (size * 0.41).max(Vec2::splat(reach)),
+            radii: (size * 0.29).max(Vec2::splat(reach)),
             pointer,
             reach,
         }
@@ -1446,7 +1538,7 @@ fn insertion_link<'a>(g: &'a Graph, ports: &[Port], area: InsertArea) -> Option<
         .iter()
         .filter_map(|link| {
             let (source, destination) = Port::pair(ports, link)?;
-            if source.notes {
+            if source.notes || source.end.port == "tap" {
                 return None;
             }
             Some((area.score(bezier(source, destination))?, link.id.as_str()))
@@ -1567,11 +1659,30 @@ mod tests {
         let next = wire.connected(&g, &Endpoint::new(&gain, "in")).unwrap();
         assert_eq!(next.link("mic-call").unwrap().to.node, gain);
         assert_eq!(next.link("board-call"), g.link("board-call"));
-        let reverse = source.wire(&g, None, false);
-        assert!(reverse.reversed);
-        let next = reverse.connected(&g, &Endpoint::new(&gain, "out")).unwrap();
-        assert_eq!(next.link("mic-call").unwrap().from.node, gain);
+        let branch = source.wire(&g, None, false);
+        assert!(!branch.reversed && branch.moved.is_none());
+        let next = branch.connected(&g, &Endpoint::new(&gain, "in")).unwrap();
+        assert_eq!(next.link("mic-call"), g.link("mic-call"));
+        assert!(next.links_from(MIC).any(|l| l.to.node == gain));
         assert!(source.wire(&g, None, true).moved.is_none());
+    }
+
+    #[test]
+    fn meter_inputs_accept_both_drag_directions_including_terminal_taps() {
+        let (mut app, mut g, _) = fixture();
+        let meter = g.add_node(NodeKind::meter());
+        app.patch.positions.insert(meter.clone(), pos2(100., 400.));
+        let ports = app.cables_and_ports_layout(&g, &app.patch.positions);
+        let sink = ports.iter().find(|p| p.end.node == meter).unwrap();
+        for id in [MIC, CALL] {
+            let source = ports.iter().find(|p| p.end.node == id && p.output).unwrap();
+            let to_meter = source.wire(&g, None, false);
+            let reverse = sink.wire(&g, None, false);
+            assert!(to_meter.targets(&g, &ports).contains(&sink.end));
+            assert!(reverse.targets(&g, &ports).contains(&source.end));
+            let next = to_meter.connected(&g, &sink.end).unwrap();
+            assert_eq!(reverse.connected(&g, &source.end), Some(next));
+        }
     }
 
     #[test]
