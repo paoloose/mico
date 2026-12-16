@@ -241,17 +241,24 @@ fn install(d: Download, _: &Path) -> io::Result<()> {
         .args(["attach", "-readonly", "-nobrowse", "-mountpoint"])
         .arg(&mount)
         .arg(&d.path))?;
+    // Open a writable copy and release the disk image before Installer starts.
+    let package = d.dir.path().join("Install Mico.pkg");
+    let copied = fs::copy(mount.join("Install Mico.pkg"), &package);
+    if let Err(err) = run(command("/usr/bin/hdiutil").arg("detach").arg(&mount)) {
+        // Never recursively remove a temporary directory with a mounted volume.
+        let _ = d.dir.keep();
+        return Err(err);
+    }
+    copied?;
+    fs::remove_dir(mount)?;
+    fs::remove_file(d.path)?;
     command("/bin/sh")
         .args([
             "-c",
-            r#"
-        /usr/bin/open -W "$1/Install Mico.pkg"
-        /usr/bin/hdiutil detach "$1" && rmdir "$1" && unlink "$2" && rmdir "$3"
-    "#,
+            r#"/usr/bin/open -W "$1"; unlink "$1" && rmdir "$2""#,
             "mico",
         ])
-        .arg(mount)
-        .arg(d.path)
+        .arg(package)
         .arg(d.dir.path())
         .spawn()?;
     let _ = d.dir.keep();
