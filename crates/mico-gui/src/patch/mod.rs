@@ -170,6 +170,8 @@ pub(crate) struct Patch {
     pub(crate) pan: Option<(Pos2, Rect)>,
     /// Single module currently dragged by its primary handle.
     pub(crate) moving: Option<String>,
+    /// Validated route shown on the current drag frame, consumed on release.
+    snap_graph: Option<Graph>,
     /// Canvas to screen, as of the last frame.
     pub(crate) to_screen: egui::emath::TSTransform,
 }
@@ -222,6 +224,7 @@ impl Default for Patch {
             positions: HashMap::new(),
             pan: None,
             moving: None,
+            snap_graph: None,
             to_screen: egui::emath::TSTransform::IDENTITY,
         }
     }
