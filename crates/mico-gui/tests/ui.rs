@@ -462,11 +462,13 @@ fn the_add_menu_scrolls_freely_with_the_wheel() {
         ..Default::default()
     })));
     h.get_by_label("Add").click();
+    h.get_by_label("Effects").click_accesskit();
+    h.run_steps(3);
     h.run_steps(3);
     let entry = || {
         By::new()
             .role(egui::accesskit::Role::Button)
-            .predicate(|n| n.label().is_some_and(|l| l.starts_with("Keyboard")))
+            .predicate(|n| n.label().is_some_and(|l| l.starts_with("Effect 00")))
     };
     let top = h.get(entry()).rect();
     h.hover_at(top.center());

@@ -69,30 +69,14 @@ impl Icon {
         selected: bool,
         tint: Color32,
     ) -> Response {
-        let image = self.image(ui, tint, 16.0);
         let close = matches!(self, Self::Close);
+        let image = self.image(ui, if close { crate::theme::DIM } else { tint }, 16.0);
         let response = ui.add_sized(
             Vec2::splat(28.0),
             Button::image(image)
                 .selected(selected)
-                .frame(!close)
                 .frame_when_inactive(false),
         );
-        if close {
-            ui.painter().rect_stroke(
-                response.rect.shrink(2.),
-                4.,
-                egui::Stroke::new(
-                    1.,
-                    if response.hovered() {
-                        tint
-                    } else {
-                        crate::theme::DIM
-                    },
-                ),
-                egui::StrokeKind::Inside,
-            );
-        }
         response
             .widget_info(|| WidgetInfo::selected(Role::Button, ui.is_enabled(), selected, label));
         if response.has_focus() {

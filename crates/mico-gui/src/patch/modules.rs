@@ -451,12 +451,18 @@ impl MicoApp {
             .as_ref()
             .filter(|(id, _)| *id == node.id)
             .map(|(_, t)| t.clone());
+        // Reserve both action targets before laying out editable or unbounded text.
+        let mut label_ui = row.new_child(UiBuilder::new().max_rect({
+            let mut area = row.available_rect_before_wrap();
+            area.max.x = (area.max.x - 32. - 2. * row.spacing().item_spacing.x).max(area.min.x);
+            area
+        }));
         match renaming {
             Some(mut text) => {
-                let r = row.add(
+                let r = label_ui.add(
                     egui::TextEdit::singleline(&mut text)
                         .align(egui::Align2::LEFT_CENTER)
-                        .desired_width(w - 80.0)
+                        .desired_width(f32::INFINITY)
                         .font(egui::FontId::proportional(12.0)),
                 );
                 // focus once: asking every frame would undo Enter and clicks elsewhere
@@ -485,15 +491,17 @@ impl MicoApp {
                 }
             }
             None => {
-                row.add(
-                    egui::Label::new(RichText::new(&name).size(13.0).strong().color(if on {
-                        theme::TEXT
-                    } else {
-                        theme::DIM
-                    }))
-                    .truncate()
-                    .selectable(false),
-                );
+                label_ui
+                    .add(
+                        egui::Label::new(RichText::new(&name).size(13.0).strong().color(if on {
+                            theme::TEXT
+                        } else {
+                            theme::DIM
+                        }))
+                        .truncate()
+                        .selectable(false),
+                    )
+                    .hint(&name);
             }
         }
         row.with_layout(egui::Layout::right_to_left(egui::Align::Center), |row| {
@@ -867,17 +875,12 @@ impl MicoApp {
             return;
         };
         let color = if error { theme::LIVE } else { theme::WARN };
-        let prefix = if error { "Error" } else { "Warning" };
         egui::Frame::new()
             .inner_margin(egui::Margin::symmetric(7, 3))
             .fill(theme::mix(theme::CARD, color, 0.09))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(
-                    RichText::new(format!("{prefix} · {short}"))
-                        .size(11.)
-                        .color(color),
-                );
+                ui.label(RichText::new(short).size(11.).color(color));
             })
             .response
             .hint(details);
@@ -1258,12 +1261,7 @@ impl MicoApp {
                         .frame(egui::Frame::popup(ui.style()).inner_margin(12).corner_radius(6))
                         .show(|ui| {
                             ui.set_width(240.);
-                            ui.horizontal(|ui| {
-                                ui.strong("Apps using Mico Mic");
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui| {
-                                    if Icon::Close.button(ui,"Close").clicked(){ui.close();}
-                                });
-                            });
+                            ui.strong("Apps using Mico Mic");
                             ui.separator();
                             let names=self.status.as_ref().map_or(&[][..],|s|s.mic_listeners.as_slice());
                             if apps == 0 {ui.label("No apps are listening right now.");}

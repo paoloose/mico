@@ -25,7 +25,7 @@ pub(crate) struct Spawn {
     /// Put the new module on this cable.
     pub(crate) on_cable: Option<String>,
     pub(crate) focus: bool,
-    pub(crate) highlighted: usize,
+    highlighted: Option<usize>,
     /// The highlight moved by keyboard: bring it into view once.
     reveal: bool,
     category: &'static str,
@@ -40,9 +40,9 @@ impl Spawn {
             wire: None,
             on_cable: None,
             focus: true,
-            highlighted: 0,
+            highlighted: None,
             reveal: false,
-            category: "Quick access",
+            category: "",
         }
     }
 }
@@ -207,7 +207,7 @@ impl MicoApp {
         out.push(kind(
             NodeKind::player(),
             "Player",
-            "play one sound from your library",
+            "loop music or cue a backing track",
         ));
         out.push(kind(
             NodeKind::Keyboard,
@@ -345,7 +345,7 @@ impl MicoApp {
             .collect::<Vec<_>>();
         let mut entries = entries;
         let sections = [
-            "Quick access",
+            "Favorites",
             "Inputs",
             "Outputs",
             "Sounds",
@@ -360,16 +360,22 @@ impl MicoApp {
         // Keep the category rail stable during a global search.
         let available: Vec<_> = sections
             .into_iter()
-            .filter(|c| *c == "Quick access" || entries.iter().any(|e| e.category() == *c))
+            .filter(|c| *c == "Favorites" || entries.iter().any(|e| e.category() == *c))
             .collect();
+        let initial = spawn.category.is_empty();
         if !available.contains(&spawn.category) {
-            spawn.category = "Quick access";
+            spawn.category = "Favorites";
         }
-        let voice = spawn
-            .on_cable
-            .as_ref()
-            .and_then(|id| self.patch.graph()?.link(id))
-            .is_some_and(|l| l.from.node == mico_graph::MIC);
+        // The first visit opens a populated category. Favorites stays available
+        // even when no starred module fits the current cable.
+        if initial
+            && !entries
+                .iter()
+                .any(|e| self.desktop.favorite_modules.contains(&e.key()))
+            && let Some(c) = available.get(1)
+        {
+            spawn.category = c;
+        }
         if !q.is_empty() {
             entries.retain(|e| {
                 e.name().to_lowercase().contains(&q)
@@ -378,41 +384,13 @@ impl MicoApp {
                     || e.detail().to_lowercase().contains(&q)
                     || group_label(e.group()).to_lowercase().contains(&q)
             });
-        } else if spawn.category != "Quick access" {
+            entries.sort_by_key(|e| !e.name().to_lowercase().starts_with(&q));
+        } else if spawn.category == "Favorites" {
+            entries.retain(|e| self.desktop.favorite_modules.contains(&e.key()));
+        } else {
             entries.retain(|e| e.category() == spawn.category);
         }
-        let section = |e: &Entry| {
-            if !q.is_empty() {
-                return (usize::from(!e.name().to_lowercase().starts_with(&q)), "");
-            }
-            let key = e.key();
-            if self.desktop.favorite_modules.contains(&key) {
-                return (0, "Favorites");
-            }
-            if let Some(i) = self.desktop.recent_modules.iter().position(|k| k == &key) {
-                return (1 + i, "Recently added");
-            }
-            let group = e.category();
-            let order = match group {
-                "Voice" if voice => 10,
-                "Routing" if spawn.on_cable.is_some() => 11,
-                "Analysis" if spawn.on_cable.is_some() => 12,
-                "Sounds" => 13,
-                "Instruments" => 14,
-                "Inputs" => 15,
-                "Outputs" => 16,
-                "Voice" => 17,
-                "Routing" => 18,
-                "Analysis" => 19,
-                "Modulation" => 20,
-                "Utilities" => 21,
-                _ => 22,
-            };
-            (order, group)
-        };
-        entries.sort_by_cached_key(section);
-        let groups: Vec<_> = entries.iter().map(|e| section(e).1).collect();
-        spawn.highlighted = spawn.highlighted.min(entries.len().saturating_sub(1));
+        spawn.highlighted = spawn.highlighted.filter(|&i| i < entries.len());
         let mut chosen = None;
         let mut close = false;
         // A fixed size that fits the window: the list never shrinks to what an earlier search
@@ -464,21 +442,26 @@ impl MicoApp {
                             search.request_focus();
                         }
                         if search.changed() {
-                            spawn.highlighted = 0;
+                            spawn.highlighted = None;
                             spawn.reveal = true;
                         }
                         ui.input(|i| {
                             if i.key_pressed(egui::Key::ArrowDown) {
-                                spawn.highlighted =
-                                    (spawn.highlighted + 1).min(entries.len().saturating_sub(1));
+                                spawn.highlighted = Some(
+                                    spawn
+                                        .highlighted
+                                        .map_or(0, |i| i + 1)
+                                        .min(entries.len().saturating_sub(1)),
+                                );
                                 spawn.reveal = true;
                             }
                             if i.key_pressed(egui::Key::ArrowUp) {
-                                spawn.highlighted = spawn.highlighted.saturating_sub(1);
+                                spawn.highlighted =
+                                    Some(spawn.highlighted.unwrap_or(0).saturating_sub(1));
                                 spawn.reveal = true;
                             }
                             if i.key_pressed(egui::Key::Enter) && !entries.is_empty() {
-                                chosen = Some(spawn.highlighted);
+                                chosen = Some(spawn.highlighted.unwrap_or(0));
                             }
                             if i.key_pressed(egui::Key::Escape) {
                                 close = true;
@@ -497,7 +480,7 @@ impl MicoApp {
                                             .clicked()
                                         {
                                             spawn.query.clear();
-                                            spawn.highlighted = 0;
+                                            spawn.highlighted = None;
                                             spawn.focus = true;
                                         }
                                     }
@@ -527,7 +510,7 @@ impl MicoApp {
                                                     {
                                                         spawn.category = c;
                                                         spawn.query.clear();
-                                                        spawn.highlighted = 0;
+                                                        spawn.highlighted = None;
                                                         spawn.focus = true;
                                                     }
                                                 }
@@ -545,16 +528,7 @@ impl MicoApp {
                                     .show(ui, |ui| {
                                         let reveal = std::mem::take(&mut spawn.reveal);
                                         for (i, e) in entries.iter().enumerate() {
-                                            let highlighted = i == spawn.highlighted;
-                                            if q.is_empty()
-                                                && spawn.category == "Quick access"
-                                                && (i == 0 || groups[i] != groups[i - 1])
-                                            {
-                                                if i != 0 {
-                                                    ui.add_space(5.);
-                                                }
-                                                ui.label(theme::caption(groups[i]));
-                                            }
+                                            let highlighted = Some(i) == spawn.highlighted;
                                             let row = self.module_choice(ui, e, highlighted);
                                             if highlighted && reveal {
                                                 // only when the keyboard moved it: the wheel scrolls freely
@@ -566,7 +540,15 @@ impl MicoApp {
                                         }
                                         if entries.is_empty() {
                                             ui.label(
-                                                RichText::new("Nothing matches.").color(theme::DIM),
+                                                RichText::new(
+                                                    if q.is_empty() && spawn.category == "Favorites"
+                                                    {
+                                                        "Star a module to keep it here."
+                                                    } else {
+                                                        "Nothing matches."
+                                                    },
+                                                )
+                                                .color(theme::DIM),
                                             );
                                         }
                                     });
@@ -585,12 +567,7 @@ impl MicoApp {
                 .layer_id_at(ctx.input(|i| i.pointer.interact_pos().unwrap_or_default()))
                 .is_some_and(|l| l.id == egui::Id::unique("patch-spawn"));
         if let Some(i) = chosen {
-            let key = entries[i].key();
             self.spawn_entry(&spawn, entries[i].clone());
-            self.desktop.recent_modules.retain(|k| k != &key);
-            self.desktop.recent_modules.insert(0, key);
-            self.desktop.recent_modules.truncate(6);
-            self.save_desktop();
         } else if !close && !clicked_away {
             self.patch.spawn = Some(spawn);
         }
@@ -598,48 +575,85 @@ impl MicoApp {
 
     fn module_choice(&mut self, ui: &mut Ui, e: &Entry, highlighted: bool) -> egui::Response {
         ui.push_id(e.key(), |ui| {
-            ui.horizontal(|ui| {
-                let key = e.key();
-                let fav = self.desktop.favorite_modules.contains(&key);
-                let (rect, star) =
-                    ui.allocate_exact_size(egui::vec2(21., 26.), egui::Sense::click());
-                crate::soundboard::paint_star(
-                    ui.painter(),
-                    rect.center(),
-                    7.,
-                    if fav {
-                        theme::FOCUS
-                    } else {
-                        egui::Color32::TRANSPARENT
-                    },
-                    if star.hovered() || fav {
-                        theme::FOCUS
-                    } else {
-                        theme::DIM
-                    },
+            let (bounds, _) =
+                ui.allocate_exact_size(egui::vec2(ui.available_width(), 34.), egui::Sense::hover());
+            let active = highlighted || ui.rect_contains_pointer(bounds);
+            if active {
+                ui.painter().rect(
+                    bounds,
+                    theme::RADIUS,
+                    theme::CONTROL_HOVER,
+                    egui::Stroke::new(1., theme::LINE),
+                    egui::StrokeKind::Inside,
                 );
-                star.widget_info(|| {
-                    egui::WidgetInfo::labeled(
-                        egui::Role::Button,
-                        true,
-                        format!("Favorite {}", e.name()),
-                    )
-                });
-                if star.hint("Favorite module").clicked() {
-                    if fav {
-                        self.desktop.favorite_modules.remove(&key);
-                    } else {
-                        self.desktop.favorite_modules.insert(key);
+            }
+            ui.scope_builder(
+                egui::UiBuilder::new()
+                    .max_rect(bounds.shrink2(egui::vec2(5., 0.)))
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                |ui| {
+                    let key = e.key();
+                    let fav = self.desktop.favorite_modules.contains(&key);
+                    let (rect, star) =
+                        ui.allocate_exact_size(egui::vec2(21., 26.), egui::Sense::click());
+                    crate::soundboard::paint_star(
+                        ui.painter(),
+                        rect.center(),
+                        7.,
+                        if fav {
+                            theme::FOCUS
+                        } else {
+                            egui::Color32::TRANSPARENT
+                        },
+                        if star.hovered() || fav {
+                            theme::FOCUS
+                        } else {
+                            theme::DIM
+                        },
+                    );
+                    star.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::Role::Button,
+                            true,
+                            format!("Favorite {}", e.name()),
+                        )
+                    });
+                    if star.hint("Favorite module").clicked() {
+                        if fav {
+                            self.desktop.favorite_modules.remove(&key);
+                        } else {
+                            self.desktop.favorite_modules.insert(key);
+                        }
+                        self.save_desktop();
                     }
-                    self.save_desktop();
-                }
-                if let Entry::Application(a) = e {
-                    self.app_icons.show(ui, a);
-                } else {
-                    ui.add(crate::icons::Icon::Signal.image(ui, group_color(e.group()), 15.));
-                }
-                entry_row(ui, e, highlighted)
-            })
+                    let area = ui.available_rect_before_wrap();
+                    let choice = ui.interact(area, ui.scope_id().with("add"), egui::Sense::click());
+                    choice.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, e.name())
+                    });
+                    if let Entry::Application(a) = e {
+                        self.app_icons.show(ui, a);
+                    } else {
+                        ui.add(crate::icons::Icon::Signal.image(ui, group_color(e.group()), 15.));
+                    }
+                    let available = ui.available_width();
+                    let detail = e.detail();
+                    let secondary = (available * 0.48).min(165.);
+                    ui.add_sized(
+                        [available - secondary - ui.spacing().item_spacing.x, 32.],
+                        egui::Label::new(RichText::new(e.name()).color(theme::TEXT))
+                            .selectable(false)
+                            .truncate()
+                            .halign(egui::Align::Min),
+                    );
+                    ui.add(
+                        egui::Label::new(RichText::new(&detail).size(10.5).color(theme::DIM))
+                            .selectable(false)
+                            .truncate(),
+                    );
+                    choice.hint(format!("{} · {}", e.name(), detail))
+                },
+            )
             .inner
         })
         .inner
@@ -787,20 +801,4 @@ fn port_is_notes(g: &mico_graph::Graph, end: &Endpoint, output: bool) -> bool {
 /// A plugin entry that takes notes.
 fn plugin_notes(e: &Entry) -> bool {
     matches!(e, Entry::Plugin { notes: true, .. })
-}
-
-fn entry_row(ui: &mut Ui, e: &Entry, highlighted: bool) -> egui::Response {
-    let name = e.name();
-    ui.add(
-        egui::Button::new(RichText::new(&name).color(theme::TEXT))
-            .right_text(RichText::new(e.detail()).size(10.5).color(theme::DIM))
-            .fill(if highlighted {
-                theme::CONTROL_HOVER
-            } else {
-                egui::Color32::TRANSPARENT
-            })
-            .truncate()
-            .frame_when_inactive(highlighted)
-            .min_size(egui::vec2(ui.available_width(), 32.0)),
-    )
 }
