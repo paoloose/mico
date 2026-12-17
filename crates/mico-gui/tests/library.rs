@@ -17,6 +17,7 @@ use sha2::Digest;
 #[derive(Clone, Default)]
 struct Mock {
     sent: Rc<RefCell<Vec<Request>>>,
+    incoming: Rc<RefCell<Vec<Incoming>>>,
 }
 
 impl DaemonLink for Mock {
@@ -24,7 +25,7 @@ impl DaemonLink for Mock {
         self.sent.borrow_mut().push(req);
     }
     fn poll(&mut self) -> Vec<Incoming> {
-        Vec::new()
+        self.incoming.take()
     }
     fn state(&self) -> LinkState {
         LinkState::Connected {
@@ -153,6 +154,34 @@ fn the_library_window_installs_and_removes_registry_plugins() {
     assert!(h.query(button("Install RNNoise")).is_some());
     assert_eq!(h.query_all_by_label("Ships with Mico").count(), 4);
     assert!(h.query_by_label_contains("Mico Compressor").is_some());
+    let install_lsp = button("How to install Compressor Mono");
+    assert!(h.query(install_lsp.clone()).is_some());
+    mock.incoming
+        .borrow_mut()
+        .push(Incoming::Reply(mico_ipc::Response::Plugins(
+            mico_ipc::PluginList {
+                plugins: vec![mico_ipc::fx::PluginInfo {
+                    reference: "clap:in.lsp-plug.compressor_mono".into(),
+                    format: mico_ipc::fx::PluginFormat::Clap,
+                    name: "Compressor Mono".into(),
+                    path: "/usr/lib/clap/lsp-plugins.clap".into(),
+                    vendor: "LSP Plugins".into(),
+                    note_input: false,
+                    native_editor: false,
+                    audio_inputs: 1,
+                    audio_outputs: 1,
+                    sidechain_inputs: 0,
+                    params: Vec::new(),
+                    meters: Vec::new(),
+                    unsupported: None,
+                }],
+                ..Default::default()
+            },
+        )));
+    run_until(&mut h, 5, "the detected system compressor", |h| {
+        h.query(install_lsp.clone()).is_none() && h.query_by_label("Installed").is_some()
+    });
+    assert!(h.query(button("Remove Compressor Mono")).is_none());
 
     // search narrows the list
     h.get_by_label("Search plugins").click();

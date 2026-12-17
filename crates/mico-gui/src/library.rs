@@ -54,6 +54,7 @@ pub struct Library {
     loading: Option<mpsc::Receiver<Result<Catalog, String>>>,
     busy: Option<(String, Action, Pending)>,
     error: Option<String>,
+    action_error: Option<String>,
 }
 
 impl std::fmt::Debug for Library {
@@ -209,9 +210,17 @@ impl MicoApp {
     /// Opens the plugin library window and reads the registry the first time.
     pub fn open_library(&mut self, ctx: &egui::Context) {
         self.library.open = true;
+        if self.running() {
+            self.scan_library_plugins();
+        }
         if self.library.catalog.is_none() {
             self.load_library(false, ctx);
         }
+    }
+
+    fn scan_library_plugins(&mut self) {
+        self.link.send(mico_ipc::Request::RescanPlugins);
+        self.link.send(mico_ipc::Request::ListPlugins);
     }
 
     /// Reads the registry through the CLI; `refresh` asks GitHub even if the copy is fresh.
@@ -222,6 +231,7 @@ impl MicoApp {
         }
         let raw = run_cli(args, ctx);
         let (tx, rx) = mpsc::channel();
+        let ctx = ctx.clone();
         std::thread::spawn(move || {
             let parsed = raw
                 .recv()
@@ -231,6 +241,7 @@ impl MicoApp {
                         .map_err(|e| format!("unexpected catalog ({e})"))
                 });
             let _ = tx.send(parsed);
+            ctx.request_repaint();
         });
         self.library.loading = Some(rx);
         self.library.error = None;
@@ -240,6 +251,7 @@ impl MicoApp {
         if self.library.busy.is_some() {
             return;
         }
+        self.library.action_error = None;
         let verb = match action {
             Action::Install => "install",
             Action::Remove => "remove",
@@ -249,12 +261,14 @@ impl MicoApp {
             ctx,
         );
         let (tx, rx) = mpsc::channel();
+        let ctx = ctx.clone();
         std::thread::spawn(move || {
             let _ = tx.send(
                 raw.recv()
                     .unwrap_or_else(|_| Err("mico stopped".into()))
                     .map(drop),
             );
+            ctx.request_repaint();
         });
         self.library.busy = Some((entry.pick.id.clone(), action, rx));
     }
@@ -284,11 +298,15 @@ impl MicoApp {
             match (result, action) {
                 (Ok(()), Action::Install) => self.toast(format!("Installed {name}")),
                 (Ok(()), Action::Remove) => self.toast(format!("Removed {name}")),
-                (Err(e), Action::Install) => self.toast(format!("Could not install {name}: {e}")),
-                (Err(e), Action::Remove) => self.toast(format!("Could not remove {name}: {e}")),
+                (Err(e), Action::Install) => {
+                    self.library.action_error = Some(format!("Could not install {name}: {e}"))
+                }
+                (Err(e), Action::Remove) => {
+                    self.library.action_error = Some(format!("Could not remove {name}: {e}"))
+                }
             }
             // The daemon notices its plugin folder changed; asking keeps the picker current.
-            self.link.send(mico_ipc::Request::RescanPlugins);
+            self.scan_library_plugins();
             self.load_library(false, ctx);
         }
     }
@@ -318,10 +336,16 @@ impl MicoApp {
                 if crate::icons::Icon::Close.button(ui, "Close").clicked() {
                     self.library.open = false;
                 }
-                let refreshing = self.library.loading.is_some();
+                let refreshing = self.library.loading.is_some()
+                    || self.fx.plugins.as_ref().is_some_and(|list| list.scanning);
                 let r = ui.add_enabled(!refreshing, egui::Button::new("Refresh"));
-                if r.hint("Ask GitHub for the newest registry").clicked() {
+                if r.hint("Refresh the registry and scan for installed plugins")
+                    .clicked()
+                {
                     self.load_library(true, &ctx);
+                    if self.running() {
+                        self.scan_library_plugins();
+                    }
                 }
                 if refreshing {
                     ui.spinner();
@@ -344,6 +368,9 @@ impl MicoApp {
         ui.label(RichText::new(origin).color(theme::DIM));
         if let Some(e) = &self.library.error {
             ui.label(RichText::new(format!("Could not read the registry: {e}")).color(theme::WARN));
+        }
+        if let Some(e) = &self.library.action_error {
+            ui.colored_label(theme::WARN, e);
         }
         ui.add_space(8.0);
 
@@ -444,6 +471,16 @@ impl MicoApp {
 
     fn library_row(&mut self, ui: &mut Ui, entry: &Entry, ctx: &egui::Context) {
         let p = &entry.pick;
+        let detected = self
+            .fx
+            .plugins
+            .as_ref()
+            .and_then(|list| {
+                list.plugins
+                    .iter()
+                    .find(|plugin| plugin.reference == p.reference)
+            })
+            .cloned();
         let (cat_label, color) = category(&p.category);
         egui::Frame::new()
             .fill(theme::BG)
@@ -456,7 +493,7 @@ impl MicoApp {
                     draw_glyph(ui, &p.category, color);
                     ui.add_space(4.0);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                        self.row_actions(ui, entry, ctx);
+                        self.row_actions(ui, entry, detected.as_ref(), ctx);
                         ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
                             ui.horizontal(|ui| {
                                 ui.label(RichText::new(&p.name).strong().size(14.5));
@@ -470,7 +507,7 @@ impl MicoApp {
                                 meta.push_str(&format!(" · {}", p.license));
                             }
                             ui.label(RichText::new(meta).size(12.0).color(theme::DIM));
-                            if entry.state == "external" {
+                            if entry.state == "external" && detected.is_none() {
                                 for s in p.install_sources() {
                                     if let Some(cmd) = &s.command {
                                         ui.horizontal(|ui| {
@@ -489,7 +526,13 @@ impl MicoApp {
             });
     }
 
-    fn row_actions(&mut self, ui: &mut Ui, entry: &Entry, ctx: &egui::Context) {
+    fn row_actions(
+        &mut self,
+        ui: &mut Ui,
+        entry: &Entry,
+        detected: Option<&mico_ipc::fx::PluginInfo>,
+        ctx: &egui::Context,
+    ) {
         let p = &entry.pick;
         let busy = self
             .library
@@ -507,6 +550,19 @@ impl MicoApp {
                 .color(theme::DIM),
             );
             ui.spinner();
+            return;
+        }
+        if let Some(plugin) = detected
+            && matches!(
+                entry.state.as_str(),
+                "external" | "available" | "unavailable"
+            )
+        {
+            if let Some(reason) = &plugin.unsupported {
+                ui.colored_label(theme::WARN, "Cannot load").hint(reason);
+            } else {
+                ui.colored_label(theme::OK, "Installed").hint(&plugin.path);
+            }
             return;
         }
         let other_busy = self.library.busy.is_some();
@@ -561,7 +617,7 @@ impl MicoApp {
                     && secondary(ui, "How to install", &p.name)
                     && let Err(e) = crate::open_external(&url)
                 {
-                    self.toast(format!("Could not open {url}: {e}"));
+                    self.library.action_error = Some(format!("Could not open {url}: {e}"));
                 }
             }
             _ => {

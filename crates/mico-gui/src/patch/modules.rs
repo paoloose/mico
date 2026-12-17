@@ -10,7 +10,7 @@ use egui::{Pos2, Rect, RichText, Sense, Stroke, Ui, UiBuilder, Vec2, vec2};
 use mico_graph::{Endpoint, Graph, Node, NodeKind, VocoderSettings};
 use mico_ipc::{MeterPair, NodePatch, Request};
 
-use super::{TITLE_H, WIDTH_RANGE, resizable, width_of};
+use super::{MoveGesture, TITLE_H, WIDTH_RANGE, resizable, width_of};
 use crate::app::MicoApp;
 use crate::icons::Icon;
 use crate::theme::{self, Category};
@@ -351,6 +351,9 @@ impl MicoApp {
         if self.patch.pan.is_some() {
             return;
         }
+        if title.drag_started_by(primary) {
+            self.patch.move_gesture = None;
+        }
         if title.drag_started_by(primary) && !selected && !shift {
             self.patch.selected = [id.clone()].into();
             self.patch.cable = None;
@@ -372,7 +375,7 @@ impl MicoApp {
                 Some(id.clone())
             };
             if let Some(grabbed) = grabbed {
-                self.move_modules(&grabbed, title.drag_delta(), &positions);
+                self.move_modules(&grabbed, title.drag_delta(), &positions, MoveGesture::Drag);
             }
         }
         if title.drag_stopped_by(primary) {
@@ -381,6 +384,7 @@ impl MicoApp {
             if self.patch.moving.take().as_deref() == Some(&id) {
                 self.drop_on_cable(graph, &id);
             }
+            self.patch.move_gesture = None;
         }
         if title.clicked() {
             if shift {

@@ -137,7 +137,8 @@ disconnect, delete, or open its own view or editor.
 list covers inputs, soundboards, every installed plugin (as many instances as you like),
 utilities (**Adder**, **Mixer** with a meter per input, **Gain**, **Pan**, **Meter**, **Note**, **Vocoder**, **LFO**,
 **Envelope Follower**) and outputs. The module follows your pointer until you click or
-press **Enter** to place it. Move over a compatible cable to preview insertion, or start
+press **Enter** to place it. Move to the edge of the canvas to pan while placing it.
+Move over a compatible cable to preview insertion, or start
 from **+** on a cable to keep it attached while placing the module. **Esc** cancels.
 Drop a new cable on empty space to choose a compatible module for its free end.
 
@@ -162,13 +163,16 @@ the white point sideways to skew the wave, Shift+drag to shift its phase. A dott
 the module it moves, and the control itself is locked there ("moved by LFO") and shows the
 moving value; turned off, the control goes back to its own value.
 
-Drag from a free port or click two ports to connect them. Incompatible modules dim.
-Drag from an output to create another connection. Pull a connected input to move its cable.
+Drag from a port onto a compatible module or jack to connect it. You can also click the
+port, then the destination. Incompatible modules dim. Drag from an output to create
+another connection. Pull a connected input to move its cable, or drop it back on the
+original module to keep the connection. A Meter adds its connected inputs together.
 Connect a Meter to the tap on Mico Mic or a playback output to inspect its mix after gain and before limiting.
 Select a cable to reveal its fixed controls. Click the trash icon
 to remove it, or right-click a port to disconnect all cables on that side of the port.
 Move an unconnected effect over a cable to see the new route before dropping it.
-Changes apply live. **Ctrl+Z** undoes and **Ctrl+Y** (or **Ctrl+Shift+Z**) redoes.
+Changes apply live. **Ctrl+Z** undoes and **Ctrl+Y** (or **Ctrl+Shift+Z**) redoes
+both wiring and moves. Repeated arrow-key moves in quick succession form one undo step.
 
 | On the patch | |
 |---|---|

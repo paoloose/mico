@@ -23,6 +23,18 @@ use crate::desktop::NodePos;
 
 /// Undo steps kept.
 const HISTORY: usize = 100;
+const NUDGE_DEBOUNCE: f64 = 0.35;
+
+struct HistoryEntry {
+    graph: Option<Graph>,
+    positions: BTreeMap<String, NodePos>,
+}
+
+#[derive(Clone, Copy)]
+enum MoveGesture {
+    Drag,
+    Nudge(f64),
+}
 /// All cards have resizable edges. Compact adders are drawn as circles.
 pub(crate) fn resizable(kind: &NodeKind) -> bool {
     !is_element(kind)
@@ -109,8 +121,10 @@ pub(crate) struct Patch {
     pub(crate) live: Option<GraphInfo>,
     /// What the canvas shows: `live`, or an edit on its way to the daemon.
     pub(crate) graph: Option<Graph>,
-    undo: Vec<Graph>,
-    redo: Vec<Graph>,
+    undo: Vec<HistoryEntry>,
+    redo: Vec<HistoryEntry>,
+    move_gesture: Option<MoveGesture>,
+    meter_warning_dismissed: bool,
     /// An `apply_graph` is waiting for its reply.
     pub(crate) applying: bool,
     /// A structural edit made while another was applying: sent when it lands.
@@ -193,6 +207,8 @@ impl Default for Patch {
             graph: None,
             undo: Vec::new(),
             redo: Vec::new(),
+            move_gesture: None,
+            meter_warning_dismissed: false,
             applying: false,
             queued: false,
             base: None,
@@ -227,6 +243,15 @@ impl Default for Patch {
             snap_graph: None,
             to_screen: egui::emath::TSTransform::IDENTITY,
         }
+    }
+}
+
+impl crate::app::MicoApp {
+    pub(crate) fn step_patch(&mut self, back: bool) {
+        for request in self.patch.step(back, &mut self.desktop.routing) {
+            self.link.send(request);
+        }
+        self.save_desktop();
     }
 }
 
@@ -318,11 +343,58 @@ impl Patch {
     }
 
     fn push_undo(&mut self, g: Graph) {
-        self.undo.push(g);
+        self.push_history(HistoryEntry {
+            graph: Some(g),
+            positions: BTreeMap::new(),
+        });
+        self.move_gesture = None;
+    }
+
+    fn push_history(&mut self, entry: HistoryEntry) {
+        self.undo.push(entry);
         if self.undo.len() > HISTORY {
             self.undo.remove(0);
         }
         self.redo.clear();
+    }
+
+    fn record_move(&mut self, before: BTreeMap<String, NodePos>, gesture: MoveGesture) {
+        let continuous = match (self.move_gesture, gesture) {
+            (Some(MoveGesture::Drag), MoveGesture::Drag) => true,
+            (Some(MoveGesture::Nudge(last)), MoveGesture::Nudge(now)) => {
+                now - last <= NUDGE_DEBOUNCE
+            }
+            _ => false,
+        };
+        if !continuous
+            || !self
+                .undo
+                .last()
+                .is_some_and(|entry| entry.positions.keys().eq(before.keys()))
+        {
+            self.push_history(HistoryEntry {
+                graph: None,
+                positions: before,
+            });
+        }
+        self.move_gesture = Some(gesture);
+        self.gesture = false;
+    }
+
+    /// A cable insertion and the drag that placed the module are one edit.
+    fn insert_after_move(&mut self, id: &str, next: Graph) -> Option<Request> {
+        if matches!(self.move_gesture, Some(MoveGesture::Drag))
+            && let Some(entry) = self
+                .undo
+                .last_mut()
+                .filter(|e| e.positions.contains_key(id))
+        {
+            entry.graph = self.graph.replace(next);
+            self.gesture = false;
+            self.send_structure()
+        } else {
+            self.edit(|g| *g = next)
+        }
     }
 
     /// The `apply_graph` for what the canvas shows (or queues it behind the one in flight).
@@ -405,18 +477,37 @@ impl Patch {
         self.gesture = false;
     }
 
-    /// Undo or redo: restores a graph and returns the requests that make the daemon agree.
-    pub(crate) fn step(&mut self, back: bool) -> Vec<Request> {
+    /// Undo or redo a graph edit or a local move in the order they happened.
+    fn step(&mut self, back: bool, routing: &mut BTreeMap<String, NodePos>) -> Vec<Request> {
         let (from, to) = if back {
             (&mut self.undo, &mut self.redo)
         } else {
             (&mut self.redo, &mut self.undo)
         };
-        let (Some(target), Some(current)) = (from.pop(), self.graph.clone()) else {
+        let Some(entry) = from.pop() else {
             return Vec::new();
         };
-        to.push(current.clone());
         self.gesture = false;
+        self.move_gesture = None;
+        let positions = entry
+            .positions
+            .into_iter()
+            .map(|(id, at)| {
+                let was = routing
+                    .insert(id.clone(), at)
+                    .or_else(|| self.positions.get(&id).map(|p| NodePos { x: p.x, y: p.y }))
+                    .unwrap_or(at);
+                (id, was)
+            })
+            .collect();
+        let current = entry.graph.as_ref().and(self.graph.as_ref()).cloned();
+        to.push(HistoryEntry {
+            graph: current.clone(),
+            positions,
+        });
+        let (Some(current), Some(target)) = (current, entry.graph) else {
+            return Vec::new();
+        };
         self.graph = Some(target.clone());
         self.forget_missing();
         restore(&current, &target, |g| {
@@ -862,7 +953,7 @@ mod tests {
         let r = p.snapshot(
             GraphInfo {
                 graph: {
-                    let mut g = p.undo.last().unwrap().clone();
+                    let mut g = p.undo.last().unwrap().graph.clone().unwrap();
                     g.add_node(NodeKind::gain());
                     g.revision = 2;
                     g
@@ -884,7 +975,7 @@ mod tests {
         assert_eq!(base_revision, 2);
         assert!(graph.links.is_empty());
         applied(&mut p);
-        let undo = p.step(true);
+        let undo = p.step(true, &mut BTreeMap::new());
         assert!(
             matches!(&undo[..], [Request::ApplyGraph { graph, .. }] if !graph.links.is_empty())
         );
@@ -905,7 +996,7 @@ mod tests {
         }
         p.end_gesture();
         assert_eq!(p.undo.len(), 1);
-        let undo = p.step(true);
+        let undo = p.step(true, &mut BTreeMap::new());
         assert_eq!(
             undo,
             vec![Request::SetNode {
@@ -920,7 +1011,7 @@ mod tests {
             p.graph().unwrap().node("mic").unwrap().kind.gain_db(),
             Some(0.0)
         );
-        let redo = p.step(false);
+        let redo = p.step(false, &mut BTreeMap::new());
         assert!(matches!(&redo[..], [Request::SetNode { .. }]));
     }
 

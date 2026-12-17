@@ -234,7 +234,11 @@ impl Wire {
             {
                 continue;
             }
-            if !g.links.iter().any(|l| l.from == *a && l.to == *b) {
+            if !g
+                .links
+                .iter()
+                .any(|l| self.moved.as_ref() != Some(&l.id) && l.from == *a && l.to == *b)
+            {
                 targets.insert(p.end.clone());
             }
         }
@@ -247,7 +251,10 @@ impl Wire {
         } else {
             (&self.from, target)
         };
-        if g.links.iter().any(|l| l.from == *from && l.to == *to) {
+        if g.links
+            .iter()
+            .any(|l| self.moved.as_ref() != Some(&l.id) && l.from == *from && l.to == *to)
+        {
             return None;
         }
         let mut next = g.clone();

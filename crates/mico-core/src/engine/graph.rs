@@ -704,7 +704,15 @@ pub fn compile_with_tap(
                 let from = inputs.len();
                 let mut mix_max = 0;
                 for l in g.links_to(&node.id) {
-                    let inp = input_of(l, &out_buf);
+                    // A Meter with several inputs gets a hidden Mixer.
+                    let inp = input_of(
+                        l,
+                        if l.from.port == "tap" {
+                            &taps
+                        } else {
+                            &out_buf
+                        },
+                    );
                     mix_max = mix_max.max(max_lat[inp.src]);
                     inputs.push(inp);
                     input_meters.push((l.id.clone(), MeterBank::default()));

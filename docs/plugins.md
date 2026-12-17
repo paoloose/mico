@@ -54,9 +54,10 @@ your processed voice.
 A missing pick says *not installed · how to install*; picks with a reviewed build install
 with one click. **Plugin library** in the toolbar (or Settings) opens a window with every
 plugin in the registry: search it, filter by kind, and install, update or remove plugins. It
-reads the registry from GitHub through the `mico` command, so it shows the same list and
-status as `mico plugin catalog`, and it falls back to the copy built into Mico when GitHub
-cannot be reached. Presets, where available, are listed as *Plugin · Preset* and add the effect
+reads the registry from GitHub through the `mico` command and falls back to the copy built into
+Mico when GitHub cannot be reached. It also checks which plugins the audio server can find.
+Use **Refresh** after installing a plugin through a package manager or copying it into a
+scanned folder. Presets, where available, are listed as *Plugin · Preset* and add the effect
 with those settings.
 
 To browse and install from a terminal (no daemon needed):
@@ -77,8 +78,8 @@ Mico) and caches it in Mico's cache directory, where a running Mico reads it too
 comes from Mico's release, or from the publisher's identical original if that fails, and its
 SHA-256 must match the index. Only the reviewed files are extracted, and the plugin replaces
 the old one in one step. Everything runs inside `mico`, with no other tools needed. A
-running Mico picks up the new plugin by itself. Plugins that cannot be redistributed, such
-as LSP Compressor Mono, show their package command instead.
+running Mico picks up the new plugin by itself. Plugins distributed through external
+channels, such as LSP Compressor Mono, show installation instructions until Mico detects them.
 
 Linux CLAP, LV2, and LADSPA plugins you use with Carla can appear here too. Mico scans
 the same plugin files in the standard directories. If Carla uses a custom plugin

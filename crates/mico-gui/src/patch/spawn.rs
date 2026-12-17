@@ -380,7 +380,7 @@ impl MicoApp {
             "Modulation",
             "Utilities",
         ];
-        // Keep the category rail stable during a global search.
+        // Keep categories available during a global search.
         let available: Vec<_> = sections
             .into_iter()
             .filter(|c| *c == "Favorites" || entries.iter().any(|e| e.category() == *c))
@@ -416,13 +416,11 @@ impl MicoApp {
         spawn.highlighted = spawn.highlighted.filter(|&i| i < entries.len());
         let mut chosen = None;
         let mut close = false;
-        // A fixed size that fits the window: the list never shrinks to what an earlier search
-        // or a spot near the bottom left it (the area remembers its last size).
         let screen = ctx.content_rect();
-        let width = (screen.width() - 26.).min(570.);
-        let narrow = width < 490.;
-        let head = if narrow { 144. } else { 115. };
-        let list_h = (screen.height() - head - 16.0).clamp(120.0, 420.0);
+        let width = (screen.width() - 26.).min(438.);
+        let head = if width < 380. { 154. } else { 126. };
+        let results_h = entries.len() as f32 * 32.;
+        let list_h = results_h.clamp(32., (screen.height() - head - 16.).clamp(32., 224.));
         let at = egui::pos2(
             spawn
                 .screen
@@ -446,6 +444,7 @@ impl MicoApp {
                     .inner_margin(6)
                     .show(ui, |ui| {
                         ui.set_width(width);
+                        ui.spacing_mut().item_spacing.y = 3.;
                         let title = match (&spawn.wire, &spawn.on_cable) {
                             (Some(_), _) => "Add and connect",
                             (_, Some(_)) => "Insert on cable",
@@ -493,90 +492,45 @@ impl MicoApp {
                         if self.fx.plugins.as_ref().is_some_and(|l| l.scanning) {
                             ui.label(RichText::new("Looking for plugins…").color(theme::DIM));
                         }
-                        if narrow {
-                            egui::ComboBox::from_id_salt("sections")
-                                .selected_text(spawn.category)
-                                .show_ui(ui, |ui| {
-                                    for c in &available {
-                                        if ui
-                                            .selectable_value(&mut spawn.category, *c, *c)
-                                            .clicked()
-                                        {
-                                            spawn.query.clear();
-                                            spawn.highlighted = None;
-                                            spawn.focus = true;
-                                        }
-                                    }
-                                });
-                        }
-                        ui.horizontal_top(|ui| {
-                            if !narrow {
-                                ui.allocate_ui_with_layout(
-                                    egui::vec2(130., list_h),
-                                    egui::Layout::top_down(egui::Align::Min),
-                                    |ui| {
-                                        egui::ScrollArea::vertical()
-                                            .id_salt("categories")
-                                            .max_height(list_h)
-                                            .show(ui, |ui| {
-                                                for c in &available {
-                                                    if ui
-                                                        .add_sized(
-                                                            [124., 27.],
-                                                            egui::Button::selectable(
-                                                                spawn.category == *c
-                                                                    && q.is_empty(),
-                                                                *c,
-                                                            ),
-                                                        )
-                                                        .clicked()
-                                                    {
-                                                        spawn.category = c;
-                                                        spawn.query.clear();
-                                                        spawn.highlighted = None;
-                                                        spawn.focus = true;
-                                                    }
-                                                }
-                                            });
-                                    },
-                                );
+                        ui.horizontal_wrapped(|ui| {
+                            for c in &available {
+                                if ui
+                                    .selectable_label(spawn.category == *c && q.is_empty(), *c)
+                                    .clicked()
+                                {
+                                    spawn.category = c;
+                                    spawn.query.clear();
+                                    spawn.highlighted = None;
+                                    spawn.focus = true;
+                                }
                             }
-                            ui.vertical(|ui| {
-                                ui.set_width(ui.available_width());
-                                egui::ScrollArea::vertical()
-                                    .id_salt(("results", spawn.category, &q))
-                                    .min_scrolled_height(list_h)
-                                    .max_height(list_h)
-                                    .auto_shrink([false, false])
-                                    .show(ui, |ui| {
-                                        let reveal = std::mem::take(&mut spawn.reveal);
-                                        for (i, e) in entries.iter().enumerate() {
-                                            let highlighted = Some(i) == spawn.highlighted;
-                                            let row = self.module_choice(ui, e, highlighted);
-                                            if highlighted && reveal {
-                                                // only when the keyboard moved it: the wheel scrolls freely
-                                                row.scroll_to_me(None);
-                                            }
-                                            if row.clicked() {
-                                                chosen = Some(i);
-                                            }
-                                        }
-                                        if entries.is_empty() {
-                                            ui.label(
-                                                RichText::new(
-                                                    if q.is_empty() && spawn.category == "Favorites"
-                                                    {
-                                                        "Star a module to keep it here."
-                                                    } else {
-                                                        "Nothing matches."
-                                                    },
-                                                )
-                                                .color(theme::DIM),
-                                            );
-                                        }
-                                    });
-                            });
                         });
+                        ui.separator();
+                        egui::ScrollArea::vertical()
+                            .id_salt(("results", spawn.category, &q))
+                            .max_height(list_h)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                let reveal = std::mem::take(&mut spawn.reveal);
+                                for (i, e) in entries.iter().enumerate() {
+                                    let highlighted = Some(i) == spawn.highlighted;
+                                    let row = self.module_choice(ui, e, highlighted);
+                                    if highlighted && reveal {
+                                        row.scroll_to_me(None);
+                                    }
+                                    if row.clicked() {
+                                        chosen = Some(i);
+                                    }
+                                }
+                                if entries.is_empty() {
+                                    let message = if q.is_empty() && spawn.category == "Favorites" {
+                                        "Star a module to keep it here."
+                                    } else {
+                                        "Nothing matches."
+                                    };
+                                    ui.colored_label(theme::DIM, message);
+                                }
+                            });
                         ui.separator();
                         if ui.button("Browse plugin library…").clicked() {
                             self.open_library(ctx);
@@ -599,7 +553,7 @@ impl MicoApp {
     fn module_choice(&mut self, ui: &mut Ui, e: &Entry, highlighted: bool) -> egui::Response {
         ui.push_id(e.key(), |ui| {
             let (bounds, _) =
-                ui.allocate_exact_size(egui::vec2(ui.available_width(), 34.), egui::Sense::hover());
+                ui.allocate_exact_size(egui::vec2(ui.available_width(), 29.), egui::Sense::hover());
             let active = highlighted || ui.rect_contains_pointer(bounds);
             if active {
                 ui.painter()
@@ -656,11 +610,11 @@ impl MicoApp {
                     }
                     let available = ui.available_width();
                     let detail = e.detail();
-                    let secondary = (available * 0.48).min(165.);
+                    let secondary = (available * 0.38).min(130.);
                     ui.allocate_ui_with_layout(
                         egui::vec2(
                             (available - secondary - ui.spacing().item_spacing.x).max(1.),
-                            32.,
+                            28.,
                         ),
                         egui::Layout::left_to_right(egui::Align::Center),
                         |ui| {
@@ -754,6 +708,7 @@ impl MicoApp {
         self.patch.placing = Some(Placement {
             node,
             at: spawn.at,
+            dragging: false,
             wire: spawn.wire.clone(),
             on_cable: spawn.on_cable.clone(),
         });
@@ -792,6 +747,7 @@ pub(super) struct Placement {
     pub at: Pos2,
     pub wire: Option<Wire>,
     pub on_cable: Option<String>,
+    pub dragging: bool,
 }
 
 impl Placement {

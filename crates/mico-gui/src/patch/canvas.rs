@@ -15,7 +15,7 @@ use egui::emath::TSTransform;
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 use mico_graph::{Endpoint, Graph, NodeKind};
 
-use super::{PORT_STEP, Spawn, Wire, layout, width_of};
+use super::{MoveGesture, PORT_STEP, Spawn, Wire, layout, width_of};
 use crate::app::MicoApp;
 use crate::desktop::NodePos;
 use crate::theme;
@@ -169,6 +169,21 @@ impl MicoApp {
             self.patch.rects.is_empty() && !graph.nodes.is_empty() && self.patch.view == Rect::ZERO;
         let mut view = self.patch.view;
         let space = ui.input(|i| i.key_down(egui::Key::Space)) && !ui.ctx().text_edit_focused();
+        if !self.patch.meter_warning_dismissed
+            && graph.nodes.iter().any(|n| {
+                matches!(n.kind, NodeKind::Meter { .. }) && graph.links_to(&n.id).nth(1).is_some()
+            })
+        {
+            ui.horizontal_wrapped(|ui| {
+                ui.colored_label(theme::WARN, "The Meter adds its inputs together.");
+                if crate::icons::Icon::Close
+                    .button(ui, "Dismiss Meter warning")
+                    .clicked()
+                {
+                    self.patch.meter_warning_dismissed = true;
+                }
+            });
+        }
         let canvas_rect = ui.available_rect_before_wrap();
         ui.painter().rect_filled(canvas_rect, 0.0, theme::CANVAS);
         let middle = egui::PointerButton::Middle;
@@ -204,6 +219,41 @@ impl MicoApp {
         let mut ports: Vec<Port> = Vec::new();
 
         let placing = self.patch.placing.is_some();
+        let mut placement_pointer = None;
+        if !panning && let Some(pending) = &mut self.patch.placing {
+            let primary = egui::PointerButton::Primary;
+            let (pressed, released, dt) = ui.input(|i| {
+                (
+                    i.pointer.button_pressed(primary),
+                    i.pointer.button_released(primary),
+                    i.stable_dt.min(0.05),
+                )
+            });
+            if pressed {
+                pending.dragging = pos.is_some_and(|at| canvas_rect.contains(at));
+            }
+            let window = ui.ctx().content_rect().shrink(1.);
+            placement_pointer = pos.filter(|at| {
+                pending.dragging || canvas_rect.expand(16.).contains(*at) || !window.contains(*at)
+            });
+            if !released
+                && let Some(at) = placement_pointer
+                && view != Rect::ZERO
+            {
+                let edge = 32_f32
+                    .min(canvas_rect.width() * 0.25)
+                    .min(canvas_rect.height() * 0.25);
+                if edge > 0. {
+                    let inner = canvas_rect.shrink(edge);
+                    let pan =
+                        ((at - inner.clamp(at)) / edge).clamp(Vec2::splat(-1.), Vec2::splat(1.));
+                    if pan != Vec2::ZERO {
+                        view = view.translate(pan * (520. * dt / self.patch.to_screen.scaling));
+                        ui.ctx().request_repaint();
+                    }
+                }
+            }
+        }
         let mut proposed = None;
         let response = scene.show(ui, &mut view, |ui| {
             to_screen = ui
@@ -266,8 +316,11 @@ impl MicoApp {
             let mut ghost = None;
             let mut shown = &graph;
             let mut shown_positions = positions.clone();
-            if let Some(pending) = &self.patch.placing {
-                let at = cursor.unwrap_or(pending.at);
+            if let Some(pending) = &mut self.patch.placing {
+                if let Some(pointer) = placement_pointer {
+                    pending.at = to_screen.inverse() * canvas_rect.clamp(pointer);
+                }
+                let at = pending.at;
                 let w = width_of(&self.desktop.widths, &pending.node);
                 let top = if super::is_element(&pending.node.kind) {
                     super::ELEMENT * 0.5
@@ -343,6 +396,23 @@ impl MicoApp {
                         }
                     } else {
                         self.module(ui, shown, node, *p);
+                        if !self.patch.wire_dragging
+                            && let Some(targets) = &targets
+                            && targets.iter().any(|end| end.node == node.id)
+                            && ui
+                                .interact(
+                                    self.patch.rects[&node.id],
+                                    ui.scope_id().with(("wire-drop", &node.id)),
+                                    Sense::click(),
+                                )
+                                .clicked()
+                            && let Some(target) = cursor.and_then(|c| {
+                                self.drop_target(shown, &ports, targets, c, to_screen.scaling)
+                            })
+                            && let Some(wire) = self.patch.wire.take()
+                        {
+                            self.connect_ports(&wire, target);
+                        }
                         self.port_widgets(ui, shown, node, &ports, targets.as_ref());
                     }
                 }
@@ -427,10 +497,12 @@ impl MicoApp {
                     .pointer
                     .interact_pos()
                     .is_some_and(|p| canvas_rect.contains(p));
+                let dragging = self.patch.placing.as_ref().is_some_and(|p| p.dragging);
                 (
                     i.key_pressed(egui::Key::Escape) || i.pointer.secondary_clicked(),
                     i.key_pressed(egui::Key::Enter)
-                        || (inside && i.pointer.button_released(egui::PointerButton::Primary)),
+                        || ((inside || dragging)
+                            && i.pointer.button_released(egui::PointerButton::Primary)),
                 )
             });
             if cancel || proposed.is_none() {
@@ -440,7 +512,12 @@ impl MicoApp {
                     self.toast("Cannot place this module here");
                 }
             } else if commit && let Some((next, at)) = proposed {
+                self.desktop.patch_view = Some([view.min.x, view.min.y, view.max.x, view.max.y]);
                 self.place(next, at);
+            }
+            if cancel {
+                self.desktop.patch_view = Some([view.min.x, view.min.y, view.max.x, view.max.y]);
+                self.save_desktop();
             }
             return;
         }
@@ -500,12 +577,12 @@ impl MicoApp {
             && self.patch.wire_dragging
         {
             self.patch.wire_dragging = false;
-            if let Some(p) = pointer {
+            if let Some(p) = pointer.filter(|p| canvas_rect.contains(*p)) {
                 let c = to_canvas * p;
-                match self.drop_target(&graph, &ports, c, to_screen.scaling) {
+                let targets = wire.targets(&graph, &ports);
+                match self.drop_target(&graph, &ports, &targets, c, to_screen.scaling) {
                     Some(target) => self.connect_ports(&wire, target),
                     None if wire.moved.is_none()
-                        && canvas_rect.contains(p)
                         && !self.patch.rects.values().any(|r| r.contains(c)) =>
                     {
                         let mut spawn = Spawn::new(c, p);
@@ -933,7 +1010,7 @@ impl MicoApp {
                 continue;
             }
             // On a wired meter, pull the plug to move its cable, or pull
-            // the socket itself to select a different source.
+            // the socket itself to add another source.
             if r.drag_started_by(egui::PointerButton::Primary) {
                 let tr = ui
                     .ctx()
@@ -970,7 +1047,7 @@ impl MicoApp {
             let hint = if p.end.port == "tap" {
                 "Connect a Meter to the output mix"
             } else if wired && matches!(node.kind, NodeKind::Meter { .. }) {
-                "Drag the socket to change source · Drag the plug to move the cable"
+                "Drag the socket to add a source · Drag the plug to move the cable"
             } else if p.output && wired {
                 "Drag to add a connection · Right-click to disconnect"
             } else if wired {
@@ -994,6 +1071,9 @@ impl MicoApp {
         else {
             return;
         };
+        if self.patch.graph() == Some(&next) {
+            return;
+        }
         self.pin_layout();
         self.save_desktop();
         let req = self.patch.edit(|g| *g = next);
@@ -1004,22 +1084,39 @@ impl MicoApp {
         &self,
         graph: &Graph,
         ports: &'a [Port],
+        targets: &HashSet<Endpoint>,
         c: Pos2,
         zoom: f32,
     ) -> Option<&'a Port> {
-        ports
+        let nearest =
+            |a: &&Port, b: &&Port| a.center.distance_sq(c).total_cmp(&b.center.distance_sq(c));
+        let wire = self.patch.wire.as_ref()?;
+        let visible =
+            |q: &&Port| q.output == wire.reversed && !self.port_covered(graph, q, q.center);
+        // An explicit jack takes precedence over the card, including when
+        // that jack cannot take the cable.
+        if let Some(jack) = ports
             .iter()
             .rev()
+            .filter(visible)
             .filter(|q| {
-                self.patch
-                    .wire
-                    .as_ref()
-                    .is_none_or(|w| w.reversed == q.output)
-                    && q.center.distance(c) < (13. / zoom).clamp(9., 32.)
+                q.center.distance(c) < (13. / zoom).clamp(9., 32.)
                     && !self.port_covered(graph, q, c)
-                    && !self.port_covered(graph, q, q.center)
             })
-            .min_by(|a, b| a.center.distance_sq(c).total_cmp(&b.center.distance_sq(c)))
+            .min_by(nearest)
+        {
+            return targets.contains(&jack.end).then_some(jack);
+        }
+        let card = graph
+            .nodes
+            .iter()
+            .rev()
+            .find(|n| self.patch.rects.get(&n.id).is_some_and(|r| r.contains(c)))?;
+        ports
+            .iter()
+            .filter(visible)
+            .filter(|q| q.end.node == card.id && targets.contains(&q.end))
+            .min_by(nearest)
     }
 
     fn paint_wire(
@@ -1046,9 +1143,16 @@ impl MicoApp {
         else {
             return;
         };
-        let end = self
-            .drop_target(graph, ports, c, tr.scaling)
-            .filter(|p| targets.is_some_and(|t| t.contains(&p.end)));
+        let end =
+            targets.and_then(|targets| self.drop_target(graph, ports, targets, c, tr.scaling));
+        let end = end.map(|target| {
+            w.moved
+                .as_deref()
+                .and_then(|id| graph.link(id))
+                .and_then(|link| Port::for_link(ports, link, w.reversed))
+                .filter(|original| original.end == target.end)
+                .unwrap_or(target)
+        });
         let curve = if let Some(target) = end {
             ui.painter().circle_stroke(
                 target.center,
@@ -1224,7 +1328,12 @@ impl MicoApp {
         if nudge != Vec2::ZERO
             && let Some(first) = self.patch.selected.iter().next().cloned()
         {
-            self.move_modules(&first, nudge, positions);
+            self.move_modules(
+                &first,
+                nudge,
+                positions,
+                MoveGesture::Nudge(ui.input(|i| i.time)),
+            );
             self.save_desktop();
         }
         let (undo, redo, delete, dup, home, typed, esc) = ui.input(|i| {
@@ -1249,9 +1358,7 @@ impl MicoApp {
             )
         });
         if undo || redo {
-            for r in self.patch.step(undo) {
-                self.link.send(r);
-            }
+            self.step_patch(undo);
         }
         if esc {
             self.patch.wire = None;
@@ -1434,17 +1541,22 @@ impl MicoApp {
     }
 
     /// Moves module `id` (and the rest of the selection with it) by `delta`.
-    pub(crate) fn move_modules(
+    pub(super) fn move_modules(
         &mut self,
         id: &str,
         delta: Vec2,
         positions: &HashMap<String, Pos2>,
+        gesture: MoveGesture,
     ) {
+        if delta == Vec2::ZERO {
+            return;
+        }
         let ids: Vec<String> = if self.patch.selected.contains(id) {
             self.patch.selected.iter().cloned().collect()
         } else {
             vec![id.to_string()]
         };
+        let mut before = std::collections::BTreeMap::new();
         for id in ids {
             // copies made this frame are only in the saved layout so far
             let Some(mut at) = self
@@ -1456,9 +1568,15 @@ impl MicoApp {
             else {
                 continue;
             };
+            before.insert(id.clone(), at);
             at.x += delta.x;
             at.y += delta.y;
             self.desktop.routing.insert(id, at);
+        }
+        // Duplicating already has its own undo step. Redo brings the copies
+        // back at their final positions.
+        if !before.is_empty() && !self.patch.dragging_copies {
+            self.patch.record_move(before, gesture);
         }
     }
 
@@ -1484,7 +1602,7 @@ impl MicoApp {
         }
         self.pin_layout();
         self.save_desktop();
-        if let Some(req) = self.patch.edit(|g| *g = after) {
+        if let Some(req) = self.patch.insert_after_move(id, after) {
             self.link.send(req);
         }
     }
@@ -1753,6 +1871,7 @@ mod tests {
             wire: None,
             on_cable: None,
             at: Pos2::ZERO,
+            dragging: false,
         };
         let mut wrong = pending.clone();
         wrong.node.kind = NodeKind::Keyboard;
@@ -1795,7 +1914,7 @@ mod tests {
     }
 
     #[test]
-    fn dragging_a_new_module_away_from_its_press_lands_it_on_release() {
+    fn dragging_a_new_module_past_the_canvas_edge_pans_and_lands_it_on_release() {
         use super::super::spawn::Placement;
         let (mut app, mut g, id) = fixture();
         let node = g.remove_node(&id).unwrap();
@@ -1805,16 +1924,23 @@ mod tests {
             .build_ui_state(|ui, app: &mut MicoApp| app.patch_view(ui), app);
         h.run_steps(4);
         let start = pos2(140., 140.);
-        let end = pos2(560., 420.);
+        let end = pos2(1020., 420.);
         h.state_mut().patch.placing = Some(Placement {
             node,
             wire: None,
             on_cable: None,
             at: start,
+            dragging: false,
         });
         h.hover_at(start);
         h.run_steps(3);
         assert!(h.state().patch.placing.is_some());
+        let before = h.state().patch.view;
+        h.hover_at(end);
+        h.run_steps(2);
+        assert!(h.state().patch.view.min.x > before.min.x);
+        h.hover_at(start);
+        h.run_steps(1);
         h.event(egui::Event::PointerButton {
             pos: start,
             button: egui::PointerButton::Primary,
@@ -1822,8 +1948,14 @@ mod tests {
             modifiers: Default::default(),
         });
         h.run_steps(1);
+        let before = h.state().patch.view;
         h.hover_at(end);
         h.run_steps(2);
+        assert!(h.state().patch.view.min.x > before.min.x);
+        let at_edge = h.state().patch.placing.as_ref().unwrap().at;
+        h.event(egui::Event::PointerGone);
+        h.run_steps(3);
+        assert!(h.state().patch.placing.as_ref().unwrap().at.x >= at_edge.x);
         h.event(egui::Event::PointerButton {
             pos: end,
             button: egui::PointerButton::Primary,
@@ -1838,6 +1970,78 @@ mod tests {
         );
         assert!(patch.graph().unwrap().node(&id).is_some());
         assert!(patch.selected.contains(&id));
+    }
+
+    #[test]
+    fn a_cable_can_drop_on_a_module_body_and_return_to_its_original_jack() {
+        let (mut app, mut g, id) = fixture();
+        g.links.retain(|link| link.id != "board-call");
+        app.patch.graph = Some(g.clone());
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(vec2(1000., 660.))
+            .build_ui_state(|ui, app: &mut MicoApp| app.patch_view(ui), app);
+        h.run_steps(4);
+        let patch = &h.state().patch;
+        let ports = h.state().cables_and_ports_layout(&g, &patch.positions);
+        let link = g.link("mic-call").unwrap();
+        let jack = Port::for_link(&ports, link, false).unwrap();
+        let plug = patch.to_screen * (jack.center + jack.normal * PORT_R);
+        let body = patch.to_screen * patch.rects[&id].center();
+        let original = patch.to_screen * patch.rects[CALL].center();
+        for target in [original, body] {
+            h.hover_at(plug);
+            h.run_steps(2);
+            h.drag_at(plug);
+            h.run_steps(1);
+            h.hover_at(target);
+            h.run_steps(2);
+            let app = h.state();
+            let wire = app.patch.wire.as_ref().expect("cable in hand");
+            let targets = wire.targets(&g, &ports);
+            assert!(targets.contains(&link.to));
+            assert!(targets.contains(&Endpoint::new(&id, "in")));
+            h.drop_at(target);
+            h.run_steps(2);
+            if target == original {
+                assert_eq!(h.state().patch.graph(), Some(&g));
+                assert!(!h.state().patch.can_undo());
+            }
+        }
+        let next = h.state().patch.graph().unwrap();
+        assert_eq!(next.link("mic-call").unwrap().to.node, id);
+        assert!(h.state().patch.can_undo());
+    }
+
+    #[test]
+    fn repeated_nudges_undo_as_one_step_then_redo_without_touching_the_graph() {
+        let (app, graph, id) = fixture();
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(vec2(1000., 660.))
+            .with_step_dt(1. / 60.)
+            .build_ui_state(|ui, app: &mut MicoApp| app.patch_view(ui), app);
+        h.run_steps(4);
+        let start = h.state().patch.positions[&id];
+        h.state_mut().patch.selected.insert(id.clone());
+        for _ in 0..3 {
+            h.key_press(egui::Key::ArrowRight);
+            h.run_steps(1);
+        }
+        let end = start + vec2(30., 0.);
+        assert_eq!(h.state().patch.positions[&id], end);
+        h.run_steps(30);
+        h.key_press(egui::Key::ArrowRight);
+        h.run_steps(1);
+        assert_eq!(h.state().patch.positions[&id], end + vec2(10., 0.));
+        for (key, expected) in [
+            (egui::Key::Z, end),
+            (egui::Key::Z, start),
+            (egui::Key::Y, end),
+        ] {
+            h.key_press_modifiers(egui::Modifiers::COMMAND, key);
+            h.run_steps(2);
+            assert_eq!(h.state().patch.positions[&id], expected);
+            assert_eq!(h.state().patch.graph(), Some(&graph));
+        }
     }
 
     #[test]
@@ -1970,11 +2174,19 @@ mod tests {
         let patch = &h.state().patch;
         assert!(patch.moving.is_none());
         assert_eq!(patch.graph(), Some(&proposed));
-        for (other, position) in initial {
-            if other != id {
-                assert_eq!(patch.positions[&other], position);
+        for (other, position) in &initial {
+            if other != &id {
+                assert_eq!(patch.positions[other], *position);
             }
         }
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+        h.run_steps(2);
+        let patch = &h.state().patch;
+        assert_eq!(patch.positions[&id], initial[&id]);
+        assert_eq!(
+            patch.graph().unwrap().link("mic-call").unwrap().to.node,
+            CALL
+        );
     }
 
     #[test]

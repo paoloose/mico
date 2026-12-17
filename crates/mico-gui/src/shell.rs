@@ -155,17 +155,13 @@ impl MicoApp {
                 .add_enabled_ui(self.patch.can_redo(), |ui| Icon::Redo.button(ui, "Redo"))
                 .inner;
             if redo.clicked() {
-                for r in self.patch.step(false) {
-                    self.link.send(r);
-                }
+                self.step_patch(false);
             }
             let undo = ui
                 .add_enabled_ui(self.patch.can_undo(), |ui| Icon::Undo.button(ui, "Undo"))
                 .inner;
             if undo.clicked() {
-                for r in self.patch.step(true) {
-                    self.link.send(r);
-                }
+                self.step_patch(true);
             }
             ui.separator();
         }
