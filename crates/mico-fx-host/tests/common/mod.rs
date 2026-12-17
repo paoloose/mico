@@ -16,6 +16,8 @@ pub fn testplugins() -> PathBuf {
                 "mico-fx-testplugins",
                 "-p",
                 "mico-input-sensitivity",
+                "-p",
+                "mico-compressor",
             ])
             .current_dir(&root)
             .status()

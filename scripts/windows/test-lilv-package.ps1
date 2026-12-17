@@ -8,6 +8,13 @@ if (-not (Test-Path -LiteralPath $fxHost -PathType Leaf)) { throw "Missing effec
 if (-not (Test-Path -LiteralPath $lilv -PathType Leaf)) { throw "Missing bundled LV2 runtime: $lilv" }
 if ((Get-Item -LiteralPath $lilv).Length -lt 100KB) { throw "Bundled LV2 runtime is unexpectedly small: $lilv" }
 
+foreach ($effect in 'input-sensitivity','compressor','delay','voice','eq','noise') {
+    $plugin = Join-Path $AppDir "plugins/mico-$effect.clap"
+    $scan = & $fxHost --scan-file clap $plugin | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0 -or $scan.Ok.reference -notcontains "clap:site.paoloose.apps.mico.$effect" -or $scan.Ok[0].unsupported) {
+        throw "Bundled effect failed to scan: $effect"
+    }
+}
 $root = Join-Path $env:TEMP "mico-lilv-package-check-$PID"
 $bundle = Join-Path $root 'mico-installer-probe.lv2'
 $previousPath = $env:MICO_PLUGIN_PATH

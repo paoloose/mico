@@ -546,7 +546,7 @@ unsafe fn describe(plugin: *const clap_plugin, path: &Path) -> Described {
             {
                 meters.push(mico_ipc::MeterInfo {
                     key: pi.id.to_string(),
-                    name: cstr(pi.name.as_ptr()),
+                    name: cbuf(&pi.name),
                     min: pi.min_value as f32,
                     max: pi.max_value as f32,
                 });

@@ -177,3 +177,35 @@ fn a_clap_instrument_plays_several_notes_and_releases_them() {
     assert_eq!(peak(&run(&mut *e, &[0.0; 512]).0), 0.0, "all released");
     e.stop();
 }
+
+#[test]
+fn compressor_links_stereo_and_reports_auxiliary_gain_reduction() {
+    let path = common::testplugins().with_file_name(format!(
+        "{}mico_compressor{}",
+        std::env::consts::DLL_PREFIX,
+        std::env::consts::DLL_SUFFIX
+    ));
+    let mut effect = mico_fx_host::bridge::load(
+        "clap:site.paoloose.apps.mico.compressor",
+        path.to_str().unwrap(),
+        &[("10".into(), 1.), ("9".into(), 0.)].into(),
+    )
+    .unwrap();
+    assert_eq!(effect.info().sidechain_inputs, 2);
+    assert_eq!(effect.info().meters[0].name, "Gain reduction");
+    let mut l = [0.; 256];
+    let mut r = l;
+    let mut meters = [0.];
+    for _ in 0..48 {
+        effect.process_with_sidechain(
+            [&[0.1; 256], &[0.05; 256]],
+            Some([&[1.; 256], &[0.; 256]]),
+            [&mut l, &mut r],
+            &mut meters,
+        );
+    }
+    assert!((meters[0] - 18.).abs() < 0.03, "{meters:?}");
+    assert!((l[255] - 0.01259).abs() < 0.0001);
+    assert!((r[255] / l[255] - 0.5).abs() < 0.001);
+    effect.stop();
+}
