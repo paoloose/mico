@@ -91,11 +91,7 @@ impl MicoApp {
                             self.open_board(&board);
                         }
                     }
-                    4 => {
-                        if ui.button("Open Live Deck").clicked() {
-                            self.open_live_deck();
-                        }
-                    }
+                    4 if ui.button("Open Live Deck").clicked() => self.open_live_deck(),
                     _ => {}
                 }
                 ui.separator();

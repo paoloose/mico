@@ -1510,3 +1510,14 @@ fn toolbar_records_the_call_bus() {
         }
     }));
 }
+
+#[test]
+fn live_deck_moves_effects_in_the_running_graph() {
+    let mock = Mock::default();
+    let mut h = loaded(&mock, 0);
+    h.get_by_label("Live Deck").click();
+    h.run_steps(3);
+    h.get_by_label("Move Gate later").click_accesskit();
+    h.run_steps(3);
+    assert_eq!(mico_graph::mic_chain(&applied(&mock)).unwrap(), ["C", "B"]);
+}

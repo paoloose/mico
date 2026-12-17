@@ -699,6 +699,7 @@ impl DaemonLink for Fake {
                 peak: -14.0,
             },
             ports: [
+                (("meter-1", "in"), -12.0 + 3.0 * (t * 2.3).sin()),
                 (("browser", "out"), -19.0 + 5.0 * (t * 3.4).sin()),
                 (
                     (mico_graph::BOARD, "headphones"),

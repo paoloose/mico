@@ -85,9 +85,9 @@ Opening the window turns Mico on. Click the status at the bottom left for **Sess
 
 **Studio** is the starting workspace. Use **Add** to browse installed modules, star favorites or search for a sound by purpose. Select an audio cable and choose **+** to insert an effect. A module’s **Connect to…** menu offers compatible destinations.
 
-**Scenes** saves a named copy of the modules, connections, layout, player selections and board collections. Select a name to review it. **Go live** applies it after playback and recording stop. **Previous studio** keeps the setup you left. The main microphone and playback device choices stay global.
+**Scene: Default** shows which scene is live. A new scene starts with the microphone, soundboard, Mico Mic, playback and a meter. Choose **Copy current studio** to include the current modules, connections, layout, player selections and board collections. Select a name to review it. **Go live** applies it after playback and recording stop. **Previous studio** keeps the setup you left. The main microphone and playback device choices stay global.
 
-**Live Deck** opens compact controls for connected sources, processors and destinations in a separate window. It shares the same Scenes menu. **Mute voice** stops your microphone. **Mute output** on Mico Mic silences the call mix while local playback can continue. Add **Output** modules for other speakers or headphones. Each starts with **None** selected.
+**Live Deck** opens a mixer in a separate window. Select a channel to edit its controls. Drag an effect or use its arrows to change the order on a single audio path. Use Studio for branches. The queue combines active and paused sounds from all Soundboards and Players. **Mute voice** stops your microphone. **Mute output** on Mico Mic silences the call mix while local playback can continue. Add **Output** modules for other speakers or headphones. Each starts with **None** selected.
 
 New profiles open in Studio. Mico remembers the last workspace and board. Closing Settings does not change the saved workspace.
 
@@ -95,7 +95,8 @@ If you upgrade while Mico is running, the window checks the daemon’s protocol 
 showing controls. Choose **Restart audio server** when you are ready to interrupt audio.
 For a headless daemon, run `mico daemon restart` instead.
 
-Choose **••• → Record output** on a module to start recording.
+Choose **Record → Record Mico Mic** to hear your call mix before call-app processing.
+For another source, select it in **Record** or choose **••• → Record output** on the module.
 Pause, resume or stop from the timer strip on that module. Paused time is excluded from
 the take. Choose **Mico Mic** for the final call mix. Click **Stop**
 to listen through the playback device, pause or seek on the waveform. Mico stores the take in a temporary file until you discard it or close the window. Available storage determines the duration. Save before closing the window. **Save WAV**
@@ -167,7 +168,8 @@ Drag from a port onto a compatible module or jack to connect it. You can also cl
 port, then the destination. Incompatible modules dim. Drag from an output to create
 another connection. Pull a connected input to move its cable, or drop it back on the
 original module to keep the connection. A Meter adds its connected inputs together.
-Connect a Meter to the tap on Mico Mic or a playback output to inspect its mix after gain and before limiting.
+Use the Meter’s source dropdown to select or deselect signals. A dotted line shows each source.
+Choose Mico Mic or a playback output to inspect its mix after gain and before limiting.
 Select a cable to reveal its fixed controls. Click the trash icon
 to remove it, or right-click a port to disconnect all cables on that side of the port.
 Move an unconnected effect over a cable to see the new route before dropping it.

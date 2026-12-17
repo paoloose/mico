@@ -324,7 +324,7 @@ impl MicoApp {
     pub(crate) fn secondary_windows(&mut self, ctx: &egui::Context) {
         if self.running()
             && self.mix.detached
-            && native_window(ctx, "mix", "Live Deck — Mico", [600., 490.], |ui| {
+            && native_window(ctx, "mix", "Live Deck — Mico", [1040., 640.], |ui| {
                 self.controls_view(ui)
             })
         {

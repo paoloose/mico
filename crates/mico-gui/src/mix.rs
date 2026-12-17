@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 pub(crate) struct MixState {
     pub focus: Option<String>,
     pub detached: bool,
+    selected: Option<String>,
     sample: Option<Instant>,
 }
 impl MixState {
@@ -78,31 +79,111 @@ fn connected(g: &Graph, n: &Node) -> bool {
         .any(|dest| start == dest.id || g.links_from(start).any(|l| g.reaches(&l.from, &dest.id)))
 }
 
-// Preserve vendor ordering within each priority without sorting hundreds of
-// parameters or allocating new lowercase names on every frame.
-fn live_params(params: &[mico_ipc::ParamInfo]) -> [Option<usize>; 2] {
-    let mut chosen = [None; 2];
-    let mut count = 0;
-    for rank in 0..=2 {
-        for (i, p) in params.iter().enumerate() {
-            let matches = |words: &[&str]| words.iter().any(|s| s.eq_ignore_ascii_case(&p.name));
-            let priority = if matches(&["mix", "threshold", "pitch", "wet"]) {
-                0
-            } else if matches(&["formant", "feedback", "ratio", "delay", "reverb"]) {
-                1
-            } else {
-                2
+fn deck_panel(ui: &mut Ui, key: &str, w: f32, h: f32, body: impl FnOnce(&mut Ui)) {
+    ui.allocate_ui_with_layout(
+        egui::vec2(w, h),
+        egui::Layout::top_down(egui::Align::Min),
+        |ui| {
+            egui::Frame::new()
+                .fill(theme::CANVAS)
+                .corner_radius(8)
+                .inner_margin(10)
+                .show(ui, |ui| {
+                    ui.set_width(w - 20.);
+                    ui.set_height((h - 20.).max(1.));
+                    egui::ScrollArea::vertical()
+                        .id_salt(key)
+                        .auto_shrink([false, false])
+                        .show(ui, body);
+                });
+        },
+    );
+}
+
+struct DeckDrag(String);
+fn serial(n: &Node) -> bool {
+    !source(n)
+        && matches!(
+            n.kind,
+            NodeKind::Plugin { .. } | NodeKind::Gain { .. } | NodeKind::Pan { .. }
+        )
+}
+
+// Only exchange positions along a single audio path. Sidechains, note inputs,
+// modulation and analysis taps stay attached to their original processors.
+fn neighbor<'a>(g: &'a Graph, id: &str, up: bool) -> Option<&'a str> {
+    let (a, b) = if up {
+        let e = g
+            .links
+            .iter()
+            .find(|l| l.to.node == id && l.to.port == "in")?;
+        (g.node(&e.from.node)?, g.node(id)?)
+    } else {
+        let e = g.links.iter().find(|l| {
+            l.from.node == id && l.to.port == "in" && g.node(&l.to.node).is_some_and(serial)
+        })?;
+        (g.node(id)?, g.node(&e.to.node)?)
+    };
+    if !serial(a)
+        || !serial(b)
+        || g.links_to(&b.id).filter(|l| l.to.port == "in").count() != 1
+        || g.links_from(&a.id)
+            .filter(|l| {
+                l.to.port != "sidechain"
+                    && !g
+                        .node(&l.to.node)
+                        .is_some_and(|n| matches!(n.kind, NodeKind::Meter { .. }))
+            })
+            .count()
+            != 1
+    {
+        return None;
+    }
+    Some(if up { &a.id } else { &b.id })
+}
+
+fn reordered(g: &Graph, from: &str, to: &str) -> Option<Graph> {
+    if from == to {
+        return None;
+    }
+    let mut next = g.clone();
+    let up = [true, false].into_iter().find(|&up| {
+        let mut cursor = from;
+        for _ in 0..g.nodes.len() {
+            let Some(other) = neighbor(g, cursor, up) else {
+                break;
             };
-            if priority == rank {
-                chosen[count] = Some(i);
-                count += 1;
-                if count == 2 {
-                    return chosen;
-                }
+            if other == to {
+                return true;
             }
+            cursor = other;
+        }
+        false
+    })?;
+    for _ in 0..g.nodes.len() {
+        let other = neighbor(&next, from, up)?.to_owned();
+        let swap = |id: &mut String| {
+            if id == from {
+                *id = other.clone();
+            } else if *id == other {
+                *id = from.to_owned();
+            }
+        };
+        for link in &mut next.links {
+            if matches!(link.to.port.as_str(), "sidechain" | "notes")
+                || g.node(&link.to.node)
+                    .is_some_and(|n| matches!(n.kind, NodeKind::Meter { .. }))
+            {
+                continue;
+            }
+            swap(&mut link.from.node);
+            swap(&mut link.to.node);
+        }
+        if other == to {
+            return mico_graph::validate(&next).is_empty().then_some(next);
         }
     }
-    chosen
+    None
 }
 
 impl MicoApp {
@@ -162,222 +243,268 @@ impl MicoApp {
             ui.spinner();
             return;
         };
-        egui::Frame::new()
-            .fill(egui::Color32::from_rgb(9, 9, 11))
-            .inner_margin(8)
-            .show(ui, |ui| {
-                ui.set_min_size(ui.available_size());
-                ui.spacing_mut().item_spacing = egui::vec2(6., 4.);
-                ui.horizontal(|ui| {
-                    self.scenes_menu(ui);
-                    if g.boards().any(|b| !self.now_playing.ids(&b.id).is_empty())
-                        && Icon::Stop
-                            .mini(ui, "Stop all playback", theme::TEXT)
-                            .clicked()
-                    {
-                        self.link.send(Request::StopAll);
-                    }
-                });
-                let outputs: Vec<_> = destinations(&g).collect();
-                let inputs: Vec<_> = g
-                    .nodes
-                    .iter()
-                    .filter(|n| source(n) && connected(&g, n))
-                    .collect();
-                let processors: Vec<_> = g
-                    .order()
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|i| &g.nodes[i])
-                    .filter(|n| {
-                        matches!(
-                            n.kind,
-                            NodeKind::Plugin { .. }
-                                | NodeKind::Gain { .. }
-                                | NodeKind::Pan { .. }
-                                | NodeKind::Vocoder { .. }
-                                | NodeKind::Mix
-                        ) && !source(n)
-                            && connected(&g, n)
-                    })
-                    .collect();
-                egui::ScrollArea::vertical()
-                    .id_salt("deck-outputs")
-                    .max_height((ui.available_height() * 0.4).max(76.))
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| self.deck_group(ui, &g, "Outputs", &outputs));
-                egui::ScrollArea::vertical()
-                    .id_salt("deck-sources")
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        self.deck_group(ui, &g, "Sources", &inputs);
-                        self.deck_group(ui, &g, "Processing", &processors);
-                    });
-            });
-    }
-
-    fn deck_group(&mut self, ui: &mut Ui, graph: &Graph, title: &str, nodes: &[&Node]) {
-        if nodes.is_empty() {
-            return;
+        let inputs: Vec<_> = g
+            .nodes
+            .iter()
+            .filter(|n| source(n) && connected(&g, n))
+            .collect();
+        let outputs: Vec<_> = destinations(&g).collect();
+        let effects: Vec<_> = g
+            .order()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|i| &g.nodes[i])
+            .filter(|n| {
+                !source(n)
+                    && connected(&g, n)
+                    && matches!(
+                        n.kind,
+                        NodeKind::Plugin { .. }
+                            | NodeKind::Gain { .. }
+                            | NodeKind::Pan { .. }
+                            | NodeKind::Vocoder { .. }
+                            | NodeKind::Mix
+                            | NodeKind::Lfo { .. }
+                            | NodeKind::Follower { .. }
+                    )
+            })
+            .collect();
+        if !inputs
+            .iter()
+            .chain(&outputs)
+            .chain(&effects)
+            .any(|n| Some(&n.id) == self.mix.selected.as_ref())
+        {
+            self.mix.selected = effects
+                .first()
+                .or_else(|| inputs.iter().find(|n| n.kind.is_board()))
+                .or(inputs.first())
+                .or(outputs.first())
+                .map(|n| n.id.clone());
         }
-        ui.add_space(3.);
-        ui.label(theme::caption(title));
-        let gap = ui.spacing().item_spacing.x;
-        let count = (((ui.available_width() + gap) / (270. + gap)).floor() as usize)
-            .clamp(1, 3)
-            .min(nodes.len());
-        let width = ((ui.available_width() + gap) / count as f32 - gap).floor();
-        for line in nodes.chunks(count) {
-            ui.horizontal_top(|ui| {
-                for n in line {
-                    ui.push_id(&n.id, |ui| {
-                        ui.vertical(|ui| {
-                            ui.set_width(width);
-                            egui::Frame::new()
-                                .fill(egui::Color32::from_rgb(23, 23, 27))
-                                .inner_margin(egui::Margin::symmetric(7, 4))
-                                .corner_radius(5)
-                                .show(ui, |ui| {
-                                    ui.set_width(ui.available_width());
-                                    self.deck_strip(ui, graph, n);
-                                });
-                        });
-                    });
+        ui.spacing_mut().item_spacing = egui::vec2(8., 6.);
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::Image::from_texture(self.logo(ui.ctx()))
+                    .fit_to_exact_size(egui::Vec2::splat(26.)),
+            );
+            ui.heading("Live Deck");
+            self.scenes_menu(ui);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if g.boards().any(|b| !self.now_playing.ids(&b.id).is_empty())
+                    && Icon::Stop
+                        .mini(ui, "Stop all playback", theme::TEXT)
+                        .clicked()
+                {
+                    self.link.send(Request::StopAll);
                 }
+                self.record_control(ui, false);
             });
-        }
-    }
-
-    fn deck_strip(&mut self, ui: &mut Ui, g: &Graph, n: &Node) {
-        let id = n.id.as_str();
-        let label = self.title(n);
-        let output = n.kind.group() == Group::Outputs;
-        let tint = theme::node_color(&n.kind);
-        let level = if !self.mix.fresh() {
-            Default::default()
+        });
+        ui.separator();
+        let width = ui.available_width();
+        let height = ui.available_height();
+        let wide = width >= 870.;
+        let left = (width * 0.28).clamp(244., 310.);
+        let right = if wide {
+            (width * 0.27).clamp(248., 340.)
         } else {
-            match id {
-                CALL => self.meters.output,
-                HEADPHONES => self.meters.monitor,
-                _ if output => self.meters.mixes.get(id).copied().unwrap_or_default(),
-                _ => self
-                    .port_level(g, &Endpoint::new(id, "out"), true)
-                    .unwrap_or_default(),
+            0.
+        };
+        let list = |app: &mut Self, ui: &mut Ui| {
+            for (title, nodes) in [
+                ("Sources", &inputs),
+                ("Effects", &effects),
+                ("Outputs", &outputs),
+            ] {
+                ui.label(theme::caption(title));
+                for n in nodes {
+                    ui.push_id(&n.id, |ui| app.deck_row(ui, &g, n));
+                }
+                if nodes.is_empty() {
+                    ui.weak("None connected");
+                }
+                ui.add_space(6.);
             }
         };
-        ui.horizontal(|ui| {
-            let role = match id {
-                MIC => "voice",
-                CALL => "output",
-                HEADPHONES => "local",
-                _ if output => "output",
-                _ if source(n) => "source",
-                _ => "effect",
-            };
-            self.toggle_mix(ui, n, role);
-            let remaining = ui.available_width();
-            let title_width = if n.gain_db().is_some() {
-                (remaining * 0.4).min(166.)
-            } else {
-                remaining
-            };
-            ui.allocate_ui_with_layout(
-                egui::vec2(title_width, 24.),
-                egui::Layout::left_to_right(egui::Align::Center),
-                |ui| {
-                    ui.set_width(title_width);
-                    if let NodeKind::Output { device, .. } = &n.kind {
-                        ui.add(self.output_icon(device.as_deref()).image(ui, tint, 14.));
-                    }
-                    if ui
-                        .add(
-                            egui::Button::new(RichText::new(&label).strong().color(if n.enabled {
-                                tint
-                            } else {
-                                theme::DIM
-                            }))
-                            .frame(false)
-                            .truncate(),
-                        )
-                        .hint(format!("Show {label} in Studio"))
+        let editor = |app: &mut Self, ui: &mut Ui| {
+            if let Some(n) = app.mix.selected.as_deref().and_then(|id| g.node(id)) {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(app.title(n))
+                            .strong()
+                            .size(17.)
+                            .color(theme::node_color(&n.kind)),
+                    );
+                    if Icon::Expand
+                        .mini(ui, "Show in Studio", theme::TEXT)
                         .clicked()
                     {
-                        self.jump_to(id);
+                        app.jump_to(&n.id);
+                    }
+                });
+                if n.kind.group() != Group::Outputs && n.kind.mod_target().is_none() {
+                    app.destinations(ui, &g, &n.id);
+                }
+                ui.separator();
+                app.node_health(ui, n);
+                ui.push_id(("controls", &n.id), |ui| app.module_body(ui, &g, n));
+            }
+        };
+        if width < 620. {
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                list(self, ui);
+                editor(self, ui);
+                self.deck_queue(ui, &g);
+            });
+            return;
+        }
+        ui.horizontal_top(|ui| {
+            deck_panel(ui, "channels", left, height, |ui| list(self, ui));
+            deck_panel(
+                ui,
+                "controls",
+                width - left - right - if wide { 16. } else { 8. },
+                height,
+                |ui| {
+                    editor(self, ui);
+                    if !wide {
+                        ui.separator();
+                        self.deck_queue(ui, &g);
                     }
                 },
             );
-            if n.gain_db().is_some() {
-                self.gain_bar(ui, n, "Level");
+            if wide {
+                deck_panel(ui, "queue", right, height, |ui| self.deck_queue(ui, &g));
             }
         });
-        if n.gain_db().is_some() {
-            meter(ui, level.peak, level.rms, &format!("{label} signal"), 4.);
+    }
+
+    fn deck_queue(&mut self, ui: &mut Ui, g: &Graph) {
+        ui.heading("Queue");
+        let mut empty = true;
+        for n in g.boards() {
+            if self.now_playing.ids(&n.id).is_empty() {
+                continue;
+            }
+            empty = false;
+            ui.colored_label(theme::node_color(&n.kind), self.title(n));
+            for req in self.now_playing.draw(ui, &self.clips, &n.id) {
+                self.link.send(req);
+            }
         }
-        self.node_health(ui, n);
-        match &n.kind {
-            NodeKind::Pan { .. } => self.module_body(ui, g, n),
-            NodeKind::Plugin { .. } => {
-                if let Some(index) = self.fx.effects.iter().position(|e| e.id == id) {
-                    let params = &self.fx.effects[index].params;
-                    let keys = live_params(params);
-                    for i in keys.into_iter().flatten() {
-                        ui.push_id(i, |ui| self.param_row(ui, index, i));
-                    }
-                }
-            }
-            NodeKind::Player { .. } => {
-                if let Some(clip) = self
-                    .desktop
-                    .player_sounds
-                    .get(id)
-                    .and_then(|key| self.clips.iter().find(|c| &c.id == key && c.loaded))
-                {
-                    for request in self.now_playing.track(ui, id, clip) {
-                        self.link.send(request);
-                    }
-                }
-            }
-            NodeKind::Soundboard { .. } => {
-                let collection = self
-                    .desktop
-                    .collections
-                    .get(id)
-                    .map(String::as_str)
-                    .filter(|key| self.board.filters().any(|c| c == *key))
-                    .unwrap_or_else(|| {
-                        if self.clips.iter().any(|c| c.favorite.is_some()) {
-                            crate::board::FAVORITES
-                        } else {
-                            ""
-                        }
-                    });
-                let mut clips: Vec<_> = self
-                    .clips
-                    .iter()
-                    .filter(|c| c.loaded && crate::board::Board::in_collection(c, collection))
-                    .collect();
-                if collection == crate::board::FAVORITES {
-                    clips.sort_by_key(|c| c.favorite);
-                }
-                if clips.is_empty() {
-                    return;
-                }
-                let mut trigger = None;
+        if empty {
+            ui.weak("Play a sound from a Soundboard or Player to see it here.");
+        }
+    }
+
+    fn deck_row(&mut self, ui: &mut Ui, g: &Graph, n: &Node) {
+        let id = n.id.as_str();
+        let title = self.title(n);
+        let tint = theme::node_color(&n.kind);
+        let selected = self.mix.selected.as_deref() == Some(id);
+        let role = match id {
+            MIC => "voice",
+            CALL => "output",
+            HEADPHONES => "local",
+            _ => &title,
+        };
+        let response = egui::Frame::new()
+            .inner_margin(6)
+            .corner_radius(6)
+            .fill(if selected {
+                theme::mix(theme::CARD, tint, 0.19)
+            } else {
+                theme::CARD
+            })
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
-                    let limit = (ui.available_width() / 65.).floor().clamp(1., 8.) as usize;
-                    let width = (ui.available_width() / limit as f32) - ui.spacing().item_spacing.x;
-                    for clip in clips.into_iter().take(limit) {
-                        let b = egui::Button::selectable(clip.playing, &clip.name).truncate();
-                        if ui.add_sized([width, 22.], b).hint(&clip.name).clicked() {
-                            trigger = Some(clip.id.clone());
+                    self.toggle_mix(ui, n, role);
+                    let movable = serial(n);
+                    let w = ui.available_width() - if movable { 56. } else { 0. };
+                    let row = ui.add_sized(
+                        [w, 24.],
+                        egui::Button::new(RichText::new(&title).strong().color(if n.enabled {
+                            tint
+                        } else {
+                            theme::DIM
+                        }))
+                        .frame(false)
+                        .truncate()
+                        .sense(egui::Sense::click_and_drag()),
+                    );
+                    if row.clicked() {
+                        self.mix.selected = Some(n.id.clone());
+                    }
+                    if movable {
+                        row.dnd_set_drag_payload(DeckDrag(n.id.clone()));
+                        row.on_hover_cursor(egui::CursorIcon::Grab)
+                            .hint("Drag to reorder effects on this path");
+                        ui.spacing_mut().item_spacing.x = 2.;
+                        for (up, label) in [(true, "earlier"), (false, "later")] {
+                            let neighbor = neighbor(g, id, up);
+                            let image = Icon::Collapse.image(ui, theme::TEXT, 14.).rotate(
+                                if up { std::f32::consts::PI } else { 0. },
+                                egui::Vec2::splat(0.5),
+                            );
+                            let r = ui
+                                .add_enabled(
+                                    neighbor.is_some(),
+                                    egui::Button::image(image).frame(false),
+                                )
+                                .hint(format!("Move {title} {label}"));
+                            if let Some(other) = neighbor
+                                && r.clicked()
+                            {
+                                self.move_effect(g, id, other);
+                            }
                         }
                     }
                 });
-                if let Some(clip) = trigger {
-                    self.play_sound(&clip, id);
+                if n.gain_db().is_some() {
+                    self.gain_bar(ui, n, "Level");
                 }
+                let level = if !self.mix.fresh() {
+                    Default::default()
+                } else {
+                    match id {
+                        CALL => self.meters.output,
+                        HEADPHONES => self.meters.monitor,
+                        _ if n.kind.group() == Group::Outputs => {
+                            self.meters.mixes.get(id).copied().unwrap_or_default()
+                        }
+                        _ => self
+                            .port_level(g, &Endpoint::new(id, "out"), true)
+                            .unwrap_or_default(),
+                    }
+                };
+                meter(ui, level.peak, level.rms, &format!("{title} signal"), 4.);
+            })
+            .response;
+        if serial(n)
+            && let Some(from) = response.dnd_hover_payload::<DeckDrag>()
+            && from.0 != id
+        {
+            ui.painter().rect_stroke(
+                response.rect,
+                6.,
+                egui::Stroke::new(1., tint),
+                egui::StrokeKind::Inside,
+            );
+            if response.dnd_release_payload::<DeckDrag>().is_some() {
+                self.move_effect(g, &from.0, id);
             }
-            _ => {}
+        }
+    }
+
+    fn move_effect(&mut self, g: &Graph, from: &str, to: &str) {
+        if let Some(next) = reordered(g, from, to) {
+            self.mix.selected = Some(from.to_owned());
+            let req = self.patch.edit(|graph| *graph = next);
+            self.send(req);
+        } else {
+            self.toast("Only effects on the same unbranched path can move together.");
         }
     }
 
@@ -418,6 +545,31 @@ impl MicoApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reorder_preserves_analysis_and_sidechains_and_rejects_branches() {
+        let mut g = mico_graph::default_graph();
+        for id in ["a", "b", "c"] {
+            let mut kind = NodeKind::plugin("clap:test");
+            if let NodeKind::Plugin { sidechain, .. } = &mut kind {
+                *sidechain = true;
+            }
+            mico_graph::chain_insert(&mut g, 3, Node::new(id, kind)).unwrap();
+        }
+        let tap = g.add_node(NodeKind::meter());
+        let meter = g.connect(&Endpoint::new("a", "out"), &Endpoint::new(&tap, "in"));
+        let side = g.connect(
+            &Endpoint::new(mico_graph::BOARD, "out"),
+            &Endpoint::new("b", "sidechain"),
+        );
+        let next = reordered(&g, "c", "a").unwrap();
+        assert_eq!(mico_graph::mic_chain(&next).unwrap(), ["c", "a", "b"]);
+        assert_eq!(next.link(&meter), g.link(&meter));
+        assert_eq!(next.link(&side), g.link(&side));
+        assert_eq!(reordered(&next, "c", "b"), Some(g.clone()));
+        g.connect(&Endpoint::new("b", "out"), &Endpoint::new(HEADPHONES, "in"));
+        assert!(reordered(&g, "a", "c").is_none());
+    }
+
     #[test]
     fn sidechain_and_muted_audio_are_distinct() {
         let mut g = mico_graph::default_graph();
