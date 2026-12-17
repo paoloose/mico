@@ -102,7 +102,9 @@ impl LookaheadLimiter {
 
     pub fn set_release_ms(&mut self, ms: f32) {
         let frames = (ms.max(1.0) * ENGINE_RATE as f32 / 1000.0).max(1.0);
-        self.release_coef = (-1.0 / frames).exp();
+        // macOS expf rounds the 80 ms coefficient one ULP low. That error
+        // accumulates across thousands of frames during gain recovery.
+        self.release_coef = (-1.0 / f64::from(frames)).exp() as f32;
     }
 
     pub fn ceiling(&self) -> f32 {
