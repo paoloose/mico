@@ -50,7 +50,7 @@ pub const ENVELOPE_VERSION: u32 = 1;
 /// Protocol version spoken by this crate.
 pub const PROTO: Proto = Proto {
     major: 2,
-    minor: 11,
+    minor: 12,
 };
 /// Longest line the daemon accepts from a client (a request).
 pub const MAX_LINE: usize = 1 << 20;
@@ -408,6 +408,17 @@ pub enum Request {
     ListPlugins,
     /// Looks for newly installed plugins (in the background; `plugins_scanned` follows).
     RescanPlugins,
+    PluginFolder {
+        path: String,
+        remove: bool,
+    },
+    ExcludePlugin {
+        path: String,
+        exclude: bool,
+    },
+    RescanFolder {
+        path: String,
+    },
     ListEffects,
     /// Adds an effect at the end of the mic chain. `plugin` is a reference
     /// (`clap:…`, `lv2:…`, `ladspa:…`) or a unique plugin name.
@@ -757,6 +768,10 @@ pub enum Response {
 /// Installed plugins and what went wrong while looking for them.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PluginList {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub custom_folders: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excluded: Vec<String>,
     /// Without their controls (`params` and `meters` are empty), so the list stays small
     /// with big bundles (LSP: 198 plugins, 10 MB of controls). An added effect lists its
     /// controls in [`EffectInfo`].

@@ -227,7 +227,29 @@ impl Fx {
         plugin_path: Option<&std::ffi::OsStr>,
         cache: &Path,
     ) -> Result<Catalog, String> {
+        Self::scan_local(exe, plugin_path, cache, &[], None)
+    }
+    pub fn set_plugin_path(&mut self, path: Option<std::ffi::OsString>) {
+        if self.plugin_path != path {
+            self.plugin_path = path;
+            self.reload_host();
+        }
+    }
+    pub fn scan_local(
+        exe: &Path,
+        plugin_path: Option<&std::ffi::OsStr>,
+        cache: &Path,
+        excluded: &[String],
+        refresh: Option<&str>,
+    ) -> Result<Catalog, String> {
         let mut cmd = mico_ipc::helper_command(exe);
+        cmd.env(
+            "MICO_EXCLUDE",
+            serde_json::to_string(excluded).map_err(|e| e.to_string())?,
+        );
+        if let Some(path) = refresh {
+            cmd.env("MICO_REFRESH", path);
+        }
         cmd.arg("--scan")
             .arg("--cache")
             .arg(cache)

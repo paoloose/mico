@@ -101,6 +101,8 @@ pub struct Controller {
     /// The routing graph (`routing.toml`) and how the engine runs it.
     routing: Routing,
     scanning: bool,
+    pending_scan: bool,
+    refresh: Option<String>,
     managed_revision: Option<SystemTime>,
     scan_revision: Option<SystemTime>,
     next_plugin_check: Instant,
@@ -339,6 +341,8 @@ impl Controller {
             fx_plugin_path,
             routing,
             scanning: false,
+            pending_scan: false,
+            refresh: None,
             managed_revision,
             scan_revision: managed_revision,
             next_plugin_check: Instant::now(),
@@ -909,6 +913,45 @@ impl Controller {
                 ok(Response::Ok)
             }
             Request::ListPlugins => ok(Response::Plugins(self.plugin_list())),
+            Request::PluginFolder {
+                ref path,
+                ref remove,
+            }
+            | Request::ExcludePlugin {
+                ref path,
+                exclude: ref remove,
+            } => {
+                let folder = matches!(req, Request::PluginFolder { .. });
+                if !Path::new(path).is_absolute()
+                    || (folder
+                        && !remove
+                        && (!Path::new(path).is_dir() || std::env::join_paths([path]).is_err()))
+                {
+                    return Some(ServerEnvelope::err(
+                        rid,
+                        ErrorCode::BadRequest,
+                        "Choose an accessible absolute plugin path",
+                    ));
+                }
+                let add = if folder { !*remove } else { *remove };
+                let paths = if folder {
+                    &mut self.config.effects.folders
+                } else {
+                    &mut self.config.effects.excluded
+                };
+                paths.retain(|p| p != path);
+                if add {
+                    paths.push(path.clone());
+                }
+                self.save_config();
+                self.start_scan();
+                ok(Response::Plugins(self.plugin_list()))
+            }
+            Request::RescanFolder { path } => {
+                self.refresh = Some(path.clone());
+                self.start_scan();
+                ok(Response::Plugins(self.plugin_list()))
+            }
             Request::RescanPlugins => {
                 self.start_scan();
                 ok(Response::Ok)
@@ -1029,20 +1072,30 @@ impl Controller {
     // ------------------------------------------------------------ effects
 
     fn start_scan(&mut self) {
-        let Some(fx) = &self.fx else { return };
+        let Some(fx) = &mut self.fx else { return };
         if self.scanning {
+            self.pending_scan = true;
             return;
         }
         self.scanning = true;
         self.scan_revision = mico_config::plugins::revision(&self.opts.paths.plugins_dir);
         let exe = fx.exe().to_path_buf();
-        let path = self.fx_plugin_path.clone();
+        let base = self.fx_plugin_path.clone().unwrap_or_default();
+        let path = std::env::join_paths(
+            std::env::split_paths(&base)
+                .chain(self.config.effects.folders.iter().map(PathBuf::from)),
+        )
+        .ok();
+        fx.set_plugin_path(path.clone());
+        let excluded = self.config.effects.excluded.clone();
+        let refresh = self.refresh.take();
         let cache = self.opts.paths.cache_dir.join("plugins.json");
         let tx = self.tx.clone();
         std::thread::Builder::new()
             .name("mico-plugin-scan".into())
             .spawn(move || {
-                let r = Fx::scan(&exe, path.as_deref(), &cache);
+                let r =
+                    Fx::scan_local(&exe, path.as_deref(), &cache, &excluded, refresh.as_deref());
                 let _ = tx.send(Msg::PluginsScanned(r));
             })
             .expect("spawn scanner");
@@ -1050,6 +1103,10 @@ impl Controller {
 
     fn plugins_scanned(&mut self, r: Result<Catalog, String>) {
         self.scanning = false;
+        if std::mem::take(&mut self.pending_scan) {
+            self.start_scan();
+            return;
+        }
         match r {
             Ok(cat) => {
                 tracing::info!(
@@ -1118,6 +1175,8 @@ impl Controller {
             unavailable: cat.unavailable.clone(),
             scanning: self.scanning,
             folders: cat.folders.clone(),
+            custom_folders: self.config.effects.folders.clone(),
+            excluded: self.config.effects.excluded.clone(),
         }
     }
 

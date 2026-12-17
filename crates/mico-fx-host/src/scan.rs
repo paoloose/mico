@@ -282,13 +282,22 @@ pub fn scan_all(exe: &Path, cache_path: Option<&Path>) -> Catalog {
         vst3_version: 3,
         ..Cache::default()
     };
+    let excluded: Vec<String> = std::env::var("MICO_EXCLUDE")
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    let refresh = std::env::var_os("MICO_REFRESH");
     for (format, path) in candidates() {
+        if excluded.iter().any(|p| path == Path::new(p)) {
+            continue;
+        }
         let key = path.display().to_string();
         let binary = bundle::binary_path(Os::current(), format, &path).ok();
         let (mtime, size) = stamp(binary.as_deref().unwrap_or(&path));
         let result = match old.files.get(&key) {
             Some(c)
-                if c.result.is_ok()
+                if !refresh.as_ref().is_some_and(|p| path.starts_with(p))
+                    && c.result.is_ok()
                     && c.mtime == mtime
                     && c.size == size
                     && (format != PluginFormat::Vst3 || old.vst3_version == new.vst3_version) =>
@@ -321,6 +330,7 @@ pub fn scan_all(exe: &Path, cache_path: Option<&Path>) -> Catalog {
             cat.unavailable.insert("lv2".into(), e);
         }
     }
+    cat.plugins.retain(|p| !excluded.contains(&p.path));
     // plugins sharing a name (e.g. mono and stereo builds): tell them apart
     let mut count: HashMap<String, usize> = HashMap::new();
     for p in &cat.plugins {

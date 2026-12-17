@@ -94,6 +94,8 @@ pub struct MicoApp {
 
     /// The daemon's settings (Settings tab), once asked for.
     pub(crate) settings: Option<mico_ipc::Settings>,
+    pub(crate) plugin_folder: Option<mpsc::Receiver<Result<Option<PathBuf>, String>>>,
+    pub(crate) plugin_search: String,
     pub(crate) settings_page: crate::settings::Page,
     pub(crate) settings_asked: bool,
     updates: Option<crate::updates::Updates>,
@@ -238,6 +240,8 @@ impl MicoApp {
             session_open: false,
             settings: None,
             settings_page: Default::default(),
+            plugin_folder: None,
+            plugin_search: String::new(),
             settings_asked: false,
             meter_history: HashMap::new(),
             #[cfg(feature = "showcase")]
@@ -940,7 +944,26 @@ impl MicoApp {
                 .collect()
         });
         if !dropped.is_empty() {
-            self.import(dropped);
+            let mut media = Vec::new();
+            for p in dropped {
+                let bundle = matches!(
+                    p.extension().and_then(|v| v.to_str()),
+                    Some("lv2" | "vst3" | "clap" | "dll" | "so" | "dylib")
+                );
+                if bundle && let Some(parent) = p.parent() {
+                    self.add_plugin_folder(parent);
+                } else if self.view == crate::shell::View::Settings
+                    && self.settings_page == crate::settings::Page::Plugins
+                    && p.is_dir()
+                {
+                    self.add_plugin_folder(&p);
+                } else {
+                    media.push(p);
+                }
+            }
+            if !media.is_empty() {
+                self.import(media);
+            }
         }
         let running = self.running();
 

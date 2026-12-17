@@ -25,6 +25,8 @@ pub struct Desktop {
     pub scenes: BTreeMap<String, crate::scenes::Scene>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub previous_scene: Option<crate::scenes::Scene>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub recent_modules: Vec<String>,
     pub favorite_modules: BTreeSet<String>,
     pub desktop_version: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -61,6 +63,7 @@ impl Default for Desktop {
             scenes: Default::default(),
             previous_scene: None,
             favorite_modules: Default::default(),
+            recent_modules: Vec::new(),
             desktop_version: DESKTOP_VERSION,
             last_view: None,
             last_board: None,

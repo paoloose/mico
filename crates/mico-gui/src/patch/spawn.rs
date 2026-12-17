@@ -282,7 +282,7 @@ impl MicoApp {
             let entry = |p: &mico_ipc::PluginInfo, params, bundled| Entry::Plugin {
                 reference: p.reference.clone(),
                 name: p.name.clone(),
-                vendor: p.vendor.clone(),
+                vendor: format!("{} · {}", p.format.label(), p.vendor),
                 instrument: p.audio_inputs == 0,
                 sidechain: p.sidechain_inputs > 0,
                 notes: p.note_input,
@@ -363,6 +363,8 @@ impl MicoApp {
         let mut entries = entries;
         let sections = [
             "Favorites",
+            "Recent",
+            "External",
             "Inputs",
             "Outputs",
             "Sounds",
@@ -377,7 +379,18 @@ impl MicoApp {
         // Keep categories available during a global search.
         let available: Vec<_> = sections
             .into_iter()
-            .filter(|c| *c == "Favorites" || entries.iter().any(|e| e.category() == *c))
+            .filter(|c| {
+                *c == "Favorites"
+                    || (*c == "Recent"
+                        && entries
+                            .iter()
+                            .any(|e| self.desktop.recent_modules.contains(&e.key())))
+                    || (*c == "External"
+                        && entries
+                            .iter()
+                            .any(|e| matches!(e, Entry::Plugin { bundled: false, .. })))
+                    || entries.iter().any(|e| e.category() == *c)
+            })
             .collect();
         let initial = spawn.category.is_empty();
         if !available.contains(&spawn.category) {
@@ -402,6 +415,16 @@ impl MicoApp {
                     || group_label(e.group()).to_lowercase().contains(&q)
             });
             entries.sort_by_key(|e| !e.name().to_lowercase().starts_with(&q));
+        } else if spawn.category == "Recent" {
+            entries.retain(|e| self.desktop.recent_modules.contains(&e.key()));
+            entries.sort_by_key(|e| {
+                self.desktop
+                    .recent_modules
+                    .iter()
+                    .position(|key| key == &e.key())
+            });
+        } else if spawn.category == "External" {
+            entries.retain(|e| matches!(e, Entry::Plugin { bundled: false, .. }));
         } else if spawn.category == "Favorites" {
             entries.retain(|e| self.desktop.favorite_modules.contains(&e.key()));
         } else {
@@ -647,7 +670,18 @@ impl MicoApp {
         .inner
     }
 
+    pub(crate) fn add_local_plugin(&mut self, reference: &str) {
+        if let Some(entry) = self
+            .spawn_entries()
+            .into_iter()
+            .find(|e| e.key() == reference)
+        {
+            self.view = crate::shell::View::Patch;
+            self.spawn_entry(&Spawn::new(self.patch.view.center(), Pos2::ZERO), entry);
+        }
+    }
     fn spawn_entry(&mut self, spawn: &Spawn, entry: Entry) {
+        let key = entry.key();
         let Some(graph) = self.patch.graph() else {
             return;
         };
@@ -699,6 +733,10 @@ impl MicoApp {
         };
         let mut node = Node::new(&id, kind);
         node.label = label;
+        self.desktop.recent_modules.retain(|k| k != &key);
+        self.desktop.recent_modules.insert(0, key);
+        self.desktop.recent_modules.truncate(12);
+        self.save_desktop();
         self.patch.placing = Some(Placement {
             node,
             at: spawn.at,

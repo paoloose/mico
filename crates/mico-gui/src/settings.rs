@@ -345,7 +345,25 @@ impl MicoApp {
         }
     }
 
+    pub(crate) fn add_plugin_folder(&mut self, path: &std::path::Path) {
+        self.open_plugins();
+        self.link.send(Request::PluginFolder {
+            path: path.display().to_string(),
+            remove: false,
+        });
+    }
     fn plugin_settings(&mut self, ui: &mut Ui) {
+        if let Some(rx) = &self.plugin_folder
+            && let Ok(result) = rx.try_recv()
+        {
+            self.plugin_folder = None;
+            match result {
+                Ok(Some(p)) => self.add_plugin_folder(&p),
+                Ok(None) => {}
+                Err(e) => self.toast(e),
+            }
+        }
+
         let Some(list) = self.fx.plugins.clone() else {
             ui.spinner();
             return;
@@ -373,24 +391,77 @@ impl MicoApp {
                 }
             });
         });
-        for (format, name) in FORMATS {
-            let count = list
-                .plugins
-                .iter()
-                .filter(|p| p.reference.starts_with(&format!("{format}:")))
-                .count();
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(name).strong());
-                match list.unavailable.get(format) {
-                    Some(why) => {
-                        ui.label(RichText::new(format!("unavailable: {why}")).color(theme::WARN));
-                    }
-                    None => {
-                        ui.label(RichText::new(count.to_string()).color(theme::DIM));
-                    }
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add_enabled(
+                    self.plugin_folder.is_none(),
+                    egui::Button::new("Add folder…"),
+                )
+                .clicked()
+            {
+                let (tx, rx) = std::sync::mpsc::channel();
+                self.plugin_folder = Some(rx);
+                let ctx = ui.ctx().clone();
+                std::thread::spawn(move || {
+                    let _ = tx.send(crate::recording::choose_folder(None));
+                    ctx.request_repaint();
+                });
+            }
+            ui.label(theme::caption(
+                "Drop a trusted plugin or folder here to scan its folder in place.",
+            ));
+        });
+        for path in &list.custom_folders {
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Rescan folder").clicked() {
+                    self.link.send(Request::RescanFolder { path: path.clone() });
                 }
+                if ui
+                    .button("Forget")
+                    .hint("Stop scanning this folder. Files stay on disk.")
+                    .clicked()
+                {
+                    self.link.send(Request::PluginFolder {
+                        path: path.clone(),
+                        remove: true,
+                    });
+                }
+                ui.label(path);
             });
         }
+        for path in &list.excluded {
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Restore").clicked() {
+                    self.link.send(Request::ExcludePlugin {
+                        path: path.clone(),
+                        exclude: false,
+                    });
+                }
+                ui.label(path);
+            });
+        }
+        ui.horizontal_wrapped(|ui| {
+            for (format, name) in FORMATS {
+                let count = list
+                    .plugins
+                    .iter()
+                    .filter(|p| p.reference.starts_with(&format!("{format}:")))
+                    .count();
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(name).strong());
+                    match list.unavailable.get(format) {
+                        Some(why) => {
+                            ui.label(
+                                RichText::new(format!("unavailable: {why}")).color(theme::WARN),
+                            );
+                        }
+                        None => {
+                            ui.label(RichText::new(count.to_string()).color(theme::DIM));
+                        }
+                    }
+                });
+            }
+        });
         if let Some(why) = list.unavailable.get("all") {
             ui.label(RichText::new(why).color(theme::WARN));
         }
@@ -420,8 +491,62 @@ impl MicoApp {
                     for p in &list.problems {
                         ui.label(RichText::new(&p.path).monospace().size(11.0));
                         ui.label(RichText::new(&p.error).color(theme::DIM));
+                        if ui.button("Exclude file").clicked() {
+                            self.link.send(Request::ExcludePlugin {
+                                path: p.path.clone(),
+                                exclude: true,
+                            });
+                        }
                     }
                 });
+        }
+
+        ui.separator();
+        ui.add(
+            egui::TextEdit::singleline(&mut self.plugin_search)
+                .hint_text("Search name, format or vendor")
+                .desired_width(f32::INFINITY),
+        );
+        let q = self.plugin_search.to_lowercase();
+        for p in &list.plugins {
+            let title = format!("{} · {} · {}", p.name, p.format.label(), p.vendor);
+            if !title.to_lowercase().contains(&q) {
+                continue;
+            }
+            ui.push_id(&p.reference, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    if ui
+                        .add_enabled(p.unsupported.is_none(), egui::Button::new("Add"))
+                        .clicked()
+                    {
+                        self.add_local_plugin(&p.reference);
+                    }
+                    ui.collapsing(title, |ui| {
+                        ui.label(&p.path);
+                        if let Some(reason) = &p.unsupported {
+                            ui.colored_label(theme::WARN, reason);
+                        }
+                        if let Some(parent) = std::path::Path::new(&p.path).parent() {
+                            if ui.button("Show folder").clicked()
+                                && let Err(e) = crate::open_external(&parent.display().to_string())
+                            {
+                                self.toast(e.to_string());
+                            }
+                            if !p.path.is_empty()
+                                && ui
+                                    .button("Exclude file")
+                                    .hint("Hide all plugins from this file")
+                                    .clicked()
+                            {
+                                self.link.send(Request::ExcludePlugin {
+                                    path: p.path.clone(),
+                                    exclude: true,
+                                });
+                            }
+                        }
+                    });
+                });
+            });
         }
     }
 }
