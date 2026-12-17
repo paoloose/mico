@@ -314,7 +314,12 @@ impl MicoApp {
                                     ui.set_min_height(
                                         (min_h - 18.0).max(preferred.unwrap_or_default()),
                                     );
-                                    if !node.enabled {
+                                    // Allow repairing a missing plugin while it stays bypassed.
+                                    let missing = self.fx.effects.iter().any(|e| {
+                                        e.id == node.id
+                                            && matches!(e.status, mico_ipc::EffectStatus::Missing)
+                                    });
+                                    if !node.enabled && !missing {
                                         ui.disable();
                                     }
                                     self.module_body(ui, graph, node);

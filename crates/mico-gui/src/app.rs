@@ -485,14 +485,23 @@ impl MicoApp {
                 Incoming::Event(Event::ImportFailed { path, error }) => {
                     self.toast(format!("Could not add {path}: {error}"))
                 }
-                Incoming::Event(Event::Effects { effects }) => self.fx.effects = effects,
+                Incoming::Event(Event::Effects { effects })
+                | Incoming::Reply(Response::Effects { effects }) => {
+                    if self.fx.plugins.is_none()
+                        && effects
+                            .iter()
+                            .any(|e| matches!(e.status, mico_ipc::EffectStatus::Missing))
+                    {
+                        self.link.send(Request::ListPlugins);
+                    }
+                    self.fx.effects = effects;
+                }
                 Incoming::Event(Event::PluginEditorFailed { plugin, error }) => {
                     self.toast(format!("Could not open {plugin}: {error}"));
                 }
                 Incoming::Event(Event::PluginsScanned) => self.link.send(Request::ListPlugins),
                 Incoming::Event(_) => {}
                 Incoming::Reply(Response::Plugins(l)) => self.fx.plugins = Some(l),
-                Incoming::Reply(Response::Effects { effects }) => self.fx.effects = effects,
                 Incoming::Reply(Response::Effect(e)) => {
                     match self.fx.effects.iter_mut().find(|x| x.id == e.id) {
                         Some(x) => *x = e,

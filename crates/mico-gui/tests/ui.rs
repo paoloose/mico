@@ -1554,3 +1554,64 @@ fn tour_opens_the_effect_browser_without_changing_the_patch() {
             .any(|r| matches!(r, Request::ApplyGraph { .. }))
     );
 }
+
+#[test]
+fn missing_external_rnnoise_requires_an_explicit_replacement() {
+    let mock = Mock::default();
+    let mut g = patch();
+    let old = "lv2:https://github.com/werman/noise-suppression-for-voice#mono";
+    let bundled = "clap:site.paoloose.apps.mico.noise";
+    let n = g.node_mut("B").unwrap();
+    n.kind = NodeKind::plugin(old);
+    n.enabled = false;
+    let mut h = loaded_with(&mock, 0, g.clone(), vec![]);
+    let mut missing = gate("B", 0., false);
+    missing.plugin = old.into();
+    missing.status = EffectStatus::Missing;
+    mock.push(Incoming::Event(Event::Effects {
+        effects: vec![missing],
+    }));
+    mock.push(Incoming::Reply(Response::Plugins(mico_ipc::PluginList{
+        plugins:vec![serde_json::from_value(serde_json::json!({
+            "reference":bundled, "format":"clap","name":"Noise Suppression","path":"noise.clap","audio_inputs":1,"audio_outputs":1,"params":[]
+        })).unwrap()],..Default::default()
+    })));
+    h.run_steps(4);
+    assert!(
+        !mock
+            .sent()
+            .iter()
+            .any(|r| matches!(r, Request::ApplyGraph { .. }))
+    );
+    h.get_by_label("Use Mico Noise Suppression")
+        .click_accesskit();
+    h.run_steps(2);
+    let next = applied(&mock);
+    assert_eq!(next.links, g.links);
+    assert!(!next.node("B").unwrap().enabled);
+    assert_eq!(next.node("B").unwrap().kind, NodeKind::plugin(bundled));
+}
+
+#[test]
+fn rename_current_keeps_the_running_audio_graph() {
+    let mock = Mock::default();
+    let mut h = loaded(&mock, 0);
+    h.get_by_label("Scene: Default").click();
+    h.run_steps(3);
+    h.get_by_label("Rename current").click_accesskit();
+    h.run_steps(2);
+    let field = || By::new().role(egui::Role::TextInput);
+    h.get(field()).click();
+    h.run_steps(2);
+    h.get(field()).type_text("Voice");
+    h.run_steps(2);
+    h.get_by_label("Rename").click_accesskit();
+    h.run_steps(3);
+    assert_ne!(h.state().desktop.active_scene, "Default");
+    assert!(
+        !mock
+            .sent()
+            .iter()
+            .any(|r| matches!(r, Request::RecallScene { .. }))
+    );
+}

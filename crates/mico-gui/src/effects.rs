@@ -285,6 +285,35 @@ impl MicoApp {
             return;
         };
         let e = self.fx.effects[i].clone();
+        const NOISE: &str = "clap:site.paoloose.apps.mico.noise";
+        if matches!(e.status, EffectStatus::Missing)
+            && e.plugin
+                .starts_with("lv2:https://github.com/werman/noise-suppression-for-voice#")
+        {
+            ui.label("This scene uses Werman’s external RNNoise plugin.");
+            if self.fx.plugins.as_ref().is_some_and(|list| {
+                list.plugins
+                    .iter()
+                    .any(|p| p.reference == NOISE && p.unsupported.is_none())
+            }) {
+                let replace = ui.button("Use Mico Noise Suppression").hint(
+                    "Keep the connections and bypass state. Start with Mico’s RNNoise defaults.",
+                );
+                if replace.clicked() {
+                    let request = self.patch.edit(|g| {
+                        let Some(node) = g.node_mut(effect) else { return };
+                        if matches!(&node.kind, mico_graph::NodeKind::Plugin { plugin, .. } if *plugin == e.plugin) {
+                            node.kind = mico_graph::NodeKind::plugin(NOISE);
+                            node.label = Some("Noise Suppression".into());
+                        }
+                    });
+                    self.send(request);
+                }
+            } else if ui.button("Rescan plugins").clicked() {
+                self.link.send(Request::RescanPlugins);
+            }
+            return;
+        }
         if let Some((s, c)) = status_line(&e) {
             ui.label(RichText::new(s).size(11.0).color(c));
         }
