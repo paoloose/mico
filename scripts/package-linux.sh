@@ -75,10 +75,10 @@ for format in deb rpm tar; do
     fi
     (cd "$bin" && sha256sum -c SHA256SUMS)
     test "$("$cli" --version)" = "mico $MICO_VERSION"
-    "$bin/mico-fx-host" --scan-file clap "$bin/plugins/mico-input-sensitivity.clap" |
-        jq -e '.Ok[] | select(.reference == "clap:site.paoloose.apps.mico.input-sensitivity")' >/dev/null
-    "$bin/mico-fx-host" --scan-file clap "$bin/plugins/mico-delay.clap" |
-        jq -e '.Ok[] | select(.reference == "clap:site.paoloose.apps.mico.delay")' >/dev/null
+    for effect in input-sensitivity compressor delay voice eq noise; do
+        "$bin/mico-fx-host" --scan-file clap "$bin/plugins/mico-$effect.clap" |
+            jq -e --arg ref "clap:site.paoloose.apps.mico.$effect" '.Ok[] | select(.reference == $ref and .unsupported == null)' >/dev/null
+    done
 done
 mv "$assets"/* "$out/"
 echo "Verified Linux packages in $out"

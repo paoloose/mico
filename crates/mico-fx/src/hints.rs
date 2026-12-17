@@ -31,6 +31,22 @@ pub fn apply(plugin: &mut PluginInfo) {
         }
         return;
     }
+    if let Some(effect) = plugin
+        .reference
+        .strip_prefix("clap:site.paoloose.apps.mico.")
+    {
+        for p in &mut plugin.params {
+            let unit = match (effect, p.name.as_str()) {
+                ("compressor", "Threshold" | "Knee" | "Makeup") | ("eq", "Gain") => "dB",
+                ("compressor", "Attack" | "Release") => "ms",
+                ("compressor", "Ratio") => ":1",
+                ("compressor", "Detector high-pass") | ("eq", "Frequency") => "Hz",
+                ("noise" | "compressor", "Mix") => "%",
+                _ => continue,
+            };
+            p.unit = unit.into();
+        }
+    }
     let snapshot = plugin.clone();
     for p in &mut plugin.params {
         if p.widget.is_none() && is_threshold(&snapshot, p) {
