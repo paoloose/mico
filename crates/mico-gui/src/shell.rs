@@ -137,14 +137,14 @@ impl MicoApp {
         }
 
         if self.view == View::Patch && self.running() {
+            self.record_control(ui, false);
             if ui
-                .button("Live Deck")
+                .button("Studio Mode")
                 .hint("Open compact controls in a separate window")
                 .clicked()
             {
                 self.open_live_deck();
             }
-            self.record_control(ui, false);
             self.scenes_menu(ui);
         }
         if self.view != View::Patch && self.view != View::Settings {
@@ -324,7 +324,7 @@ impl MicoApp {
     pub(crate) fn secondary_windows(&mut self, ctx: &egui::Context) {
         if self.running()
             && self.mix.detached
-            && native_window(ctx, "mix", "Live Deck — Mico", [1040., 640.], |ui| {
+            && native_window(ctx, "mix", "Studio Mode — Mico", [1040., 640.], |ui| {
                 self.controls_view(ui)
             })
         {

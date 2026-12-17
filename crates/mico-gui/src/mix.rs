@@ -1,4 +1,4 @@
-//! The detached Live Deck controls the running Studio graph.
+//! The detached Studio Mode controls the running Studio graph.
 use crate::{MicoApp, shell::View, theme, widgets::meter};
 use crate::{icons::Icon, theme::Hint as _};
 use egui::{RichText, Ui};
@@ -288,7 +288,7 @@ impl MicoApp {
                 egui::Image::from_texture(self.logo(ui.ctx()))
                     .fit_to_exact_size(egui::Vec2::splat(26.)),
             );
-            ui.heading("Live Deck");
+            ui.heading("Studio Mode");
             self.scenes_menu(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if g.boards().any(|b| !self.now_playing.ids(&b.id).is_empty())

@@ -21,7 +21,7 @@ const STEPS: [(&str, &str); 5] = [
     ),
     (
         "Keep a setup",
-        "Open Scene and check Copy current studio to save this mix under a name. Select it and choose Go live to switch. Live Deck keeps the mix, effects and playback queue together.",
+        "Open Scene and check Copy current studio to save this mix under a name. Select a scene to switch instantly. Studio Mode keeps the mix, effects and playback queue together.",
     ),
 ];
 
@@ -93,7 +93,7 @@ impl MicoApp {
                             self.open_board(&board);
                         }
                     }
-                    4 if ui.button("Open Live Deck").clicked() => self.open_live_deck(),
+                    4 if ui.button("Open Studio Mode").clicked() => self.open_live_deck(),
                     _ => {}
                 }
                 ui.separator();

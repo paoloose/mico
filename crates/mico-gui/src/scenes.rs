@@ -1,4 +1,4 @@
-//! Browsing snapshots is local. Only Go live changes the daemon graph.
+//! Commit the selected scene and the outgoing edits only after daemon acknowledgement.
 use crate::{
     MicoApp,
     desktop::{Desktop, NodePos},
@@ -39,31 +39,27 @@ impl Scene {
 #[derive(Default)]
 pub(crate) struct Session {
     name: String,
-    selection: Option<String>,
+    rename: bool,
     copy: bool,
     pub pending: Option<(Scene, Scene, String)>,
 }
 
 impl MicoApp {
     pub(crate) fn scenes_menu(&mut self, ui: &mut egui::Ui) {
-        let active = &self.desktop.active_scene;
+        let active = self.desktop.active_scene.clone();
         let title = format!("Scene: {active}");
         let button = ui
-            .add_sized([132., 24.], egui::Button::new(&title).truncate())
+            .add_sized([144., 24.], egui::Button::new(&title).truncate())
             .on_hover_text(title);
-        // A user may already have saved a snapshot called Default.
-        let default = if self.desktop.scenes.contains_key("Default") {
-            "Factory default"
-        } else {
-            "Default"
-        };
         if button.clicked() {
-            self.scenes.selection = Some(active.clone());
+            self.scenes.name.clear();
+            self.scenes.rename = false;
+            self.scenes.copy = false;
         }
         egui::Popup::from_toggle_button_response(&button)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
-                ui.set_width(282.);
+                ui.set_width(260.);
                 let Some(g) = self.patch.graph().cloned() else {
                     return;
                 };
@@ -71,156 +67,117 @@ impl MicoApp {
                     ui.spinner();
                     return;
                 }
-                ui.label(theme::caption("New scene"));
-                ui.checkbox(&mut self.scenes.copy, "Copy current studio");
-                let basic = Scene::capture(&mico_graph::studio_graph(), &Desktop::default());
-                ui.horizontal(|ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.scenes.name)
-                            .hint_text("Scene name")
-                            .desired_width(195.),
-                    );
-                    let name = self.scenes.name.trim().to_owned();
-                    if ui
-                        .add_enabled(
-                            !name.is_empty()
-                                && name != default
-                                && !self.desktop.scenes.contains_key(&name),
-                            egui::Button::new("Save"),
-                        )
-                        .clicked()
-                    {
-                        self.desktop.scenes.insert(
-                            name.clone(),
-                            if self.scenes.copy {
-                                Scene::capture(&g, &self.desktop)
-                            } else {
-                                basic.clone()
-                            },
-                        );
-                        self.scenes.copy = false;
-                        self.scenes.selection = Some(name);
-                        self.scenes.name.clear();
-                        self.save_desktop();
-                    }
-                });
-                ui.separator();
-                egui::ScrollArea::vertical()
-                    .max_height(160.)
-                    .show(ui, |ui| {
-                        if ui
-                            .selectable_label(
-                                self.scenes.selection.as_deref() == Some(default),
-                                default,
-                            )
-                            .clicked()
-                        {
-                            self.scenes.selection = Some(default.into());
-                        }
-                        for name in self.desktop.scenes.keys() {
-                            if ui
-                                .add(
-                                    egui::Button::selectable(
-                                        self.scenes.selection.as_ref() == Some(name),
-                                        name,
-                                    )
-                                    .truncate(),
-                                )
-                                .clicked()
-                            {
-                                self.scenes.selection = Some(name.clone());
-                            }
-                        }
-                        if self.desktop.previous_scene.is_some()
-                            && ui
-                                .selectable_label(
-                                    self.scenes.selection.is_none(),
-                                    "Previous studio",
-                                )
-                                .clicked()
-                        {
-                            self.scenes.selection = None;
-                        }
-                    });
-                let selected = self.scenes.selection.clone();
-                let Some(scene) = (match &selected {
-                    Some(name) if name == default => Some(&basic),
-                    Some(name) => self.desktop.scenes.get(name),
-                    None => self.desktop.previous_scene.as_ref(),
-                }) else {
-                    return;
-                };
-                ui.separator();
-                ui.label(theme::caption(&format!(
-                    "{} modules   ·   {} cables",
-                    scene.graph.nodes.len(),
-                    scene.graph.links.len()
-                )));
-                ui.add(
-                    egui::Label::new(
-                        scene
-                            .graph
-                            .nodes
-                            .iter()
-                            .map(|n| n.title())
-                            .collect::<Vec<_>>()
-                            .join(" · "),
-                    )
-                    .wrap(),
-                );
                 let busy = self.recorder.take.is_some()
                     || g.boards().any(|n| !self.now_playing.ids(&n.id).is_empty());
+                let mut switch = None;
+                let mut delete = None;
+                let mut names: Vec<_> = self.desktop.scenes.keys().cloned().collect();
+                if !names.contains(&active) {
+                    names.insert(0, active.clone());
+                }
+                egui::ScrollArea::vertical()
+                    .max_height(175.)
+                    .show(ui, |ui| {
+                        for name in names {
+                            ui.horizontal(|ui| {
+                                let current = name == active;
+                                if ui
+                                    .add_enabled(
+                                        current || !busy,
+                                        egui::Button::selectable(current, &name)
+                                            .truncate()
+                                            .min_size(egui::vec2(222., 24.)),
+                                    )
+                                    .clicked()
+                                    && !current
+                                {
+                                    switch =
+                                        Some((name.clone(), self.desktop.scenes[&name].clone()));
+                                }
+                                if !current {
+                                    ui.menu_button("…", |ui| {
+                                        if ui.button("Delete scene").clicked() {
+                                            delete = Some(name.clone());
+                                            ui.close();
+                                        }
+                                    });
+                                }
+                            });
+                        }
+                    });
+                if let Some(name) = delete {
+                    self.desktop.scenes.remove(&name);
+                    self.save_desktop();
+                }
                 if busy {
                     ui.label(theme::caption(
-                        "Stop recording and playback to switch scenes.",
+                        "Finish recording and playback to switch scenes.",
                     ));
                 }
-                let scene = scene.clone();
+                ui.separator();
                 ui.horizontal(|ui| {
                     if ui
-                        .add_enabled(!busy, egui::Button::new("Go live"))
+                        .selectable_label(!self.scenes.rename, "New scene")
                         .clicked()
                     {
-                        self.link.send(Request::RecallScene {
-                            base_revision: g.revision,
-                            graph: scene.graph.clone(),
-                        });
-                        self.scenes.pending = Some((
-                            Scene::capture(&g, &self.desktop),
-                            scene,
-                            selected
-                                .clone()
-                                .or_else(|| self.desktop.previous_scene_name.clone())
-                                .unwrap_or_else(|| default.into()),
-                        ));
-                        ui.close();
+                        self.scenes.rename = false;
+                        self.scenes.name.clear();
                     }
-                    if let Some(name) = selected
-                        && name != default
+                    if ui
+                        .selectable_label(self.scenes.rename, "Rename current")
+                        .clicked()
                     {
-                        ui.menu_button("Manage", |ui| {
-                            if ui.button("Replace with current studio").clicked() {
-                                self.desktop
-                                    .scenes
-                                    .insert(name.clone(), Scene::capture(&g, &self.desktop));
-                                self.save_desktop();
-                                ui.close();
-                            }
-                            if ui
-                                .add_enabled(
-                                    name != self.desktop.active_scene,
-                                    egui::Button::new("Delete saved scene"),
-                                )
-                                .clicked()
-                            {
-                                self.desktop.scenes.remove(&name);
-                                self.scenes.selection = None;
-                                self.save_desktop();
-                                ui.close();
-                            }
-                        });
+                        self.scenes.rename = true;
+                        self.scenes.name = active.clone();
                     }
                 });
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.scenes.name)
+                        .hint_text("Scene name")
+                        .desired_width(f32::INFINITY),
+                );
+                if !self.scenes.rename {
+                    ui.checkbox(&mut self.scenes.copy, "Copy current studio");
+                }
+                let name = self.scenes.name.trim().to_owned();
+                let valid =
+                    !name.is_empty() && name != active && !self.desktop.scenes.contains_key(&name);
+                if ui
+                    .add_enabled(
+                        valid && (self.scenes.rename || !busy),
+                        egui::Button::new(if self.scenes.rename {
+                            "Rename"
+                        } else {
+                            "Create"
+                        }),
+                    )
+                    .clicked()
+                {
+                    if self.scenes.rename {
+                        self.desktop.scenes.remove(&active);
+                        self.desktop
+                            .scenes
+                            .insert(name.clone(), Scene::capture(&g, &self.desktop));
+                        self.desktop.active_scene = name;
+                        self.save_desktop();
+                        ui.close();
+                    } else {
+                        let next = if self.scenes.copy {
+                            Scene::capture(&g, &self.desktop)
+                        } else {
+                            Scene::capture(&mico_graph::studio_graph(), &Desktop::default())
+                        };
+                        switch = Some((name, next));
+                    }
+                }
+                if let Some((name, scene)) = switch {
+                    self.link.send(Request::RecallScene {
+                        base_revision: g.revision,
+                        graph: scene.graph.clone(),
+                    });
+                    self.scenes.pending = Some((Scene::capture(&g, &self.desktop), scene, name));
+                    ui.close();
+                }
             });
     }
 
@@ -230,6 +187,8 @@ impl MicoApp {
         };
         self.patch.clear();
         let d = &mut self.desktop;
+        d.scenes.insert(d.active_scene.clone(), previous.clone());
+        d.scenes.insert(name.clone(), s.clone());
         d.previous_scene_name = Some(std::mem::replace(&mut d.active_scene, name));
         d.previous_scene = Some(previous);
         d.routing = s.routing;

@@ -14,7 +14,7 @@ fn recording_name() -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
-    format!("mico_recording_{time}")
+    format!("mico_recording_{time}.wav")
 }
 
 #[derive(Default)]
@@ -24,7 +24,6 @@ pub(crate) struct Recorder {
     name: String,
     imported: bool,
     initialized: bool,
-    folder: Option<std::path::PathBuf>,
     picker: Option<std::thread::JoinHandle<Result<Option<std::path::PathBuf>, String>>>,
 }
 
@@ -34,7 +33,6 @@ impl MicoApp {
             action: Action::Start { node: id.into() },
         });
         self.recorder.name = recording_name();
-        self.recorder.folder = None;
         self.recorder.imported = false;
     }
 
@@ -134,7 +132,7 @@ impl MicoApp {
                     );
                     ui.vertical(|ui| {
                         ui.strong("Mico Mic");
-                        ui.label(theme::caption("Your mix before call processing"));
+                        ui.label(theme::caption("Test your sound before your calls"));
                     });
                 });
                 let m = self.meters.output;
@@ -188,9 +186,23 @@ impl MicoApp {
             && let Some(handle) = self.recorder.picker.take()
         {
             match handle.join() {
-                Ok(Ok(Some(path))) => self.recorder.folder = Some(path),
+                Ok(Ok(Some(path))) => {
+                    if self
+                        .recorder
+                        .take
+                        .as_ref()
+                        .is_some_and(|t| !t.recording && t.saved.is_none() && !t.saving)
+                    {
+                        self.link.send(Request::Record {
+                            action: Action::Save {
+                                name: path.to_string_lossy().into_owned(),
+                            },
+                        });
+                    }
+                }
                 Ok(Ok(None)) => {}
-                _ => self.toast("Folder picker unavailable. Enter a full path in File name."),
+                Ok(Err(msg)) => self.toast(msg),
+                _ => self.toast("Could not open Save as."),
             }
         }
         let Some(t) = self.recorder.take.as_ref().filter(|t| !t.recording) else {
@@ -259,76 +271,45 @@ impl MicoApp {
                         self.recorder.imported = true;
                     }
                 } else {
-                    let folder = self
-                        .recorder
-                        .folder
-                        .as_ref()
-                        .or(self.desktop.recording_folder.as_ref())
-                        .cloned();
-                    ui.horizontal(|ui| {
-                        if ui
-                            .add_enabled(
-                                self.recorder.picker.is_none() && !t.saving,
-                                egui::Button::new("Choose folder…"),
-                            )
-                            .clicked()
-                        {
-                            let ctx = ctx.clone();
-                            let start = folder.clone();
-                            self.recorder.picker = Some(std::thread::spawn(move || {
-                                let result = choose_folder(start);
-                                ctx.request_repaint();
-                                result
-                            }));
-                        }
-                        let path = folder
-                            .as_ref()
-                            .map_or_else(|| "Mico recordings".into(), |p| p.display().to_string());
-                        ui.add(egui::Label::new(&path).truncate()).hint(&path);
-                    });
-                    ui.weak("File name · WAV");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.recorder.name)
-                            .align(egui::Align2::LEFT_CENTER)
+                            .hint_text("Recording.wav")
                             .desired_width(f32::INFINITY),
                     );
                 }
             }
-            ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let idle = !t.saving && self.recorder.picker.is_none();
                 if t.saved.is_none()
-                    && t.duration > 0.0
+                    && t.duration > 0.
                     && ui
                         .add_enabled(
-                            self.recorder.picker.is_none()
-                                && !t.saving
-                                && !self.recorder.name.trim().is_empty(),
-                            egui::Button::new(if t.saving { "Saving…" } else { "Save WAV" }),
+                            idle && !self.recorder.name.trim().is_empty(),
+                            egui::Button::new(
+                                RichText::new(if t.saving { "Saving…" } else { "Save as…" })
+                                    .color(theme::ON_ACCENT)
+                                    .strong(),
+                            )
+                            .fill(theme::accent()),
                         )
                         .clicked()
                 {
-                    action = Some(Action::Save {
-                        name: self
-                            .recorder
-                            .folder
-                            .as_ref()
-                            .or(self.desktop.recording_folder.as_ref())
-                            .map_or_else(
-                                || self.recorder.name.trim().to_owned(),
-                                |d| {
-                                    d.join(self.recorder.name.trim())
-                                        .to_string_lossy()
-                                        .into_owned()
-                                },
-                            ),
-                    });
+                    let folder = self.desktop.recording_folder.clone();
+                    let name = wav_filename(&self.recorder.name);
+                    let ctx = ctx.clone();
+                    self.recorder.picker = Some(std::thread::spawn(move || {
+                        let result = save_dialog(folder, &name);
+                        ctx.request_repaint();
+                        result
+                    }));
                 }
-                if ui
-                    .add_enabled(
-                        !t.saving,
-                        egui::Button::new(if t.saved.is_some() { "Done" } else { "Discard" }),
-                    )
-                    .clicked()
-                {
+                let close = if t.saved.is_some() {
+                    egui::Button::new("Done")
+                } else {
+                    egui::Button::new(RichText::new("Discard").color(egui::Color32::WHITE))
+                        .fill(egui::Color32::from_rgb(171, 43, 50))
+                };
+                if ui.add_enabled(idle, close).clicked() {
                     action = Some(Action::Discard);
                 }
             });
@@ -452,4 +433,102 @@ pub(crate) fn choose_folder(
         }
     }
     Err("No folder picker available. You can enter a path instead.".into())
+}
+
+fn wav_filename(input: &str) -> String {
+    let name = std::path::Path::new(input.trim())
+        .file_name()
+        .and_then(|v| v.to_str())
+        .unwrap_or("Recording");
+    if name.to_ascii_lowercase().ends_with(".wav") {
+        name.into()
+    } else {
+        format!("{name}.wav")
+    }
+}
+
+fn save_dialog(
+    folder: Option<std::path::PathBuf>,
+    name: &str,
+) -> Result<Option<std::path::PathBuf>, String> {
+    use std::process::Command;
+    let dir = folder.filter(|p| p.is_dir());
+    let mut commands = Vec::new();
+    if cfg!(target_os = "macos") {
+        let mut cmd = Command::new("osascript");
+        cmd.args(["-e",r#"set fname to system attribute "MICO_FILENAME"
+set folderPath to system attribute "MICO_FOLDER"
+if folderPath is "" then
+    return POSIX path of (choose file name default name fname)
+else
+    return POSIX path of (choose file name default name fname default location (POSIX file folderPath as alias))
+end if"#]);
+        commands.push(cmd);
+    } else if cfg!(windows) {
+        let mut cmd = Command::new("powershell");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+        cmd.args([
+            "-NoProfile",
+            "-STA",
+            "-Command",
+            r#"
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms
+$d = New-Object System.Windows.Forms.SaveFileDialog
+$d.Filter = 'WAV (*.wav)|*.wav'
+$d.FileName = $env:MICO_FILENAME
+$d.InitialDirectory = $env:MICO_FOLDER
+if ($d.ShowDialog() -eq 'OK') { $d.FileName }
+"#,
+        ]);
+        commands.push(cmd);
+    } else {
+        let path = dir.clone().unwrap_or_default().join(name);
+        for exe in ["zenity", "qarma", "kdialog"] {
+            let mut cmd = Command::new(exe);
+            if exe == "kdialog" {
+                cmd.arg("--getsavefilename").arg(&path).arg("*.wav");
+            } else {
+                cmd.args(["--file-selection", "--save", "--file-filter=*.wav"])
+                    .arg(format!("--filename={}", path.display()));
+            }
+            commands.push(cmd);
+        }
+    }
+    for mut cmd in commands {
+        if let Ok(out) = cmd
+            .env("MICO_FILENAME", name)
+            .env(
+                "MICO_FOLDER",
+                dir.as_deref().unwrap_or_else(|| std::path::Path::new("")),
+            )
+            .output()
+        {
+            let path = std::path::PathBuf::from(
+                String::from_utf8_lossy(&out.stdout).trim_end_matches(['\r', '\n']),
+            );
+            if out.status.success() && path.is_absolute() {
+                return Ok(Some(path));
+            }
+            if out.status.success()
+                || out.status.code() == Some(1)
+                    && (!cfg!(target_os = "macos")
+                        || String::from_utf8_lossy(&out.stderr).contains("-128"))
+            {
+                return Ok(None);
+            }
+        }
+    }
+    Err("Could not open Save as. Check your system file picker.".into())
+}
+
+#[cfg(test)]
+#[test]
+fn wav_extension_is_added_once() {
+    assert_eq!(wav_filename("demo"), "demo.wav");
+    assert_eq!(wav_filename("take.WAV"), "take.WAV");
 }

@@ -1247,14 +1247,14 @@ fn recorder_picks_the_call_and_reviews_before_saving() {
     h.get_by_label("Play recording").click();
     h.run_steps(3);
     assert!(mock.sent().contains(&Request::Record { action: A::Play }));
-    h.get_by_label("Save WAV").click();
-    h.run_steps(3);
-    assert!(mock.sent().iter().any(|r| matches!(
-        r,
-        Request::Record {
-            action: A::Save { name }
-        } if name.starts_with("mico_recording_") && !name.contains(' ')
-    )));
+    h.get_by_label("Save as…");
+    assert!(h.query_by_label("Choose folder…").is_none());
+    h.get_by_label("Discard").click_accesskit();
+    h.run_steps(2);
+    assert!(
+        mock.sent()
+            .contains(&Request::Record { action: A::Discard })
+    );
 }
 
 #[test]
@@ -1365,7 +1365,7 @@ fn patch_controls_mute_the_selected_scope_without_a_check_mode() {
     assert!(h.query_by_label("Mute Mico Mic").is_none());
     h.get_by_label("Record");
     assert!(h.query_by_label("Mix").is_none());
-    h.get_by_label("Live Deck").click();
+    h.get_by_label("Studio Mode").click();
     h.run_steps(3);
     h.get_by_label("Mute voice").click();
     h.run_steps(2);
@@ -1396,7 +1396,7 @@ fn fresh_profile_starts_in_patch_and_restores_workspace() {
     let mut h = harness_with(app(), egui::vec2(480., 420.));
     assert_eq!(h.state().view, mico_gui::shell::View::Patch);
     assert!(h.query_by_label("Mix").is_none());
-    h.get_by_label("Live Deck").click();
+    h.get_by_label("Studio Mode").click();
     h.run_steps(3);
     assert_eq!(app().view, mico_gui::shell::View::Patch);
 }
@@ -1443,7 +1443,7 @@ fn named_output_does_not_borrow_the_previous_headphones_label() {
 }
 
 #[test]
-fn browsing_a_saved_scene_requires_explicit_recall() {
+fn creating_and_selecting_scenes_switches_immediately() {
     let mock = Mock::default();
     let mut h = loaded(&mock, 0);
     h.get_by_label("Scene: Default").click();
@@ -1457,16 +1457,7 @@ fn browsing_a_saved_scene_requires_explicit_recall() {
     h.run_steps(2);
     h.get(field()).type_text("Voice session");
     h.run_steps(2);
-    h.get_by_label("Save").click_accesskit();
-    h.run_steps(2);
-    assert!(h.state().desktop.scenes.contains_key("Voice session"));
-    assert!(
-        !mock
-            .sent()
-            .iter()
-            .any(|r| matches!(r, Request::RecallScene { .. }))
-    );
-    h.get_by_label("Go live").click_accesskit();
+    h.get_by_label("Create").click_accesskit();
     h.run_steps(2);
     assert!(mock.sent().iter().any(
         |r| matches!(r, Request::RecallScene { graph,.. } if *graph==mico_graph::studio_graph())
@@ -1478,7 +1469,13 @@ fn browsing_a_saved_scene_requires_explicit_recall() {
     ))));
     h.run_steps(2);
     assert!(h.state().desktop.previous_scene.is_some());
-    h.get_by_label("Scene: Voice session");
+    h.get_by_label("Scene: Voice session").click();
+    h.run_steps(3);
+    h.get_by_label("Default").click_accesskit();
+    h.run_steps(2);
+    assert!(
+        matches!(mock.sent().iter().rev().find(|r|matches!(r,Request::RecallScene{..})),Some(Request::RecallScene{graph,..}) if *graph==patch())
+    );
 }
 
 #[test]
@@ -1516,7 +1513,7 @@ fn toolbar_records_the_call_bus() {
 fn live_deck_moves_effects_in_the_running_graph() {
     let mock = Mock::default();
     let mut h = loaded(&mock, 0);
-    h.get_by_label("Live Deck").click();
+    h.get_by_label("Studio Mode").click();
     h.run_steps(3);
     h.get_by_label("Move Gate later").click_accesskit();
     h.run_steps(3);
