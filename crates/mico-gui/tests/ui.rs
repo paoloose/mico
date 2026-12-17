@@ -1478,3 +1478,19 @@ fn browsing_a_saved_scene_requires_explicit_recall() {
     h.run_steps(2);
     assert!(h.state().desktop.previous_scene.is_some());
 }
+
+#[test]
+fn unplugged_device_keeps_its_friendly_name() {
+    let mock = Mock::default();
+    let mut h = loaded(&mock, 0);
+    let mut s = status(0, vec![]);
+    s.monitor_selection = s.monitor.take().unwrap().name;
+    mock.push(Incoming::Event(Event::Devices { devices: vec![] }));
+    mock.push(Incoming::Event(Event::Status(s)));
+    h.run_steps(3);
+    assert!(
+        h.query_by_value("soundcore Q30").is_some()
+            || h.query_by_label_contains("soundcore Q30").is_some()
+    );
+    assert!(h.query_by_label_contains("bluez_output.q30").is_none());
+}

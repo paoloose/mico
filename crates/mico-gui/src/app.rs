@@ -412,7 +412,10 @@ impl MicoApp {
                     }
                     self.recorder.take = take;
                 }
-                Incoming::Event(Event::Status(s)) => self.status = Some(s),
+                Incoming::Event(Event::Status(s)) => {
+                    self.remember_devices(s.mic.iter().chain(s.monitor.iter()));
+                    self.status = Some(s);
+                }
                 Incoming::Event(Event::Clips { clips }) => {
                     self.board
                         .progress
@@ -458,7 +461,10 @@ impl MicoApp {
                     self.link.send(Request::GetGraph);
                     self.toast(error);
                 }
-                Incoming::Event(Event::Devices { devices }) => self.devices = devices,
+                Incoming::Event(Event::Devices { devices }) => {
+                    self.remember_devices(devices.iter());
+                    self.devices = devices;
+                }
                 Incoming::Event(Event::Meters(m)) => {
                     self.mix.observe(&m);
                     self.meters = m;
@@ -622,15 +628,39 @@ impl MicoApp {
         });
     }
 
+    fn remember_devices<'a>(&mut self, devices: impl Iterator<Item = &'a Device>) {
+        let mut changed = false;
+        for d in devices {
+            if d.description.trim().is_empty() || d.description == d.name {
+                continue;
+            }
+            let key = format!("{}:{}", d.class, d.name);
+            if self.desktop.device_names.get(&key) != Some(&d.description) {
+                self.desktop.device_names.insert(key, d.description.clone());
+                changed = true;
+            }
+        }
+        if changed {
+            self.save_desktop();
+        }
+    }
+
     pub(crate) fn device_name(&self, class: &str, current: &str) -> String {
         match current {
             "default" | "" => "System default".to_string(),
             "none" => "None".to_string(),
             name => self
-                .devices
-                .iter()
-                .find(|d| d.class == class && d.name == name)
-                .map_or_else(|| name.to_string(), |d| d.description.clone()),
+                .desktop
+                .device_names
+                .get(&format!("{class}:{name}"))
+                .cloned()
+                .unwrap_or_else(|| {
+                    if class == "sink" {
+                        "Selected output".into()
+                    } else {
+                        "Selected microphone".into()
+                    }
+                }),
         }
     }
 

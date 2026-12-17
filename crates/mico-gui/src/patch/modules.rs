@@ -918,11 +918,7 @@ impl MicoApp {
                         "Microphone unavailable",
                         format!(
                             "Cannot open {}. Check the connection and microphone permissions, or choose another input.",
-                            if s.mic_selection == "default" {
-                                "the system microphone"
-                            } else {
-                                &s.mic_selection
-                            }
+                            self.device_name("source", &s.mic_selection)
                         ),
                     ));
                 }
@@ -965,7 +961,10 @@ impl MicoApp {
                     return Some((
                         false,
                         "Output unavailable",
-                        format!("Reconnect {selection} or choose another playback device."),
+                        format!(
+                            "Reconnect {} or choose another playback device.",
+                            self.device_name("sink", selection)
+                        ),
                     ));
                 }
             }
