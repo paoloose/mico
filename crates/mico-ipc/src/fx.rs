@@ -186,6 +186,45 @@ pub struct EffectMeters {
 
 pub fn preset(reference: &str, id: &str) -> Option<BTreeMap<String, f32>> {
     let key = reference.strip_prefix("clap:site.paoloose.apps.mico.")?;
+    if key == "eq" {
+        let mut values = BTreeMap::new();
+        for (b, hz) in [60., 120., 250., 500., 1000., 2500., 5000., 10000.]
+            .into_iter()
+            .enumerate()
+        {
+            for (j, v) in [1., 0., hz, 0., 0.707].into_iter().enumerate() {
+                values.insert((5 * b + j).to_string(), v);
+            }
+        }
+        let (band, ty, freq, gain, q) = match id {
+            "clarity" => (5, 0., 3000., 3., 0.85),
+            "warmth" => (1, 1., 180., 3., 0.707),
+            "rumble" => (0, 3., 85., 0., 0.707),
+            "harshness" => (6, 0., 4500., -4., 1.4),
+            "flat" => return Some(values),
+            _ => return None,
+        };
+        for (j, v) in [1., ty, freq, gain, q].into_iter().enumerate() {
+            values.insert((5 * band + j).to_string(), v);
+        }
+        return Some(values);
+    }
+    if key == "compressor" {
+        let (t, r, a, rel, k, makeup) = match id {
+            "speech" => (-24., 4., 10., 100., 6., 0.),
+            "broadcast" => (-28., 5., 4., 130., 8., 6.),
+            "gentle" => (-18., 2., 20., 180., 12., 0.),
+            "strong" => (-30., 8., 2., 80., 4., 8.),
+            _ => return None,
+        };
+        return Some(
+            [t, r, a, rel, k, makeup, 0., 100., 0., 80., 0.]
+                .into_iter()
+                .enumerate()
+                .map(|(i, v)| (i.to_string(), v))
+                .collect(),
+        );
+    }
     let values: &[(u32, f32)] = match (key, id) {
         ("input-sensitivity", "automatic") => &[(1, 1.)],
         _ => return None,

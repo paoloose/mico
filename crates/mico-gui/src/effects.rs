@@ -2,6 +2,7 @@
 //! bar), shown inside plugin modules and in their own windows.
 
 use crate::theme::Hint as _;
+mod processors;
 mod voice;
 
 use std::collections::{BTreeSet, HashMap};
@@ -283,6 +284,32 @@ impl MicoApp {
             ui.label(RichText::new("This plugin has no controls.").color(theme::DIM));
         }
         ui.push_id(("fx-controls", &e.id), |ui| {
+            if e.params.len() == e.values.len() {
+                match e.plugin.as_str() {
+                    "clap:site.paoloose.apps.mico.eq" if e.params.len() == 40 => {
+                        self.equalizer(ui, i, &e);
+                        return;
+                    }
+                    "clap:site.paoloose.apps.mico.compressor" if e.params.len() == 11 => {
+                        self.compressor(ui, i, &e)
+                    }
+                    "clap:site.paoloose.apps.mico.noise" if e.params.len() == 2 => {
+                        ui.horizontal_wrapped(|ui| {
+                            for (idx, name) in ["RNNoise", "DeepFilterNet"].iter().enumerate() {
+                                if ui
+                                    .selectable_label(e.values[0] == idx as f32, *name)
+                                    .clicked()
+                                {
+                                    self.adjust(i, 0, idx as f32, true);
+                                }
+                            }
+                        });
+                        self.param_row(ui, i, 1);
+                        return;
+                    }
+                    _ => {}
+                }
+            }
             if e.plugin == "clap:site.paoloose.apps.mico.voice" && e.params.len() == 12 {
                 self.voice_panel(ui, i, &e);
                 return;
@@ -389,7 +416,7 @@ impl MicoApp {
                 ctx,
                 &format!("inspector-{id}"),
                 &format!("{title} — Mico"),
-                [460.0, 320.0],
+                [580.0, 520.0],
                 |ui| {
                     let tint = theme::Category::Effects.color();
                     ui.horizontal(|ui| {

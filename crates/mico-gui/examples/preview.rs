@@ -2,6 +2,7 @@
 //! `cargo run -p mico-gui --example preview [-- MODE]`.
 //!
 //! Use `stale` for a version mismatch and `review` to show the recording player.
+//! Use `processors` after a debug workspace build for the equalizer and compressor.
 //! Modes: `voice` (Voice Tweaker), `live` (two apps on air), `muted`, `off`, `nofx` (no effects), `apps` (an
 //! application source on the Patch), `meter` (a Meter module on the microphone; `scope`, `spectrum`, `spectrogram` or `stereo` for its other
 //! views), `keys` (a Keyboard module), `adder` (an Adder grouping two cables), `lfo` (an LFO on a plugin control), `player` (a Player with a

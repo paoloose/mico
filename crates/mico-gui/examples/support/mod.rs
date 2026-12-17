@@ -65,6 +65,53 @@ fn clip(id: &str, name: &str, secs: f64, color: Option<&str>, playing: bool) -> 
 }
 
 impl Fake {
+    fn preview_effects(&self) -> Vec<EffectInfo> {
+        if !self.has("processors") {
+            return effects(self.has("voice"));
+        }
+        let dir = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_owned();
+        [("B", "eq"), ("C", "compressor")]
+            .into_iter()
+            .map(|(id, name)| {
+                let file = dir.join(format!(
+                    "{}mico_{name}.{}",
+                    std::env::consts::DLL_PREFIX,
+                    std::env::consts::DLL_EXTENSION
+                ));
+                let scan = std::process::Command::new(
+                    dir.join(format!("mico-fx-host{}", std::env::consts::EXE_SUFFIX)),
+                )
+                .args(["--scan-file", "clap"])
+                .arg(file)
+                .output()
+                .unwrap();
+                let mut plugins =
+                    serde_json::from_slice::<Result<Vec<mico_ipc::PluginInfo>, String>>(
+                        &scan.stdout,
+                    )
+                    .unwrap()
+                    .unwrap();
+                let p = plugins.remove(0);
+                let mut e = input_sensitivity(id, 0., true);
+                e.name = p.name;
+                e.plugin = p.reference;
+                e.params = p.params;
+                e.meters = p.meters;
+                e.values = e.params.iter().map(|p| p.default).collect();
+                if id == "B" {
+                    e.values[13] = -4.;
+                    e.values[28] = 5.;
+                }
+                e
+            })
+            .collect()
+    }
     fn current(&mut self) -> mico_ipc::GraphInfo {
         if self.patch.is_none() {
             self.patch = Some(self.graph());
@@ -75,7 +122,7 @@ impl Fake {
     /// The effects the real daemon would report for this graph: the fixture ones for the
     /// nodes this preview ships with, and a stand-in for a plugin node just added.
     fn effects_for(&self, graph: &mico_graph::Graph) -> Vec<EffectInfo> {
-        let fixture = effects(self.has("voice"));
+        let fixture = self.preview_effects();
         let listed = plugin_list();
         graph
             .nodes
@@ -117,7 +164,7 @@ impl Fake {
     pub fn graph(&self) -> mico_ipc::GraphInfo {
         let mut graph = mico_graph::default_graph();
         if !self.has("nofx") {
-            for (index, effect) in effects(self.has("voice")).into_iter().enumerate() {
+            for (index, effect) in self.preview_effects().into_iter().enumerate() {
                 let mut node =
                     mico_graph::Node::new(effect.id, mico_graph::NodeKind::plugin(effect.plugin))
                         .labelled(&effect.name);
@@ -621,7 +668,7 @@ impl DaemonLink for Fake {
             }));
             if !self.has("nofx") {
                 out.push(Incoming::Event(Event::Effects {
-                    effects: effects(self.has("voice")),
+                    effects: self.preview_effects(),
                 }));
             }
         }
