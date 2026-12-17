@@ -51,10 +51,11 @@ for f in mico mico-gui micod micod-coreaudio mico-fx-host plugins/mico-input-sen
 done
 iconset=$stage/mico.iconset
 mkdir "$iconset"
+swift scripts/macos/icon.swift crates/mico-gui/assets/mico-logo.png "$stage/dock.png"
 for size in 16 32 128 256 512; do
-    sips -z $size $size crates/mico-gui/assets/mico-logo.png --out "$iconset/icon_${size}x${size}.png" >/dev/null
+    sips -z $size $size "$stage/dock.png" --out "$iconset/icon_${size}x${size}.png" >/dev/null
     double=$((size * 2))
-    sips -z $double $double crates/mico-gui/assets/mico-logo.png --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+    sips -z $double $double "$stage/dock.png" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
 done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/mico.icns"
 cp LICENSE "$app/Contents/Resources/LICENSE"
