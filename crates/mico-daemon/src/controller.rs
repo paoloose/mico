@@ -119,27 +119,22 @@ fn dev_plugin_dir(cache_dir: &Path) -> Option<PathBuf> {
     let bin = exe.parent()?;
     let dir = cache_dir.join("dev-plugins");
     let mut found = false;
-    #[cfg(unix)]
     let libs = [
-        (
-            "libmico_input_sensitivity.so",
-            "mico-input-sensitivity.clap",
-        ),
-        ("libmico_delay.so", "mico-delay.clap"),
-        ("libmico_compressor.so", "mico-compressor.clap"),
-        #[cfg(not(target_os = "macos"))]
-        ("libmico_voice.so", "mico-voice.clap"),
-        #[cfg(target_os = "macos")]
-        ("libmico_voice.dylib", "mico-voice.clap"),
+        "input-sensitivity",
+        "delay",
+        "compressor",
+        "voice",
+        "noise",
+        "eq",
     ];
-    #[cfg(windows)]
-    let libs = [
-        ("mico_input_sensitivity.dll", "mico-input-sensitivity.clap"),
-        ("mico_delay.dll", "mico-delay.clap"),
-        ("mico_compressor.dll", "mico-compressor.clap"),
-        ("mico_voice.dll", "mico-voice.clap"),
-    ];
-    for (lib, name) in libs {
+    for effect in libs {
+        let name = format!("mico-{effect}.clap");
+        let lib = format!(
+            "{}mico_{}.{}",
+            std::env::consts::DLL_PREFIX,
+            effect.replace('-', "_"),
+            std::env::consts::DLL_EXTENSION
+        );
         let lib = bin.join(lib);
         let link = dir.join(name);
         let _ = std::fs::remove_file(&link);
@@ -1092,10 +1087,8 @@ impl Controller {
     }
 
     fn plugin_list(&self) -> PluginList {
-        let picks = mico_fx::picks::current().plugins.clone();
         let Some(fx) = &self.fx else {
             let mut l = PluginList {
-                picks,
                 ..PluginList::default()
             };
             if let Some(e) = &self.fx_error {
@@ -1105,7 +1098,6 @@ impl Controller {
         };
         let cat = fx.catalog();
         PluginList {
-            picks,
             plugins: cat
                 .plugins
                 .iter()

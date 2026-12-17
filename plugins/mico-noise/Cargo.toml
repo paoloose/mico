@@ -1,0 +1,22 @@
+[package]
+name = "mico-noise"
+description = "Mico voice noise for CLAP"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+deep-filter-rt = "=0.2.0"
+ndarray = "0.17"
+nnnoiseless = { version = "=0.5.2", default-features = false }
+rtrb = "0.4"
+mico-clap.workspace = true
+
+[lints]
+workspace = true

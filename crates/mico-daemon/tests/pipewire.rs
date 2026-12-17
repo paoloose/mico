@@ -1332,12 +1332,13 @@ fn a_private_board_stays_private_through_apply_and_host_crash() {
 }
 
 #[test]
-#[ignore = "requires a native Vital VST3 bundle in MICO_TEST_VITAL_VST3"]
-fn vital_vocoder_routes_live_voice_and_carrier_to_mico_mic() {
+#[ignore = "requires a native Instrument VST3 bundle in MICO_TEST_INSTRUMENT_VST3"]
+fn instrument_vocoder_routes_live_voice_and_carrier_to_mico_mic() {
     use mico_ipc::{Event, Topic};
 
-    let bundle =
-        PathBuf::from(std::env::var_os("MICO_TEST_VITAL_VST3").expect("set Vital.vst3 path"));
+    let bundle = PathBuf::from(
+        std::env::var_os("MICO_TEST_INSTRUMENT_VST3").expect("set Instrument.vst3 path"),
+    );
     let stack = stack().expect("private PipeWire tools are required");
     build_effects();
     stack.null_sink("test_phones").unwrap();
@@ -1359,19 +1360,19 @@ fn vital_vocoder_routes_live_voice_and_carrier_to_mico_mic() {
     assert!(stack.wait_node("mico_mic", Duration::from_secs(10)));
     let mut c = connect(&d.socket);
     wait_plugin(&mut c, "vst3:56535456697461766974616c00000000");
-    let Response::Effect(vital) = c
+    let Response::Effect(instrument) = c
         .request(Request::AddEffect {
-            plugin: "Vital".into(),
+            plugin: "Instrument".into(),
         })
         .unwrap()
     else {
-        panic!("could not add Vital: {}", d.log())
+        panic!("could not add Instrument: {}", d.log())
     };
     assert!(
         wait_until(Duration::from_secs(10), || {
-            effect(&mut c, &vital.id).status == mico_ipc::EffectStatus::Running
+            effect(&mut c, &instrument.id).status == mico_ipc::EffectStatus::Running
         }),
-        "Vital did not start: {}",
+        "Instrument did not start: {}",
         d.log()
     );
     c.request(Request::Subscribe {
@@ -1380,7 +1381,7 @@ fn vital_vocoder_routes_live_voice_and_carrier_to_mico_mic() {
     .unwrap();
     assert!(matches!(
         c.request(Request::OpenPluginEditor {
-            effect: vital.id.clone(),
+            effect: instrument.id.clone(),
         })
         .unwrap(),
         Response::Ok
@@ -1390,14 +1391,14 @@ fn vital_vocoder_routes_live_voice_and_carrier_to_mico_mic() {
             matches!(
                 c.next_event(Some(Duration::from_millis(100))).unwrap(),
                 Some(Event::PluginEditorFailed { plugin, error })
-                    if plugin == "Vital" && error.contains("X11")
+                    if plugin == "Instrument" && error.contains("X11")
             )
         }),
         "the editor failure did not reach the client"
     );
     assert!(matches!(
         c.request(Request::AddVoiceVocoder {
-            effect: vital.id.clone()
+            effect: instrument.id.clone()
         })
         .unwrap(),
         Response::Ok
@@ -1414,7 +1415,7 @@ fn vital_vocoder_routes_live_voice_and_carrier_to_mico_mic() {
     assert!(
         info.graph
             .links_to(&vocoder.id)
-            .any(|link| link.from.node == vital.id && link.to.port == "carrier")
+            .any(|link| link.from.node == instrument.id && link.to.port == "carrier")
     );
     assert!(
         info.graph
@@ -1422,7 +1423,7 @@ fn vital_vocoder_routes_live_voice_and_carrier_to_mico_mic() {
             .any(|link| link.from.node == mico_graph::MIC && link.to.port == "voice")
     );
     let note = |velocity| Request::InstrumentNote {
-        effect: vital.id.clone(),
+        effect: instrument.id.clone(),
         pitch: 48,
         velocity,
     };
@@ -1503,23 +1504,23 @@ fn vital_vocoder_routes_live_voice_and_carrier_to_mico_mic() {
         "carrier note did not release"
     );
 
-    let initial = effect(&mut c, &vital.id);
+    let initial = effect(&mut c, &instrument.id);
     let volume = initial
         .params
         .iter()
         .find(|p| {
             p.name.eq_ignore_ascii_case("volume") || p.name.eq_ignore_ascii_case("master volume")
         })
-        .expect("Vital's master volume");
+        .expect("Instrument's master volume");
     c.request(Request::SetEffectParam {
-        effect: vital.id.clone(),
+        effect: instrument.id.clone(),
         key: volume.key.clone(),
         value: 0.0,
     })
     .unwrap();
     let state = stack.dir().join("state/mico/plugins").join(format!(
         "{}-56535456697461766974616c00000000.state",
-        vital.id
+        instrument.id
     ));
     assert!(
         wait_until(Duration::from_secs(5), || state.is_file()),
@@ -1530,13 +1531,13 @@ fn vital_vocoder_routes_live_voice_and_carrier_to_mico_mic() {
     unsafe { libc::kill(pid as i32, libc::SIGKILL) };
     assert!(wait_until(Duration::from_secs(10), || {
         host_pid(&mut c).is_some_and(|current| current != pid)
-            && effect(&mut c, &vital.id).status == mico_ipc::EffectStatus::Running
+            && effect(&mut c, &instrument.id).status == mico_ipc::EffectStatus::Running
     }));
     assert!(matches!(c.request(note(100)).unwrap(), Response::Ok));
     let restored = stack.record("mico_mic", 2.0, false).unwrap();
     assert!(
         peak(&restored[0][48_000..]) < 0.001,
-        "Vital lost the saved volume after host restart"
+        "Instrument lost the saved volume after host restart"
     );
 }
 
@@ -2036,131 +2037,6 @@ fn a_player_plays_its_tracks_in_turn_and_stops_after_the_last() {
         })
         .is_err()
     );
-}
-
-/// `mico plugin install` from a registry mirror: the running daemon scans the new plugin and
-/// lists the registry's entries from the index the CLI cached.
-#[test]
-fn a_registry_install_reaches_the_running_daemon() {
-    use sha2::Digest;
-    let Some(stack) = stack() else { return };
-    let built = test_plugins(&stack).join("mico-tests.clap");
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let st = std::process::Command::new(env!("CARGO"))
-        .args(["build", "-q", "-p", "mico-cli"])
-        .current_dir(&root)
-        .status()
-        .unwrap();
-    assert!(st.success());
-    let target = std::env::var_os("CARGO_TARGET_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| root.join("target"));
-    let cli = target.join("debug/mico");
-
-    // A registry with one more plugin, its build served from a folder.
-    let mirror = stack.dir().join("mirror");
-    std::fs::create_dir_all(&mirror).unwrap();
-    let asset = "mico-tests-0.1.0-linux-x86_64.clap";
-    std::fs::copy(&built, mirror.join(asset)).unwrap();
-    let bytes = std::fs::read(&built).unwrap();
-    let sha: String = sha2::Sha256::digest(&bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    let mut index = (*mico_registry::bundled()).clone();
-    let mut pick = index.get("mico-delay").unwrap().clone();
-    pick.id = "mico-tests".into();
-    pick.name = "Mico Tests".into();
-    pick.reference = "clap:mico.test.gain".into();
-    pick.bundled = false;
-    pick.presets.clear();
-    pick.sources = vec![mico_ipc::PluginSource {
-        label: "Mico's tests".into(),
-        url: "https://github.com/paoloose/mico-the-micophone".into(),
-        command: None,
-    }];
-    pick.downloads = vec![mico_ipc::fx::PluginDownload {
-        platform: "linux-x86_64".into(),
-        url: format!("{}{asset}", mico_registry::RELEASE_BASE),
-        upstream: None,
-        sha256: sha,
-        archive: mico_ipc::fx::Archive::None,
-        path: "mico-tests.clap".into(),
-        files: vec![],
-    }];
-    index.plugins.push(pick);
-    index.validate().unwrap();
-    let index_file = mirror.join("index.json");
-    std::fs::write(&index_file, serde_json::to_string(&index).unwrap()).unwrap();
-
-    let empty = stack.dir().join("no-system-plugins");
-    std::fs::create_dir_all(&empty).unwrap();
-    let _mic = stack.fake_mic("test_mic", &mic_signal()).unwrap();
-    let d = stack
-        .spawn_micod_with(
-            &micod_bin(),
-            &config(""),
-            &[
-                ("MICO_PLUGIN_PATH", empty.to_str().unwrap()),
-                ("MICO_PLUGIN_PATH_ONLY", "1"),
-            ],
-        )
-        .unwrap();
-    let mut c = connect(&d.socket);
-
-    let out = stack
-        .cmd(&cli)
-        .args(["plugin", "install", "mico-tests", "--refresh"])
-        .env(
-            "MICO_REGISTRY_URL",
-            format!("file://{}", index_file.display()),
-        )
-        .env(
-            "MICO_REGISTRY_MIRROR",
-            format!("file://{}", mirror.display()),
-        )
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{out:?}");
-
-    // The daemon notices its plugin directory changed; no rescan needed.
-    wait_plugin(&mut c, "clap:mico.test.gain");
-    let Response::Plugins(list) = c.request(Request::ListPlugins).unwrap() else {
-        panic!("no plugin list")
-    };
-    assert!(
-        list.picks.iter().any(|p| p.id == "mico-tests"),
-        "{:?}",
-        list.picks
-    );
-
-    let out = stack
-        .cmd(&cli)
-        .args(["--json", "plugin", "list"])
-        .output()
-        .unwrap();
-    let listing = String::from_utf8_lossy(&out.stdout);
-    assert!(listing.contains("\"id\": \"mico-tests\""), "{listing}");
-
-    // Uninstalling by id takes it out of the running daemon too.
-    let out = stack
-        .cmd(&cli)
-        .args(["plugin", "remove", "mico-tests"])
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{out:?}");
-    let gone = wait_until(Duration::from_secs(30), || {
-        matches!(c.request(Request::ListPlugins),
-            Ok(Response::Plugins(l)) if !l.scanning && !l.plugins.iter().any(|p| p.reference == "clap:mico.test.gain"))
-    });
-    assert!(gone, "the daemon still lists the removed plugin");
-    let out = stack
-        .cmd(&cli)
-        .args(["--json", "plugin", "list"])
-        .output()
-        .unwrap();
-    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "[]");
-    let _ = d.log();
 }
 
 #[test]

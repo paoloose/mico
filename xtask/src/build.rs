@@ -4,6 +4,8 @@ use std::process::Command;
 
 /// (package, library stem, installed name)
 const PLUGINS: &[(&str, &str, &str)] = &[
+    ("mico-eq", "libmico_eq", "mico-eq.clap"),
+    ("mico-noise", "libmico_noise", "mico-noise.clap"),
     ("mico-voice", "libmico_voice", "mico-voice.clap"),
     (
         "mico-input-sensitivity",
@@ -17,11 +19,6 @@ const PLUGINS: &[(&str, &str, &str)] = &[
         "mico-compressor.clap",
     ),
 ];
-
-/// The Cargo packages of Mico's own plugins.
-pub fn packages() -> Vec<&'static str> {
-    PLUGINS.iter().map(|(package, _, _)| *package).collect()
-}
 
 /// Whether the build is for macOS: the target named by `CARGO_BUILD_TARGET`, else this host.
 fn macos() -> bool {

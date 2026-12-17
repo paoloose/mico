@@ -107,7 +107,7 @@ impl Film {
         for e in &mut app.fx.effects {
             let node = graph.nodes.iter_mut().find(|n| n.id == e.id).unwrap();
             let (id, name, key, value) = match (scene, e.id.as_str()) {
-                ("creative" | "lfo", "B") => ("vital", "Vital", "Cutoff", 62.),
+                ("creative" | "lfo", "B") => ("instrument", "Instrument", "Cutoff", 62.),
                 (_, "B") => ("rnnoise-ladspa", "RNNoise", "VAD threshold", 74.25),
                 _ => ("lsp-compressor-mono", "Compressor Mono", "Threshold", -24.),
             };
@@ -131,16 +131,10 @@ impl Film {
                 ..
             } = &mut node.kind
             {
-                let catalog = mico_registry::bundled();
-                let entry = catalog
-                    .plugins
-                    .iter()
-                    .find(|p| p.id == id)
-                    .expect("showcase plugin in registry");
-                plugin.clone_from(&entry.reference);
+                *plugin = format!("demo:{id}");
                 e.plugin.clone_from(plugin);
-                *source = Some(id == "vital");
-                *notes = id == "vital";
+                *source = Some(id == "instrument");
+                *notes = id == "instrument";
                 e.note_input = *notes;
             }
         }
@@ -181,7 +175,6 @@ impl Film {
             "drop" => 485.,
             "apps" => 875.,
             "lfo" => 645.,
-            "library" => 650.,
             "window" => 1280.,
             "record" => 790.,
             "meter" => 520.,
@@ -301,16 +294,6 @@ impl Film {
         self.clock.set(t);
         let portrait = r.height() > r.width();
 
-        if self.scene == "library" {
-            ui.scope_builder(
-                egui::UiBuilder::new().max_rect(Rect::from_center_size(c, vec2(625., 274.))),
-                |ui| {
-                    self.app
-                        .showcase_library(ui, &mico_registry::bundled().plugins)
-                },
-            );
-            return;
-        }
         let p = ui.painter().clone();
         if !transparent {
             p.rect_filled(r, 0., theme::CANVAS);
@@ -588,7 +571,7 @@ mod tests {
         assert_eq!(ease(3., 1., 1.), 1.);
         for scene in [
             "hero", "voice", "apps", "creative", "board", "meter", "record", "window", "drop",
-            "lfo", "library",
+            "lfo",
         ] {
             let film = Film::new(scene);
             for portrait in [true, false] {

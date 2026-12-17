@@ -17,6 +17,7 @@ use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+pub mod dsp;
 pub use clap_sys;
 use clap_sys::events::{
     CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_MIDI, CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_ON,
@@ -78,6 +79,11 @@ pub trait Plugin: Sized + Send + 'static {
     const PARAMS: &'static [Param];
     /// Channels of the main input and output (1 = mono, 2 = stereo).
     const CHANNELS: u32 = 1;
+    const SIDECHAIN: bool = false;
+    const METERS: &'static [Param] = &[];
+    fn meter(&self, _id: u32) -> f64 {
+        0.
+    }
 
     /// Called when the host activates the plugin.
     fn new(sample_rate: f32, max_frames: u32) -> Self;
@@ -386,7 +392,41 @@ unsafe extern "C" fn process<P: Plugin>(
             for (c, i) in ins.iter_mut().enumerate().take(ch.min(8)) {
                 *i = std::slice::from_raw_parts(*ib.data32.add(c), n);
             }
-            d.process(&ins[..ch], &mut outs[..ch]);
+            let mut count = ch;
+            if P::SIDECHAIN && pr.audio_inputs_count > 1 {
+                let sc = &*pr.audio_inputs.add(1);
+                for c in 0..(sc.channel_count as usize).min(8 - ch) {
+                    ins[count] = std::slice::from_raw_parts(*sc.data32.add(c), n);
+                    count += 1;
+                }
+            }
+            d.process(&ins[..count], &mut outs[..ch]);
+        }
+    }
+    // SAFETY: the host owns the output queue for this call and copies events synchronously.
+    unsafe {
+        if let Some(out) = pr.out_events.as_ref()
+            && let Some(push) = out.try_push
+        {
+            for m in P::METERS {
+                let event = clap_event_param_value {
+                    header: clap_sys::events::clap_event_header {
+                        size: std::mem::size_of::<clap_event_param_value>() as u32,
+                        time: 0,
+                        space_id: CLAP_CORE_EVENT_SPACE_ID,
+                        type_: CLAP_EVENT_PARAM_VALUE,
+                        flags: 0,
+                    },
+                    param_id: m.id,
+                    cookie: ptr::null_mut(),
+                    note_id: -1,
+                    port_index: -1,
+                    channel: -1,
+                    key: -1,
+                    value: d.meter(m.id),
+                };
+                push(out, &event.header);
+            }
         }
     }
     CLAP_PROCESS_CONTINUE
@@ -395,7 +435,7 @@ unsafe extern "C" fn process<P: Plugin>(
 // ---------------------------------------------------------------- extensions
 
 unsafe extern "C" fn params_count<P: Plugin>(_p: *const clap_plugin) -> u32 {
-    P::PARAMS.len() as u32
+    (P::PARAMS.len() + P::METERS.len()) as u32
 }
 
 fn copy_str(dst: &mut [c_char], s: &str) {
@@ -411,13 +451,17 @@ unsafe extern "C" fn params_info<P: Plugin>(
     idx: u32,
     out: *mut clap_param_info,
 ) -> bool {
-    let Some(pd) = P::PARAMS.get(idx as usize) else {
+    let Some(pd) = P::PARAMS.iter().chain(P::METERS).nth(idx as usize) else {
         return false;
     };
     // SAFETY: out points to a host-provided struct.
     let o = unsafe { &mut *out };
     o.id = pd.id;
-    o.flags = CLAP_PARAM_IS_AUTOMATABLE | if pd.stepped { CLAP_PARAM_IS_STEPPED } else { 0 };
+    o.flags = if idx as usize >= P::PARAMS.len() {
+        clap_sys::ext::params::CLAP_PARAM_IS_READONLY
+    } else {
+        CLAP_PARAM_IS_AUTOMATABLE | if pd.stepped { CLAP_PARAM_IS_STEPPED } else { 0 }
+    };
     o.cookie = ptr::null_mut();
     copy_str(&mut o.name, pd.name);
     copy_str(&mut o.module, "");
@@ -433,6 +477,11 @@ unsafe extern "C" fn params_value<P: Plugin>(
     out: *mut f64,
 ) -> bool {
     let i = inst::<P>(p);
+    if P::METERS.iter().any(|m| m.id == id) {
+        // SAFETY: valid out pointer for a parameter query.
+        unsafe { *out = i.dsp.as_ref().map_or(0., |d| d.meter(id)) };
+        return true;
+    }
     match P::PARAMS.iter().position(|q| q.id == id) {
         Some(k) => {
             // SAFETY: valid out pointer.
@@ -450,7 +499,7 @@ unsafe extern "C" fn params_to_text<P: Plugin>(
     out: *mut c_char,
     cap: u32,
 ) -> bool {
-    let Some(pd) = P::PARAMS.iter().find(|q| q.id == id) else {
+    let Some(pd) = P::PARAMS.iter().chain(P::METERS).find(|q| q.id == id) else {
         return false;
     };
     let s = if pd.stepped && pd.min == 0.0 && pd.max == 1.0 {
@@ -499,7 +548,7 @@ unsafe extern "C" fn params_flush<P: Plugin>(
 }
 
 unsafe extern "C" fn ports_count<P: Plugin>(_p: *const clap_plugin, input: bool) -> u32 {
-    u32::from(!(input && P::INSTRUMENT))
+    u32::from(!(input && P::INSTRUMENT)) + u32::from(input && P::SIDECHAIN)
 }
 unsafe extern "C" fn note_ports_count<P: Plugin>(_p: *const clap_plugin, input: bool) -> u32 {
     u32::from(input && P::INSTRUMENT)
@@ -528,14 +577,14 @@ unsafe extern "C" fn ports_get<P: Plugin>(
     input: bool,
     out: *mut clap_audio_port_info,
 ) -> bool {
-    if idx != 0 || (input && P::INSTRUMENT) {
+    if idx > u32::from(input && P::SIDECHAIN) || (input && P::INSTRUMENT) {
         return false;
     }
     // SAFETY: host struct.
     let o = unsafe { &mut *out };
-    o.id = 0;
-    copy_str(&mut o.name, "main");
-    o.flags = CLAP_AUDIO_PORT_IS_MAIN;
+    o.id = idx;
+    copy_str(&mut o.name, if idx == 0 { "main" } else { "sidechain" });
+    o.flags = if idx == 0 { CLAP_AUDIO_PORT_IS_MAIN } else { 0 };
     o.channel_count = P::CHANNELS;
     o.port_type = if P::CHANNELS == 2 {
         CLAP_PORT_STEREO.as_ptr()

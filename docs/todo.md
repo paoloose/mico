@@ -33,7 +33,7 @@ we intend to do it. Strike items as they land; the code wins over this list.
       remaining, gain, loop, pause, stop, fade out), a top strip (board level, next-play
       level, fade time, fade all, stop all), banks as tiles, large pads with a progress fill.
 - [x] **Settings view**: mic open policy and stereo channel, plugins per format with the
-      folders searched and **Rescan**, Mico Picks, session and diagnostics with the log level
+      folders searched and **Rescan**, session and diagnostics with the log level
       and report, reset patch layout. (Devices stay in their modules.)
 - [x] Value bars: double-click or Enter to type a value; Ctrl+click resets.
 - [x] Alt+drag carries copies of the grabbed module or selection.
@@ -80,7 +80,7 @@ we intend to do it. Strike items as they land; the code wins over this list.
 - [x] Modulation: **LFO** and **Envelope Follower** modules move a plugin control at control
       rate (about 30 times a second, from the daemon); not saved as the control's value.
 - [ ] MIDI learn (with MIDI devices).
-- [ ] A tested "main plugins" set with end-to-end tests: Vital, Surge XT, LSP, x42,
+- [ ] A tested "main plugins" set with end-to-end tests: Surge XT, LSP, x42,
       Dragonfly, DeepFilterNet, RNNoise; check yabridge-bridged Windows plugins.
 
 ## 5. Devices and system
@@ -150,7 +150,7 @@ audio device served over USB/IP and attached by the Microsoft-signed usbip-win2
 - [x] Application capture through process loopback, sharing `mico_backend::apps` with macOS;
       Only to Mico through the per-app output setting, undone on stop and after a crash.
 - [x] Plugins: Windows folders for VST3, CLAP, LV2, LADSPA; VST3 modules; CLAP editors in a
-      Win32 window; Mico Picks for `windows-x86_64` (RNNoise LV2).
+      Win32 window.
 - [x] Installer (Inno Setup): Mico, usbip-win2 when missing, Start menu, start at sign-in.
 - [ ] A test pass on a real PC: microphone, headphones, latency, plugin windows, the
       installer's screens, SmartScreen, and an app's level through process loopback with a

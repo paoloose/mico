@@ -1,5 +1,5 @@
 //! The add menu: one searchable list of everything that can go on the Patch (node kinds,
-//! installed plugins with Mico Picks first, running applications). Right-click on the canvas,
+//! installed plugins with bundled first, running applications). Right-click on the canvas,
 //! type on it, use the toolbar's Add, or drop a cable on empty space; click to place the chosen
 //! module after previewing its position and any proposed connections.
 
@@ -63,7 +63,7 @@ enum Entry {
         sidechain: bool,
         notes: bool,
         params: std::collections::BTreeMap<String, f32>,
-        pick: bool,
+        bundled: bool,
     },
     Application(Application),
 }
@@ -152,7 +152,9 @@ impl Entry {
     fn detail(&self) -> String {
         match self {
             Entry::Kind { hint, .. } => (*hint).into(),
-            Entry::Plugin { vendor, pick, .. } if *pick => format!("Mico Pick · {vendor}"),
+            Entry::Plugin {
+                vendor, bundled, ..
+            } if *bundled => format!("Bundled · {vendor}"),
             Entry::Plugin { vendor, .. } => vendor.clone(),
             Entry::Application(_) if cfg!(windows) => "app audio, including its tabs".into(),
             Entry::Application(_) => "application audio".into(),
@@ -277,7 +279,7 @@ impl MicoApp {
             out.extend(info.applications.iter().cloned().map(Entry::Application));
         }
         if let Some(list) = &self.fx.plugins {
-            let entry = |p: &mico_ipc::PluginInfo, params, pick| Entry::Plugin {
+            let entry = |p: &mico_ipc::PluginInfo, params, bundled| Entry::Plugin {
                 reference: p.reference.clone(),
                 name: p.name.clone(),
                 vendor: p.vendor.clone(),
@@ -285,23 +287,15 @@ impl MicoApp {
                 sidechain: p.sidechain_inputs > 0,
                 notes: p.note_input,
                 params,
-                pick,
+                bundled,
             };
-            for pick in &list.picks {
-                match list.installed(&pick.reference) {
-                    // once: a preset is a setting of the module (Automatic is a switch on
-                    // Input Sensitivity), not another module
-                    Some(p) if p.unsupported.is_none() => {
-                        out.push(entry(p, Default::default(), true));
-                    }
-                    Some(_) => {}
-                    None => {}
-                }
-            }
             for p in &list.plugins {
-                if p.unsupported.is_none() && !list.picks.iter().any(|k| k.reference == p.reference)
-                {
-                    out.push(entry(p, Default::default(), false));
+                if p.unsupported.is_none() {
+                    out.push(entry(
+                        p,
+                        Default::default(),
+                        p.reference.starts_with("clap:site.paoloose.apps.mico."),
+                    ));
                 }
             }
         }
@@ -532,8 +526,8 @@ impl MicoApp {
                                 }
                             });
                         ui.separator();
-                        if ui.button("Browse plugin library…").clicked() {
-                            self.open_library(ctx);
+                        if ui.button("Manage plugin folders…").clicked() {
+                            self.open_plugins();
                             close = true;
                         }
                     });

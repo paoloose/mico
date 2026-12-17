@@ -30,7 +30,7 @@ done
 first=$(echo "$targets" | cut -d' ' -f1)
 bin=$stage/bin
 mkdir -p "$bin/plugins"
-for f in mico mico-gui micod micod-coreaudio mico-fx-host MicoMic plugins/mico-input-sensitivity.clap plugins/mico-delay.clap plugins/mico-compressor.clap plugins/mico-voice.clap; do
+for f in mico mico-gui micod micod-coreaudio mico-fx-host MicoMic plugins/mico-input-sensitivity.clap plugins/mico-delay.clap plugins/mico-compressor.clap plugins/mico-voice.clap plugins/mico-noise.clap plugins/mico-eq.clap; do
     set --
     for t in $targets; do set -- "$@" "$stage/build-$t/$f"; done
     if [ $# -gt 1 ]; then lipo -create "$@" -output "$bin/$f"; else cp "$1" "$bin/$f"; fi
@@ -46,7 +46,7 @@ app_root=$stage/app-root
 app=$app_root/Applications/Mico.app
 mkdir -p "$app/Contents/MacOS/plugins" "$app/Contents/Resources" "$app/Contents/Frameworks"
 sed "s/@VERSION@/$version/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
-for f in mico mico-gui micod micod-coreaudio mico-fx-host plugins/mico-input-sensitivity.clap plugins/mico-delay.clap plugins/mico-compressor.clap plugins/mico-voice.clap; do
+for f in mico mico-gui micod micod-coreaudio mico-fx-host plugins/mico-input-sensitivity.clap plugins/mico-delay.clap plugins/mico-compressor.clap plugins/mico-voice.clap plugins/mico-noise.clap plugins/mico-eq.clap; do
     cp "$bin/$f" "$app/Contents/MacOS/$f"
 done
 iconset=$stage/mico.iconset
@@ -59,7 +59,7 @@ done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/mico.icns"
 cp LICENSE "$app/Contents/Resources/LICENSE"
 mkdir -p "$app/Contents/Resources/licenses"
-cp crates/mico-gui/assets/emoji/Noto-LICENSE crates/mico-gui/assets/emoji/Unicode-LICENSE \
+cp plugins/CREDITS.md crates/mico-gui/assets/emoji/Noto-LICENSE crates/mico-gui/assets/emoji/Unicode-LICENSE \
     "$app/Contents/Resources/licenses/"
 
 # lilv, so LV2 plugins load without Homebrew (the effects host looks in ../Frameworks)
@@ -67,18 +67,6 @@ lilv=$(sh scripts/macos/build-lilv.sh "${MICO_MAC_CACHE:-$out/.cache}")
 cp "$lilv" "$app/Contents/Frameworks/liblilv-0.0.dylib"
 cp "$(dirname "$lilv")/lilv-COPYING" "$app/Contents/Resources/licenses/lilv-COPYING"
 
-# RNNoise (GPL-3.0, like Mico): the publisher's universal LADSPA build, pinned
-rnnoise_url=https://github.com/werman/noise-suppression-for-voice/releases/download/v1.22/macos-rnnoise.zip
-curl --fail --silent --show-error --location --proto =https --output "$stage/rnnoise.zip" "$rnnoise_url"
-echo "a402f08819a48d2406656b502af918ab9d86469e0214bb04f79e58958df3ffc9  $stage/rnnoise.zip" |
-    shasum -a 256 -c - >/dev/null
-unzip -p "$stage/rnnoise.zip" macos-rnnoise/ladspa/librnnoise_ladspa.dylib \
-    > "$app/Contents/MacOS/plugins/librnnoise_ladspa.dylib"
-printf '%s\n' \
-    "noise-suppression-for-voice 1.22 by werman, GPL-3.0 (see ../LICENSE)." \
-    "Source: https://github.com/werman/noise-suppression-for-voice/tree/v1.22" \
-    "Built on RNNoise by Xiph.Org, BSD-3-Clause." \
-    > "$app/Contents/Resources/licenses/RNNoise.txt"
 
 # 3. Mico Mic.driver, installed by a package
 driver_root=$stage/driver-root
@@ -169,13 +157,11 @@ macos=$stage/expanded/app.pkg/Payload/Applications/Mico.app/Contents/MacOS
 "$macos/mico" --version
 "$macos/micod" --print-backend
 codesign --verify --deep --strict "$macos/../.."
-for p in mico-input-sensitivity mico-delay mico-compressor mico-voice; do
+for p in mico-input-sensitivity mico-delay mico-compressor mico-voice mico-noise mico-eq; do
     "$macos/mico-fx-host" --scan-file clap "$macos/plugins/$p.clap" |
         grep -q "clap:site.paoloose.apps.mico" ||
         { echo "bundled plugin $p does not scan" >&2; exit 1; }
 done
-"$macos/mico-fx-host" --scan-file ladspa "$macos/plugins/librnnoise_ladspa.dylib" |
-    grep -q '"ladspa:9354877"' || { echo "the bundled RNNoise does not scan" >&2; exit 1; }
 MICO_PLUGIN_PATH="$macos/plugins" MICO_PLUGIN_PATH_ONLY=1 "$macos/mico-fx-host" --scan |
     grep -q '"unavailable":{}' || { echo "the bundled lilv does not load" >&2; exit 1; }
 [ -x "$stage/expanded/driver.pkg/Payload/Library/Audio/Plug-Ins/HAL/Mico Mic.driver/Contents/MacOS/MicoMic" ]

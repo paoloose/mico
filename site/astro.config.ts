@@ -13,7 +13,7 @@ export default defineConfig({
     icon(),
   ],
   vite: {
-    // The plugin registry and install scripts live outside the site.
+    // Install scripts live outside the site.
     server: { fs: { allow: ['..'] } },
   },
 });

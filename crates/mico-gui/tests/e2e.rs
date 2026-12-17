@@ -237,10 +237,10 @@ fn the_window_imports_and_plays_a_clip_and_patches_real_effects() {
     run_until(
         &mut h,
         10,
-        "the plugin library link for a missing effect",
+        "the plugin folders link for a missing effect",
         |h| {
             h.query(menu_entry("Compressor Mono")).is_none()
-                && h.query_by_label("Browse plugin library…").is_some()
+                && h.query_by_label("Manage plugin folders…").is_some()
         },
     );
     h.key_press(egui::Key::Escape);
@@ -411,10 +411,10 @@ fn moving_modules_keeps_the_sound_and_live_edits_change_it() {
 }
 
 #[test]
-#[ignore = "requires a native Vital VST3 bundle in MICO_TEST_VITAL_VST3"]
-fn adds_vital_and_sets_up_the_voice_vocoder() {
+#[ignore = "requires a native Instrument VST3 bundle in MICO_TEST_INSTRUMENT_VST3"]
+fn adds_instrument_and_sets_up_the_voice_vocoder() {
     let bundle = std::path::PathBuf::from(
-        std::env::var_os("MICO_TEST_VITAL_VST3").expect("set the path to Vital.vst3"),
+        std::env::var_os("MICO_TEST_INSTRUMENT_VST3").expect("set the path to Instrument.vst3"),
     );
     let stack = AudioStack::start(StackOptions::default()).expect("private PipeWire");
     let _mic = stack
@@ -437,19 +437,20 @@ fn adds_vital_and_sets_up_the_voice_vocoder() {
     run_until(&mut h, 10, "connected", |h| {
         h.query_by_label("Mico Mic ready").is_some()
     });
-    search_add_menu(&mut h, "Vital");
-    run_until(&mut h, 20, "Vital in the add menu", |h| {
-        h.query(menu_entry("Vital")).is_some()
+    let name = std::env::var("MICO_TEST_INSTRUMENT_NAME").unwrap();
+    search_add_menu(&mut h, &name);
+    run_until(&mut h, 20, "Instrument in the add menu", |h| {
+        h.query(menu_entry(&name)).is_some()
     });
     h.key_press(egui::Key::Enter);
     h.run_steps(2);
     h.key_press(egui::Key::Enter); // confirm placement
-    run_until(&mut h, 10, "Vital controls", |h| {
+    run_until(&mut h, 10, "Instrument controls", |h| {
         h.query_by_label("Set up voice vocoder").is_some()
     });
     settle(&mut h);
     h.get_by_label("Set up voice vocoder").click_accesskit();
-    let mut c = Client::connect(&d.socket, "vital-gui-test").unwrap();
+    let mut c = Client::connect(&d.socket, "instrument-gui-test").unwrap();
     run_until(&mut h, 10, "the vocoder patch", |_| {
         let g = graph(&mut c);
         g.nodes.iter().any(|n| {

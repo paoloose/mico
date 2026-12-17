@@ -295,7 +295,7 @@ impl MicoApp {
                     }
                 }
             };
-            // a plugin with hundreds of controls (Vital) keeps them folded; the rest show
+            // a plugin with hundreds of controls (Instrument) keeps them folded; the rest show
             // them in the module
             if e.params.len() > MANY_PARAMS {
                 ui.collapsing(format!("Plugin parameters ({})", e.params.len()), rows);

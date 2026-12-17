@@ -977,7 +977,7 @@ impl MicoApp {
                                 true,
                                 "Plugin missing",
                                 format!(
-                                    "Install {} from the plugin library or rescan your plugins.",
+                                    "Could not find {}. Check plugin folders in Settings and rescan.",
                                     e.plugin
                                 ),
                             ));

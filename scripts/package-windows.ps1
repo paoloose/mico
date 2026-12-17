@@ -30,7 +30,7 @@ try {
     }
     Copy-Item LICENSE "$app\LICENSE"
     New-Item -ItemType Directory -Force "$app\licenses" | Out-Null
-    Copy-Item crates\mico-gui\assets\emoji\Noto-LICENSE, crates\mico-gui\assets\emoji\Unicode-LICENSE "$app\licenses\"
+    Copy-Item plugins/CREDITS.md, crates\mico-gui\assets\emoji\Noto-LICENSE, crates\mico-gui\assets\emoji\Unicode-LICENSE "$app\licenses\"
 
     # lilv for LV2 plugins, next to the effects host
     $lilv = (& "$PSScriptRoot\windows\build-lilv.ps1" (Join-Path $stage 'lilv') -Architecture $architecture | Select-Object -Last 1)

@@ -1,6 +1,12 @@
-Mico Compressor comes with Mico on Linux, Windows and macOS.
+# Mico Compressor
 
-Insert it between Microphone and Mico Mic on the Patch tab. Speak normally, then say
-something louder. Lower Threshold to soften more of the loud words. Raise Ratio for
-stronger compression. At a ratio of 3, a sustained peak 9 dB above the threshold
-settles at 3 dB above it. The peak detector uses a 5 ms attack and a 120 ms release.
+Insert the compressor between Microphone and Mico Mic. Speak normally, then raise your voice.
+Lower Threshold until the gain reduction meter shows 3–6 dB on emphatic words.
+Ratio controls how strongly levels above the threshold are reduced. A wider knee softens the transition.
+
+Use Peak detection for transients and RMS for speech. Attack and Release control how quickly
+the gain changes. Match the bypassed volume with Makeup. Auto makeup estimates compensation
+at −12 dBFS. Mix blends the compressed sound with the original.
+
+The detector high-pass reduces the influence of bass without filtering the output.
+Enable External sidechain after connecting a second signal to duck the main input.

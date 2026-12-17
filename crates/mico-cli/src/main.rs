@@ -11,7 +11,6 @@ use clap::Parser;
 mod args;
 mod playback;
 mod plugin;
-mod registry;
 use args::*;
 use mico_config::Paths;
 use mico_ipc::{
@@ -228,50 +227,6 @@ fn print_plugins(l: &PluginList, query: Option<&str>, all: bool) {
     }
     if l.scanning {
         println!("… still scanning");
-    }
-}
-
-fn print_picks(list: &PluginList, query: Option<&str>) {
-    let query = query.map(str::to_lowercase);
-    let mut matched = false;
-    for pick in &list.picks {
-        if query.as_ref().is_some_and(|q| {
-            [&pick.id, &pick.name, &pick.publisher, &pick.reference]
-                .into_iter()
-                .all(|field| !field.to_lowercase().contains(q))
-        }) {
-            continue;
-        }
-        matched = true;
-        let installed = list.installed(&pick.reference);
-        let status = match installed {
-            Some(plugin) => plugin.unsupported.as_deref().unwrap_or("installed"),
-            None if list.scanning => "checking installed plugins",
-            None => "not installed",
-        };
-        println!("{} · {} ({status})", pick.name, pick.publisher);
-        println!("  {}", pick.description);
-        println!(
-            "  {} · tested version {}",
-            pick.reference, pick.tested_version
-        );
-        if installed.is_none() && !list.scanning {
-            if pick.download().is_some() {
-                println!("  mico plugin install {}", pick.id);
-            }
-            for source in pick.install_sources() {
-                println!("  {}  {}", source.label, source.url);
-            }
-            if pick.bundled {
-                println!("  Install the bundled effect with Mico.");
-            }
-        }
-        for preset in &pick.presets {
-            println!("  Preset: {} ({})", preset.name, preset.id);
-        }
-    }
-    if !matched {
-        println!("No matching Mico Picks.");
     }
 }
 
@@ -666,12 +621,7 @@ fn run(cli: Cli) -> Res<()> {
                 }
             }
         }
-        Cmd::Plugins {
-            query,
-            rescan,
-            all,
-            catalog,
-        } => {
+        Cmd::Plugins { query, rescan, all } => {
             if rescan {
                 req(
                     &mut c,
@@ -689,14 +639,9 @@ fn run(cli: Cli) -> Res<()> {
                     }
                 }
             }
-            if let Response::Plugins(mut l) = req(&mut c, Request::ListPlugins)? {
+            if let Response::Plugins(l) = req(&mut c, Request::ListPlugins)? {
                 if json {
-                    if !catalog {
-                        l.picks.clear();
-                    }
                     print_json(&l)
-                } else if catalog {
-                    print_picks(&l, query.as_deref())
                 } else {
                     print_plugins(&l, query.as_deref(), all)
                 }

@@ -9,7 +9,6 @@
 
 pub mod bridge;
 pub mod hints;
-pub mod picks;
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
@@ -552,7 +551,8 @@ impl Fx {
             return Err(format!("{} cannot be used: {r}", info.name));
         }
         let params = match preset {
-            Some(id) => picks::preset_values(&picks::current(), &info, id)?,
+            Some(id) => mico_ipc::fx::preset(&info.reference, id)
+                .ok_or_else(|| format!("Unknown preset {id}"))?,
             None => BTreeMap::new(),
         };
         Ok(EffectSpec {

@@ -32,8 +32,8 @@ const stories = [
   {
     scene: 'creative', icon: 'ph:piano-keys', color: '#d0adbf',
     title: 'Sing through a synth.',
-    text: 'Play a melody on the keyboard. A vocoder shapes the sound of Vital around the words you sing.',
-    description: 'Keyboard notes reach Vital. The synth and microphone connect to a vocoder, then to Mico Mic.',
+    text: 'Play a melody on the keyboard. A vocoder shapes the sound of an external instrument around the words you sing.',
+    description: 'Keyboard notes reach an external instrument. The synth and microphone connect to a vocoder, then to Mico Mic.',
   },
 ];
 const tools = [
@@ -89,11 +89,9 @@ const tools = [
   </section>
   <section class="studio">
     <article>
-      <div class="glass">
-        <img src={href('showcase/library.webp')} width="1920" height="1080" loading="lazy" alt="Mico’s plugin library with RNNoise, Mico Compressor and Vital."/>
-      </div>
+      <div class="crop"><Film scene="voice" description="A microphone connected to speech effects."/></div>
       <h3><a href={href('plugins/')}>Find your sound. <Icon name="ph:arrow-up-right"/></a></h3>
-      <p>Browse effects and instruments in Mico’s plugin library.</p>
+      <p>Shape your voice with six offline effects or connect your own plugins.</p>
     </article>
     <article>
       <div class="crop"><Film scene="drop" description="An audio file drops onto the soundboard and becomes a playable pad."/></div>
@@ -101,7 +99,7 @@ const tools = [
       <p>Drag a clip onto the soundboard. One click plays it for everyone.</p>
     </article>
     <article>
-      <div class="crop"><Film scene="lfo" description="An LFO moves the cutoff control in Vital up and down."/></div>
+      <div class="crop"><Film scene="lfo" description="An LFO moves the cutoff control in an external instrument up and down."/></div>
       <h3>Give effects a rhythm.</h3>
       <p>Connect an LFO to a filter and let it sweep back and forth as you play.</p>
     </article>

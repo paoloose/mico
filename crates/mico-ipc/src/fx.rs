@@ -127,149 +127,6 @@ impl PluginInfo {
     }
 }
 
-/// A reviewed entry in Mico's plugin registry (`plugins/<id>/plugin.toml`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct PluginPick {
-    #[serde(default)]
-    pub id: String,
-    pub reference: String,
-    pub name: String,
-    pub publisher: String,
-    pub description: String,
-    pub tested_version: String,
-    #[serde(default)]
-    pub bundled: bool,
-    /// Where it comes from: `crate` (built by Mico), `mirror` (an upstream build hosted on
-    /// Mico's releases) or `external` (installed by the user's package manager).
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub kind: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub category: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub license: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub homepage: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub tags: Vec<String>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub featured: bool,
-    #[serde(default)]
-    pub sources: Vec<PluginSource>,
-    /// Reviewed downloads, at most one per platform.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub downloads: Vec<PluginDownload>,
-    #[serde(default)]
-    pub presets: Vec<PluginPreset>,
-}
-
-impl PluginPick {
-    /// Keep distro-only commands and their package links off other platforms,
-    /// including when reading a previously cached registry.
-    pub fn install_sources(&self) -> impl Iterator<Item = &PluginSource> {
-        self.sources
-            .iter()
-            .filter(|s| s.command.is_none() || cfg!(target_os = "linux"))
-    }
-
-    /// The reviewed download for the platform this runs on.
-    pub fn download(&self) -> Option<&PluginDownload> {
-        self.downloads
-            .iter()
-            .find(|d| d.platform == PluginDownload::THIS_PLATFORM)
-    }
-}
-
-/// A reviewed archive for one platform. Only the named artifact and bundle members are
-/// installed.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PluginDownload {
-    /// One of [`PluginDownload::PLATFORMS`].
-    pub platform: String,
-    /// Where Mico hosts it (its GitHub release).
-    pub url: String,
-    /// The publisher's original, byte-identical to `url`; tried when `url` is unavailable.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub upstream: Option<String>,
-    pub sha256: String,
-    #[serde(default, skip_serializing_if = "Archive::is_zip")]
-    pub archive: Archive,
-    pub path: String,
-    #[serde(default)]
-    pub files: Vec<String>,
-}
-
-/// How a download is packed.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Archive {
-    #[default]
-    #[serde(rename = "zip")]
-    Zip,
-    #[serde(rename = "tar.gz")]
-    TarGz,
-    /// The download is the artifact itself (a `.so`, `.dll`, `.dylib` or `.clap` file).
-    #[serde(rename = "none")]
-    None,
-}
-
-impl Archive {
-    pub fn is_zip(&self) -> bool {
-        *self == Archive::Zip
-    }
-}
-
-impl PluginDownload {
-    /// Platforms a download can be for: x86-64 Linux, macOS (universal binaries), and x86-64
-    /// and ARM64 Windows.
-    pub const PLATFORMS: [&str; 4] = ["linux-x86_64", "macos", "windows-x86_64", "windows-arm64"];
-    /// The platform this build runs on ("other" matches no download).
-    pub const THIS_PLATFORM: &str = if cfg!(target_os = "macos") {
-        "macos"
-    } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-        "linux-x86_64"
-    } else if cfg!(all(windows, target_arch = "x86_64")) {
-        "windows-x86_64"
-    } else if cfg!(all(windows, target_arch = "aarch64")) {
-        "windows-arm64"
-    } else {
-        "other"
-    };
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct PluginSource {
-    pub label: String,
-    pub url: String,
-    /// A command that installs it, such as a distribution package.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub command: Option<String>,
-}
-
-impl PluginSource {
-    /// URLs are handed off to the desktop browser only after a user clicks.
-    pub fn https_url(&self) -> Option<url::Url> {
-        https_url(&self.url)
-    }
-}
-
-pub fn https_url(raw: &str) -> Option<url::Url> {
-    if !raw.starts_with("https://")
-        || raw.contains('\\')
-        || raw.chars().any(|c| c.is_whitespace() || c.is_control())
-    {
-        return None;
-    }
-    let url = url::Url::parse(raw).ok()?;
-    (url.domain().is_some() && url.username().is_empty() && url.password().is_none()).then_some(url)
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct PluginPreset {
-    pub id: String,
-    pub name: String,
-    pub values: BTreeMap<String, f32>,
-}
-
 /// Health of an inserted effect.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
@@ -325,4 +182,13 @@ pub struct EffectMeters {
     /// Values of the plugin's meters, in the order of [`EffectInfo::meters`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub meters: Vec<f32>,
+}
+
+pub fn preset(reference: &str, id: &str) -> Option<BTreeMap<String, f32>> {
+    let key = reference.strip_prefix("clap:site.paoloose.apps.mico.")?;
+    let values: &[(u32, f32)] = match (key, id) {
+        ("input-sensitivity", "automatic") => &[(1, 1.)],
+        _ => return None,
+    };
+    Some(values.iter().map(|(k, v)| (k.to_string(), *v)).collect())
 }

@@ -406,10 +406,22 @@ unsafe extern "C" fn ev_get(list: *const clap_input_events, i: u32) -> *const cl
     }
 }
 unsafe extern "C" fn out_try_push(
-    _l: *const clap_output_events,
-    _e: *const clap_event_header,
+    l: *const clap_output_events,
+    e: *const clap_event_header,
 ) -> bool {
-    // Mico ignores events from plugins (no automation recording).
+    // SAFETY: the plugin supplies a live event. ctx is set only during process.
+    unsafe {
+        if let Some(dst) = (*l).ctx.cast::<Readings>().as_mut()
+            && (*e).space_id == CLAP_CORE_EVENT_SPACE_ID
+            && (*e).type_ == CLAP_EVENT_PARAM_VALUE
+            && (*e).size as usize >= std::mem::size_of::<clap_event_param_value>()
+        {
+            let ev = &*e.cast::<clap_event_param_value>();
+            if let Some(i) = dst.ids.iter().position(|id| *id == ev.param_id) {
+                dst.values[i] = ev.value as f32;
+            }
+        }
+    }
     true
 }
 
@@ -491,6 +503,11 @@ fn param_event(id: clap_id, value: f64) -> Event {
 
 // ---------------------------------------------------------------------------- scanning
 
+#[derive(Default)]
+struct Readings {
+    ids: Vec<u32>,
+    values: [f32; mico_bridge::shm::MAX_METERS],
+}
 struct Described {
     info: PluginInfo,
     ids: Vec<clap_id>,
@@ -510,6 +527,7 @@ unsafe fn describe(plugin: *const clap_plugin, path: &Path) -> Described {
             .map_or(ptr::null(), |g| unsafe { g(plugin, id.as_ptr()) })
     };
     let mut params = Vec::new();
+    let mut meters = Vec::new();
     let mut ids = Vec::new();
     let mut values = Vec::new();
     let pe = ext(CLAP_EXT_PARAMS).cast::<clap_plugin_params>();
@@ -521,6 +539,17 @@ unsafe fn describe(plugin: *const clap_plugin, path: &Path) -> Described {
             let mut pi: clap_param_info = unsafe { std::mem::zeroed() };
             if !unsafe { get_info(plugin, i, &mut pi) } {
                 continue;
+            }
+            if pi.flags & CLAP_PARAM_IS_READONLY != 0
+                && pi.flags & CLAP_PARAM_IS_HIDDEN == 0
+                && meters.len() < mico_bridge::shm::MAX_METERS
+            {
+                meters.push(mico_ipc::MeterInfo {
+                    key: pi.id.to_string(),
+                    name: cstr(pi.name.as_ptr()),
+                    min: pi.min_value as f32,
+                    max: pi.max_value as f32,
+                });
             }
             if pi.flags & (CLAP_PARAM_IS_HIDDEN | CLAP_PARAM_IS_READONLY) != 0 {
                 continue;
@@ -567,6 +596,7 @@ unsafe fn describe(plugin: *const clap_plugin, path: &Path) -> Described {
             });
         }
     }
+    let mut aux = 0;
     let (mut ins, mut outs) = (0u32, 0u32);
     let ap = ext(CLAP_EXT_AUDIO_PORTS).cast::<clap_plugin_audio_ports>();
     if let Some(ap) = unsafe { ap.as_ref() }
@@ -577,6 +607,13 @@ unsafe fn describe(plugin: *const clap_plugin, path: &Path) -> Described {
                 let mut info: clap_audio_port_info = unsafe { std::mem::zeroed() };
                 if unsafe { get(plugin, 0, is_input, &mut info) } {
                     *n = info.channel_count;
+                    if is_input
+                        && unsafe { count(plugin, true) } == 2
+                        && unsafe { get(plugin, 1, true, &mut info) }
+                        && info.channel_count == 2
+                    {
+                        aux = 2;
+                    }
                 }
             }
         }
@@ -612,11 +649,11 @@ unsafe fn describe(plugin: *const clap_plugin, path: &Path) -> Described {
             path: path.display().to_string(),
             note_input,
             native_editor,
-            sidechain_inputs: 0,
+            sidechain_inputs: aux,
             audio_inputs: ins,
             audio_outputs: outs,
             params,
-            meters: vec![],
+            meters,
             unsupported,
         },
         ids,
@@ -788,6 +825,8 @@ fn load_plugin_state(plugin: *const clap_plugin, bytes: &[u8]) -> bool {
 }
 
 pub struct ClapEffect {
+    readings: Readings,
+    side: ChannelBuffers,
     inst: Instance,
     info: PluginInfo,
     ids: Vec<clap_id>,
@@ -848,6 +887,16 @@ impl ClapEffect {
         });
         let ctx: *mut EventList = &mut *events;
         let mut e = ClapEffect {
+            readings: Readings {
+                ids: d
+                    .info
+                    .meters
+                    .iter()
+                    .map(|m| m.key.parse().unwrap())
+                    .collect(),
+                ..Default::default()
+            },
+            side: ChannelBuffers::new(2, 0),
             in_events: clap_input_events {
                 ctx: ctx.cast(),
                 size: Some(ev_size),
@@ -978,7 +1027,16 @@ impl Effect for ClapEffect {
         }
     }
 
-    fn process_stereo(&mut self, input: [&[f32]; 2], output: [&mut [f32]; 2], _meters: &mut [f32]) {
+    fn process_stereo(&mut self, input: [&[f32]; 2], output: [&mut [f32]; 2], meters: &mut [f32]) {
+        self.process_with_sidechain(input, None, output, meters);
+    }
+    fn process_with_sidechain(
+        &mut self,
+        input: [&[f32]; 2],
+        sidechain: Option<[&[f32]; 2]>,
+        output: [&mut [f32]; 2],
+        meters: &mut [f32],
+    ) {
         let plugin = self.inst.plugin;
         if !self.processing {
             mark_audio_thread();
@@ -1008,6 +1066,24 @@ impl Effect for ClapEffect {
             constant_mask: 0,
         };
         let transport = transport_event(self.steady);
+        let zero = [0.; MAX_BLOCK];
+        let sc = sidechain.unwrap_or([&zero[..n]; 2]);
+        self.side.load([&sc[0][..n], &sc[1][..n]]);
+        let mut ptrs = [
+            self.side.inputs[0].as_mut_ptr(),
+            self.side.inputs[1].as_mut_ptr(),
+        ];
+        let ports = [
+            ins,
+            clap_audio_buffer {
+                data32: ptrs.as_mut_ptr(),
+                data64: ptr::null_mut(),
+                channel_count: 2,
+                latency: 0,
+                constant_mask: 0,
+            },
+        ];
+        self.out_events.ctx = std::ptr::from_mut(&mut self.readings).cast();
         let proc = clap_process {
             steady_time: self.steady,
             frames_count: n as u32,
@@ -1016,10 +1092,11 @@ impl Effect for ClapEffect {
             audio_inputs: if self.in_ptrs.is_empty() {
                 ptr::null()
             } else {
-                &ins
+                ports.as_ptr()
             },
             audio_outputs: &mut outs,
-            audio_inputs_count: u32::from(!self.in_ptrs.is_empty()),
+            audio_inputs_count: u32::from(!self.in_ptrs.is_empty())
+                + u32::from(self.info.sidechain_inputs == 2),
             audio_outputs_count: 1,
             in_events: &self.in_events,
             out_events: &self.out_events,
@@ -1027,6 +1104,10 @@ impl Effect for ClapEffect {
         // SAFETY: audio thread, processing started; buffers hold MAX_BLOCK samples.
         unsafe { ((*plugin).process.unwrap())(plugin, &proc) };
         self.events.events.clear();
+        self.out_events.ctx = ptr::null_mut();
+        for (dst, v) in meters.iter_mut().zip(self.readings.values) {
+            *dst = v;
+        }
         self.steady += n as i64;
         let [ol, or] = output;
         self.bufs.store([&mut ol[..n], &mut or[..n]]);

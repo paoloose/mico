@@ -200,7 +200,7 @@ Use a **Player** for a backing track. Search across collections, select a sound 
 **Settings** groups controls by task.
 
 - **Audio** controls the microphone channel, tempo and time signature.
-- **Plugins** lists installed plugins, scanned folders, **Rescan** and Mico Picks.
+- **Plugins** lists installed plugins, scanned folders, **Rescan** and scan problems.
 - **Appearance** resets the studio layout without changing your connections.
 - **Session** shows devices, latency, listening apps, warnings, diagnostics and logs.
 
@@ -234,16 +234,10 @@ on the cable, or **•••** → **Put on a cable**) to process your voice bef
 Mico ships **Input Sensitivity**, a voice gate like Discord's: drag the threshold on the
 level bar so your voice is green and the background noise stays yellow (silenced). Watch the live meter as you speak.
 
-You can also use **CLAP, VST3, LV2 and LADSPA** effects: noise suppression (RNNoise,
-DeepFilterNet), gates, compressors, equalisers. Reviewed plugins install in one click from
-**Add** or the **Plugin library** window (toolbar), or with `mico plugin install rnnoise-lv2`; they come from Mico's
-[plugin registry](plugins/README.md), a folder per plugin in this repository. Plugins run in a separate process, so a
-crashing plugin never takes Mico Mic down: your voice keeps flowing unprocessed while the
-effects restart. See [docs/plugins.md](docs/plugins.md) for which plugins to install and how it
-works.
-
-You can also add the native Linux **Vital VST3** instrument and use it as the carrier
-for a **voice vocoder** on the Patch. See [Using Vital as a voice vocoder](docs/plugins.md#using-vital-as-a-voice-vocoder).
+Mico also includes **Noise Suppression** (RNNoise and DeepFilterNet), **Mico Compressor**,
+**Mico Equalizer** and **Mico Delay**. They run offline. Open **Settings → Plugins**
+to add your own CLAP, VST3, LV2 or LADSPA effects and instruments.
+See the [effects guide](docs/plugins.md) and [credits](plugins/CREDITS.md).
 
 ### The command line (`mico`)
 
@@ -408,9 +402,8 @@ are thin clients that talk to the daemon over a Unix socket (`$XDG_RUNTIME_DIR/m
 | `mico-config` | settings and clip library files |
 | `mico-cli`, `mico-gui` | `mico` and `mico-gui` |
 | `mico-bridge`, `mico-fx`, `mico-fx-host` | effects: shared-memory protocol, daemon side, plugin host process |
-| `mico-clap`, `plugins/input-sensitivity`, `plugins/mico-delay`, `plugins/mico-compressor`, `plugins/mico-voice` | a tiny CLAP framework and Mico's own plugins |
-| `mico-registry`, `plugins/` | the plugin registry: one folder per plugin, the index `mico plugin install` reads |
-| `site/` | the website (static Astro), built from `plugins/` too |
+| `mico-clap`, `plugins/` | CLAP framework and bundled effects |
+| `site/` | Website (static Astro) |
 | `mico-testkit` | private sound servers and signal analysis for tests |
 
 Files:

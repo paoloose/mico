@@ -165,14 +165,6 @@ impl MicoApp {
             }
             ui.separator();
         }
-        let library = ui.add(egui::Button::new("Plugin library").min_size(Vec2::new(0.0, 26.0)));
-        if library
-            .hint("Browse and install plugins from Mico's registry")
-            .clicked()
-        {
-            let ctx = ui.ctx().clone();
-            self.open_library(&ctx);
-        }
         if self.view != View::Patch || !self.running() {
             return;
         }
@@ -349,8 +341,6 @@ impl MicoApp {
                 self.session_open = false;
             }
         }
-        self.poll_library(ctx);
-        self.library_window(ctx);
         self.inspector_windows(ctx);
         self.spawn_menu(ctx);
         self.editor_window(ctx);

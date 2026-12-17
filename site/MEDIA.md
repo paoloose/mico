@@ -48,8 +48,7 @@ cargo xtask showcase --scene board
 
 Previews and zero-based frame captures go to `target/showcase/`. The last
 command updates both production sizes for one scene. The website uses hero,
-voice, board, apps, creative, drop and lfo. The library scene exports one
-transparent WebP of the bundled catalog using the desktop library rows. Use meter for a standalone scope, window for
+voice, board, apps, creative, drop and lfo. Use meter for a standalone scope, window for
 the full preview or record for the unreleased review player. These three
 development scenes always write to the preview directory.
 
@@ -64,7 +63,7 @@ The renderer accepts --transparent for raw premultiplied RGBA output
 The browser picker, participant tile and plugin controls are staged. The voice film uses measured
 speech, the soundboard uses the desktop starter sounds, and the keyboard drives
 a synthesized carrier for the spectrum. This is an illustration of routing,
-not a recording of Vital or a live call.
+not a recording of an external instrument or a live call.
 
 ## Refresh the audio measurements
 

@@ -20,8 +20,7 @@
     "@iconify-json/ph": "1.2.2",
     "@iconify-json/simple-icons": "1.2.106",
     "astro": "7.4.14",
-    "astro-icon": "1.2.0",
-    "smol-toml": "1.9.1"
+    "astro-icon": "1.2.0"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",

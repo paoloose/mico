@@ -1,5 +1,4 @@
 mod build;
-mod registry;
 
 use std::path::Path;
 
@@ -14,7 +13,6 @@ fn main() -> anyhow::Result<()> {
                 .status()?;
             anyhow::ensure!(status.success(), "showcase failed");
         }
-        [group, rest @ ..] if group == "registry" => registry::run(rest)?,
         [group, kind, output, rest @ ..] if group == "build" => {
             let release = match rest {
                 [] => false,
@@ -23,9 +21,7 @@ fn main() -> anyhow::Result<()> {
             };
             build::run(kind, Path::new(output), release)?;
         }
-        _ => anyhow::bail!(
-            "usage: cargo xtask showcase | registry <check|index|mirror> … | build <plugins|app> <dir> [--release]"
-        ),
+        _ => anyhow::bail!("usage: cargo xtask showcase | build <plugins|app> <dir> [--release]"),
     }
     Ok(())
 }

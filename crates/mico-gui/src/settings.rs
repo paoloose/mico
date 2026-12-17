@@ -1,5 +1,5 @@
 //! The Settings tab: what is not part of the patch. The microphone's behaviour, plugins and
-//! where Mico looks for them, Mico Picks, the session and diagnostics, and the window layout.
+//! where Mico looks for them, the session and diagnostics, and the window layout.
 
 use crate::theme::Hint as _;
 use egui::{RichText, Ui};
@@ -46,6 +46,11 @@ const FORMATS: [(&str, &str); 4] = [
 ];
 
 impl MicoApp {
+    pub(crate) fn open_plugins(&mut self) {
+        self.view = crate::shell::View::Settings;
+        self.settings_page = Page::Plugins;
+        self.settings_asked = false;
+    }
     pub(crate) fn settings_view(&mut self, ui: &mut Ui) {
         if !self.settings_asked {
             self.settings_asked = true;
@@ -145,7 +150,6 @@ impl MicoApp {
                 }
                 Page::Plugins => {
                     section(ui, "Installed plugins", |ui| self.plugin_settings(ui));
-                    section(ui, "Mico Picks", |ui| self.pick_settings(ui));
                 }
                 Page::Appearance => {
                     section(ui, "Color theme", |ui| self.theme_cards(ui));
@@ -418,77 +422,6 @@ impl MicoApp {
                         ui.label(RichText::new(&p.error).color(theme::DIM));
                     }
                 });
-        }
-    }
-
-    fn pick_settings(&mut self, ui: &mut Ui) {
-        let Some(list) = self.fx.plugins.clone() else {
-            ui.spinner();
-            return;
-        };
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Plugins reviewed and tested with Mico.").color(theme::DIM));
-            if ui
-                .button("Open the plugin library")
-                .hint("Every plugin in Mico's registry on GitHub")
-                .clicked()
-            {
-                let ctx = ui.ctx().clone();
-                self.open_library(&ctx);
-            }
-        });
-        ui.add_space(4.0);
-        for pick in &list.picks {
-            let installed =
-                pick.bundled || list.plugins.iter().any(|p| p.reference == pick.reference);
-            let url = pick
-                .install_sources()
-                .find_map(|s| s.https_url())
-                .map(|u| u.to_string());
-            ui.separator();
-            ui.horizontal_top(|ui| {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                    if installed {
-                        ui.label(RichText::new("Installed").color(theme::OK));
-                    } else if self
-                        .installing
-                        .as_ref()
-                        .is_some_and(|(n, _)| n == &pick.name)
-                    {
-                        ui.spinner();
-                    } else if pick.download().is_some() {
-                        if ui
-                            .button("Install")
-                            .hint("Downloads the reviewed build and checks it")
-                            .clicked()
-                        {
-                            let ctx = ui.ctx().clone();
-                            self.install_pick(&pick.id, &pick.name, &ctx);
-                        }
-                    } else if !pick.downloads.is_empty() {
-                        ui.label(RichText::new("Unavailable on this platform").color(theme::DIM));
-                    } else if let Some(url) = &url {
-                        if ui.button("How to install").hint(url).clicked()
-                            && let Err(e) = crate::open_external(url)
-                        {
-                            self.toast(format!("Could not open {url}: {e}"));
-                        }
-                    } else {
-                        ui.label(RichText::new("Not installed").color(theme::DIM));
-                    }
-                    ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                        ui.label(RichText::new(&pick.name).strong());
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(format!("{} · {}", pick.publisher, pick.description))
-                                    .size(11.0)
-                                    .color(theme::DIM),
-                            )
-                            .wrap(),
-                        );
-                    });
-                });
-            });
         }
     }
 }

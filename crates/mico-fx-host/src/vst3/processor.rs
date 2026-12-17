@@ -810,14 +810,14 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires the native Linux Vital bundle"]
-    fn vital_recalls_saved_processor_state() {
+    #[ignore = "requires the native Linux Instrument bundle"]
+    fn instrument_recalls_saved_processor_state() {
         let bundle = std::path::PathBuf::from(
-            std::env::var_os("MICO_TEST_VITAL_VST3").expect("set the path to Vital.vst3"),
+            std::env::var_os("MICO_TEST_INSTRUMENT_VST3").expect("set the path to Instrument.vst3"),
         );
-        let reference = "vst3:56535456697461766974616c00000000";
+        let reference = &std::env::var("MICO_TEST_INSTRUMENT_REF").unwrap();
         let storage = tempfile::tempdir().unwrap();
-        let state_path = storage.path().join("vital.state");
+        let state_path = storage.path().join("instrument.state");
 
         let mut instrument =
             Vst3Plugin::load(&bundle, reference, Some(state_path.clone())).unwrap();
@@ -829,7 +829,7 @@ mod tests {
                 p.name.eq_ignore_ascii_case("volume")
                     || p.name.eq_ignore_ascii_case("master volume")
             })
-            .expect("Vital exposes master volume");
+            .expect("Instrument exposes master volume");
         let key = instrument.info.params[volume].key.clone();
         let silence = [0.0; BLOCK];
         let mut left = [0.0; BLOCK];
@@ -872,7 +872,7 @@ mod tests {
         reloaded.stop();
         assert!(
             level < 0.001,
-            "reopened Vital should remain muted, peak {level}"
+            "reopened Instrument should remain muted, peak {level}"
         );
     }
 }

@@ -1,7 +1,5 @@
 name: Website
 
-# Builds the static site in site/ (Astro). It reads plugins/ at build time, so a change to
-# the registry rebuilds it too. Registry publication does not change the site inputs.
 # A second trigger on completion would cancel the push build for the same commit.
 # Pushes to main are deployed to Cloudflare Pages (project
 # `mico`, https://mico.paoloose.site) with wrangler, which needs the repository secret
@@ -66,8 +64,7 @@ jobs:
             films-v2-${{ hashFiles('Cargo.*', 'rust-toolchain.toml', 'scripts/showcase.py',
             'crates/mico-showcase/**', 'crates/mico-gui/**', 'crates/mico-graph/**',
             'crates/mico-ipc/**', 'crates/mico-config/**', 'crates/mico-core/**',
-            'crates/mico-bridge/**', 'crates/mico-fx/**', 'crates/mico-registry/**',
-            'plugins/*/plugin.toml') }}
+            'crates/mico-bridge/**', 'crates/mico-fx/**', 'plugins/**') }}
       - name: Render native films headlessly
         if: steps.films.outputs.cache-hit != 'true'
         working-directory: .
@@ -84,7 +81,7 @@ jobs:
       - run: npm run build
       - name: Every page and script was built
         run: |
-          for f in index.html plugins/index.html plugins/rnnoise-lv2/index.html plugins/contribute/index.html download/index.html 404.html install.sh install.ps1; do
+          for f in index.html plugins/index.html download/index.html 404.html install.sh install.ps1; do
             test -s "dist/$f" || { echo "missing dist/$f"; exit 1; }
           done
           cmp dist/install.sh ../scripts/install/install.sh

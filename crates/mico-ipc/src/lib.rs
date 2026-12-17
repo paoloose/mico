@@ -39,7 +39,7 @@ use serde::{Deserialize, Serialize};
 pub use client::{Client, ClientError, SharedClient, Welcome};
 pub use fx::{
     EffectInfo, EffectMeters, EffectStatus, MeterInfo, ParamInfo, ParamKind, PluginFormat,
-    PluginInfo, PluginPick, PluginPreset, PluginSource, Widget,
+    PluginInfo, Widget,
 };
 pub use playback::{PlaybackId, PlaybackInfo, PlaybackState, Position, Preparing, Transport};
 pub use routing::{GraphInfo, NodePatch};
@@ -761,9 +761,6 @@ pub struct PluginList {
     /// with big bundles (LSP: 198 plugins, 10 MB of controls). An added effect lists its
     /// controls in [`EffectInfo`].
     pub plugins: Vec<PluginInfo>,
-    /// Includes recommendations that have yet to be installed.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub picks: Vec<PluginPick>,
     #[serde(default)]
     pub problems: Vec<PluginProblem>,
     /// Formats that cannot be used here, with the reason.

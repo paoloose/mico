@@ -1,8 +1,7 @@
 [workspace]
 resolver = "3"
-# plugins/* also holds registry entries without code; list the plugin crates.
-members = ["crates/*", "plugins/input-sensitivity", "plugins/mico-delay", "plugins/mico-compressor", "plugins/mico-voice", "xtask"]
-default-members = ["crates/*", "plugins/input-sensitivity", "plugins/mico-delay", "plugins/mico-compressor", "plugins/mico-voice"]
+members = ["crates/*", "plugins/input-sensitivity", "plugins/mico-delay", "plugins/mico-compressor", "plugins/mico-voice", "plugins/mico-noise", "plugins/mico-eq", "xtask"]
+default-members = ["crates/*", "plugins/input-sensitivity", "plugins/mico-delay", "plugins/mico-compressor", "plugins/mico-voice", "plugins/mico-noise", "plugins/mico-eq"]
 
 [workspace.package]
 version = "0.4.6"
@@ -23,7 +22,6 @@ mico-backend = { path = "crates/mico-backend" }
 mico-testkit = { path = "crates/mico-testkit" }
 mico-bridge = { path = "crates/mico-bridge" }
 mico-fx = { path = "crates/mico-fx" }
-mico-registry = { path = "crates/mico-registry" }
 mico-clap = { path = "crates/mico-clap" }
 mico-soundboard = { path = "crates/mico-soundboard" }
 mico-graph = { path = "crates/mico-graph" }

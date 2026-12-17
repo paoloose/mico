@@ -29,7 +29,7 @@ export MICO_GLIBC
 cp LICENSE "$app/LICENSE"
 cp packaging/linux/mico.desktop packaging/linux/mico.png scripts/install/install.sh "$app/"
 mkdir -p "$app/licenses"
-cp crates/mico-gui/assets/emoji/Noto-LICENSE crates/mico-gui/assets/emoji/Unicode-LICENSE "$app/licenses/"
+cp plugins/CREDITS.md crates/mico-gui/assets/emoji/Noto-LICENSE crates/mico-gui/assets/emoji/Unicode-LICENSE "$app/licenses/"
 (cd "$app" && sha256sum mico.desktop mico.png install.sh mico mico-gui micod micod-pipewire mico-fx-host plugins/*.clap LICENSE licenses/* > SHA256SUMS)
 find "$app" -exec touch -d "@$SOURCE_DATE_EPOCH" {} +
 

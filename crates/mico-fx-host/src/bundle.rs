@@ -320,17 +320,17 @@ mod tests {
     fn macos_bundles_name_their_binary() {
         let dir = tempfile::tempdir().unwrap();
         // the plist names an executable that differs from the bundle
-        let vital = dir.path().join("Vital.vst3");
-        touch(&vital.join("Contents/MacOS/VitalPlugin"));
+        let instrument = dir.path().join("Instrument.vst3");
+        touch(&instrument.join("Contents/MacOS/InstrumentPlugin"));
         std::fs::write(
-            vital.join("Contents/Info.plist"),
+            instrument.join("Contents/Info.plist"),
             "<?xml version=\"1.0\"?><plist><dict>\n\
-             <key>CFBundleExecutable</key>\n\t<string>VitalPlugin</string>\n</dict></plist>",
+             <key>CFBundleExecutable</key>\n\t<string>InstrumentPlugin</string>\n</dict></plist>",
         )
         .unwrap();
         assert_eq!(
-            binary_path(Os::MacOs, PluginFormat::Vst3, &vital).unwrap(),
-            vital.join("Contents/MacOS/VitalPlugin")
+            binary_path(Os::MacOs, PluginFormat::Vst3, &instrument).unwrap(),
+            instrument.join("Contents/MacOS/InstrumentPlugin")
         );
         // no plist: the bundle's name
         let surge = dir.path().join("Surge XT.clap");

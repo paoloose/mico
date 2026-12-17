@@ -16,14 +16,13 @@ Use **Settings → Rescan** after installing a publisher's build. Failed scans a
 
 On macOS each format has its own folder under `~/Library/Audio/Plug-Ins` and
 `/Library/Audio/Plug-Ins` (`CLAP`, `LV2`, `LADSPA`, `VST3`); CLAP and VST3 plugins are bundles
-whose binary sits in `Contents/MacOS`. Mico.app ships its own lilv (Homebrew's is the fallback)
-and RNNoise's LADSPA build.
+whose binary sits in `Contents/MacOS`. Mico.app ships lilv.
 
 Plus any directory in `MICO_PLUGIN_PATH` (it may hold `.lv2` bundles next to other files). LV2 needs `liblilv` (installed on most desktops
 because PipeWire uses it); without it, LV2 plugins are listed as unavailable and the other
 formats keep working.
 
-Mico ships **Input Sensitivity** (a voice gate), **Mico Compressor** and **Mico Delay**.
+See the [six bundled effects](../plugins/README.md).
 Choose **Add** on Patch. Drop Mico Compressor onto the microphone cable to soften
 loud words without downloading another plugin. Mico Delay buffers
 the audio and plays it once after the set time (250 ms by default). The slider covers
@@ -31,10 +30,6 @@ the audio and plays it once after the set time (250 ms by default). The slider c
 the time clears the previous buffer and starts buffering at the new setting. When its input
 falls silent, a delay still plays out what it holds: effects keep running for their *tail*
 (CLAP `clap.tail`) before Mico lets an idle lane rest.
-
-Presets from Mico Picks (such as Input Sensitivity's *Automatic threshold*) are settings,
-not separate modules: the add menu lists each plugin once, and the module has the controls
-(**Automatic** is a switch on Input Sensitivity). `mico fx add … --preset` still applies one.
 
 ## Using effects
 
@@ -50,40 +45,8 @@ a call (the mic stays open while it is on; nobody hears you unless an app is usi
 A **Microphone → Headphones** cable lets you hear yourself; put effects before it to hear
 your processed voice.
 
-**Mico Picks**, the plugins in [Mico's registry](../plugins/README.md), come first in the list.
-A missing pick says *not installed · how to install*; picks with a reviewed build install
-with one click. **Plugin library** in the toolbar (or Settings) opens a window with every
-plugin in the registry: search it, filter by kind, and install, update or remove plugins. It
-reads the registry from GitHub through the `mico` command and falls back to the copy built into
-Mico when GitHub cannot be reached. It also checks which plugins the audio server can find.
-Use **Refresh** after installing a plugin through a package manager or copying it into a
-scanned folder. Presets, where available, are listed as *Plugin · Preset* and add the effect
-with those settings.
-
-To browse and install from a terminal (no daemon needed):
-
-```sh
-mico plugin catalog                 # every plugin in the registry and its status
-mico plugin search noise
-mico plugin info rnnoise-lv2
-mico plugin install rnnoise-lv2     # the window's Install button does the same
-mico plugin update                  # newer reviewed builds of what you installed
-mico plugin remove rnnoise-lv2
-```
-
-The registry is a folder per plugin in Mico's repository. Its `index.json` and the builds
-live on Mico's `plugins` GitHub release; there are no accounts or servers. `mico` fetches the
-index at most once an hour (`--refresh` forces it, `--offline` uses the copy built into
-Mico) and caches it in Mico's cache directory, where a running Mico reads it too. A download
-comes from Mico's release, or from the publisher's identical original if that fails, and its
-SHA-256 must match the index. Only the reviewed files are extracted, and the plugin replaces
-the old one in one step. Everything runs inside `mico`, with no other tools needed. A
-running Mico picks up the new plugin by itself. Plugins distributed through external
-channels, such as LSP Compressor Mono, show installation instructions until Mico detects them.
-
-Linux CLAP, LV2, and LADSPA plugins you use with Carla can appear here too. Mico scans
-the same plugin files in the standard directories. If Carla uses a custom plugin
-directory, set `MICO_PLUGIN_PATH` when starting Mico to include it.
+Open **Settings → Plugins** to manage local search folders and check scan problems.
+Choose **Add** to search installed effects or instruments by name, vendor or format.
 
 ### Mico's managed plugin directory
 
@@ -107,7 +70,6 @@ From a terminal:
 ```sh
 mico plugins                        # what is installed (--all also lists unusable ones)
 mico plugins --rescan               # after installing new plugins
-mico plugins --catalog              # Mico Picks, including effects you can install
 mico fx add "Input Sensitivity"     # by name or reference (clap:…, lv2:…, ladspa:…)
 mico fx add "Input Sensitivity" --preset automatic
 mico fx                             # the chain, with every control and its key
@@ -121,33 +83,11 @@ mico fx test                        # hold the mic open and print levels until C
 
 Effects are saved with the rest of the patch in `~/.config/mico/routing.toml`.
 
-## Using Vital as a voice vocoder
+## Using an instrument with the Vocoder
 
-Install the native Linux Vital VST3 bundle in `~/.vst3/Vital.vst3`. Mico also scans
-`/usr/local/lib/vst3`, `/usr/lib/vst3`, `/usr/lib64/vst3`, and paths in `VST3_PATH`
-or `MICO_PLUGIN_PATH`. Mico supports native VST3 instruments and effects with one
-mono or stereo output and one optional mono or stereo main input. Effects that expose an auxiliary input
-get a **Sidechain** port on the Patch. The native editor uses X11 or XWayland.
-Tempo-synced effects and LFOs follow the tempo and time signature set in **Settings** (120 BPM, 4/4 by default).
-
-1. On the Patch, type **Vital** and press Enter (or pick it from **Add**). If you installed
-   the bundle while Mico was open, run `mico plugins --rescan` first.
-2. In the Vital module, choose **Set up voice vocoder**. A **Vocoder** module appears: the
-   mic feeds **Voice**, Vital feeds **Carrier**, and the vocoded output goes to
-   **Headphones**.
-3. Choose a **Carrier note** in the Vital module and click **Play**. A microphone path to an
-   enabled output opens the mic even before a call. **Open editor** in the module's **•••**
-   menu opens the same Vital instance. Click **Release** to stop the held note.
-4. Adjust **Bands**, **Low** and **High** in the Vocoder module; changes are live. The
-   defaults are 18 bands, 140 Hz and 7.2 kHz. A harmonically rich carrier with an open
-   filter gives the upper bands more to work with.
-5. To send the vocoded voice to the call, connect **Vocoder → Mico Mic** and remove the
-   **Microphone → Mico Mic** cable if you want to replace your dry voice.
-
-You can also add and patch a **Vocoder** by hand. Its voice and carrier inputs must both
-receive audio. Mico keeps each module's whole VST3 state (see *Saved state* below) and
-restores it the next time that module loads. Save presets inside the plugin if you want to
-reuse them in other modules or hosts.
+Connect a Keyboard to an installed instrument’s note input. Route its sound to
+**Carrier** and the microphone to **Voice**. Connect the Vocoder to Playback
+to listen or Mico Mic to send it to the call. A bright carrier works best.
 
 ## Adding an external plugin
 
@@ -172,19 +112,6 @@ If it misbehaves, `mico fx` and `mico doctor` show its status. A plugin that cra
 within a minute is turned off, with the reason; `mico logs` has the details. Your voice keeps
 reaching the call unprocessed meanwhile.
 
-## Plugins worth installing
-
-| What | Plugin | How to get it |
-|---|---|---|
-| Voice gate | Input Sensitivity | ships with Mico |
-| Noise suppression (RNNoise) | *noise-suppression-for-voice* (LV2/LADSPA) | `mico plugin install rnnoise-lv2` |
-| Noise suppression (deep learning, Krisp-like) | *DeepFilterNet* LADSPA | `mico plugin install deepfilternet-ladspa` |
-| Gates, compressors, EQs | LSP | `lsp-plugins-clap` or `lsp-plugins-lv2` (Debian/Ubuntu), `lsp-plugins` (Fedora, Arch) |
-| EQ, compressor, de-esser | x42 | `x42-plugins` |
-| Many classic effects | SWH (LADSPA) | `swh-plugins` |
-
-Then run `mico plugins --rescan`.
-
 ## Tested plugins
 
 Loaded **as published, unmodified**, measured by `cargo test` (offline: public-domain speech
@@ -208,17 +135,6 @@ delay; the LADSPA build also reports 130 ms of latency whatever that setting is 
 plugin; Mico does not need the reported value). The LV2 build reports its real latency.
 
 Plus Mico's plugin bridge: two audio blocks (about 11 ms at 256 frames).
-
-Install and add RNNoise for your user:
-
-```sh
-mico plugin install rnnoise-lv2
-mico fx add "RNNoise suppression for voice (Mono, LV2)"
-```
-
-Its controls: *VAD Threshold* (0–1, how sure it must be that you are talking; higher cuts more),
-*VAD Grace Period* (in 10 ms units: how long it stays open after you stop), *Retroactive VAD
-Grace Period* (look-ahead, adds delay) and *Mix* (1 = fully denoised).
 
 To check any plugin without the daemon:
 

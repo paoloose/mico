@@ -1,6 +1,6 @@
 # Mico's website
 
-A static [Astro](https://astro.build) site. It reads the plugin registry (`../plugins/`) and
+A static [Astro](https://astro.build) site. It reads
 the install scripts (`../scripts/install/`) at build time, so it needs no server.
 
 ```sh
@@ -22,5 +22,4 @@ project `mico` with wrangler on pushes to main, which needs the repository secre
 - `src/components/sections/`: the home page, one file per section, in page order in
   `src/pages/index.astro`.
 - `src/components/stage/Film.astro` handles responsive native films and playback controls.
-- `src/lib/registry-loader.ts` builds the plugins collection.
 - [MEDIA.md](MEDIA.md) covers authoring, rendering and checking videos.

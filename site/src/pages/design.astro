@@ -18,7 +18,7 @@ const signals = ['--signal', '--live', '--ok', '--led-off'];
 const cables = ['--cable-inputs', '--cable-sources', '--cable-effects', '--cable-utilities', '--cable-outputs'];
 const type = [
   ['--text-3xl', 'Give your microphone superpowers.'],
-  ['--text-2xl', 'A plugin library, with no accounts.'],
+  ['--text-2xl', 'Six effects, ready offline.'],
   ['--text-xl', 'Clips on pads, in banks, at a keypress.'],
   ['--text-lg', 'Mix your voice, soundboard clips, apps and effects into one microphone.'],
   ['--text-md', 'Connect a keyboard to play notes on a synth.'],
@@ -124,7 +124,7 @@ const space = ['--s-1', '--s-2', '--s-3', '--s-4', '--s-5', '--s-6', '--s-7', '-
       </div>
       <div class="comp">
         <h3>Command</h3>
-        <CopyCommand command="mico plugin install rnnoise-lv2" />
+        <CopyCommand command="mico plugins --rescan" />
       </div>
       <div class="comp">
         <h3>Status lights</h3>

@@ -142,20 +142,9 @@ If it does not load as-is, the scan says why (`mico-fx-host --scan`, or
 `mico plugins --all`). Add the missing host feature in `crates/mico-fx-host/src/` rather than
 patching the plugin.
 
-## Contributing a plugin
+## Bundled effects
 
-Every plugin Mico can install is a folder in [`plugins/`](../plugins/README.md): a reviewed
-`plugin.toml`, a `README.md` for its page on the website, and either its source (a CLAP
-crate), its `LICENSE` (a build Mico mirrors), or links to install it elsewhere. CI copies
-mirrored builds byte for byte to the `plugins` GitHub release, builds crate plugins, and
-publishes `index.json` there; `mico plugin install` reads that index. See
-[`plugins/README.md`](../plugins/README.md) for the format.
-
-```sh
-cargo xtask registry check               # every folder and manifest
-cargo xtask registry check --upstream    # also download and verify mirrored builds
-cargo xtask registry index target/index.json
-```
+See [plugin development](../plugins/README.md).
 
 Include the exact reference from `mico plugins --json` and the compatibility test result
 for the build you reviewed. Presets use stable keys and native values from `mico fx --json`.
@@ -230,7 +219,7 @@ repository secret `CLOUDFLARE_API_TOKEN`. The movie renderer and required tools 
 - `cargo run -p mico-gui --example preview [MODE[,MODE…]]` shows the window with made-up data
   (no daemon): `live`, `muted`, `off`, `nofx`, `apps`, `meter`
   (`scope`, `spectrum`, `spectrogram`, `stereo` for its other views), `stale` (daemon mismatch), `keys`, `adder`, `lfo`, `player`, `spawn`, `board`, `settings`,
-  `session`, `inspector`, `editor`, `library` (see the example's header). Patch edits go to a fake daemon
+  `session`, `inspector`, `editor` (see the example's header). Patch edits go to a fake daemon
   in memory. Screenshots in a private session
   from `scripts/desktop-session.sh` (`MICO_SCREEN=1280x800` for the laptop size) with
   `import -window root`.
