@@ -694,7 +694,7 @@ pub(crate) fn layout(
     let mut positions = HashMap::new();
     let mut columns: HashMap<&str, usize> = HashMap::new();
     let order = g.order().unwrap_or_else(|_| (0..g.nodes.len()).collect());
-    let mut widths = vec![0_f32; g.nodes.len() + 2];
+    let mut widths = vec![0_f32; g.nodes.len() + 3];
     let mut last = 1;
     // Measure whole columns before placing them. Keep the two destinations
     // aligned even when the monitor path is shorter than the call path.
@@ -706,7 +706,10 @@ pub(crate) fn layout(
             .map(|c| c + 1)
             .max()
             .unwrap_or(0);
-        if !matches!(n.kind, NodeKind::MicoMic { .. } | NodeKind::Output { .. }) {
+        if !matches!(
+            n.kind,
+            NodeKind::MicoMic { .. } | NodeKind::Output { .. } | NodeKind::Meter { .. }
+        ) {
             last = last.max(depth);
         }
         columns.insert(&n.id, depth);
@@ -719,9 +722,17 @@ pub(crate) fn layout(
     for n in &g.nodes {
         if matches!(n.kind, NodeKind::MicoMic { .. } | NodeKind::Output { .. }) {
             columns.insert(&n.id, last + 1);
+        } else if matches!(n.kind, NodeKind::Meter { .. })
+            && g.links_to(&n.id).any(|l| l.from.port == "tap")
+        {
+            columns.insert(&n.id, last + 2);
         }
         let width = &mut widths[columns[n.id.as_str()]];
         *width = width.max(size(n).x);
+    }
+    // Reserve a processor-sized gap on a direct microphone route.
+    if widths[1] == 0. {
+        widths[1] = 260.;
     }
     let mut x = 40.;
     for w in &mut widths {

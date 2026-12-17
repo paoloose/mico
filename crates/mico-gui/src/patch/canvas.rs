@@ -1797,21 +1797,19 @@ mod tests {
     }
 
     #[test]
-    fn meter_inputs_accept_both_drag_directions_including_terminal_taps() {
-        let (mut app, mut g, _) = fixture();
-        let meter = g.add_node(NodeKind::meter());
-        app.patch.positions.insert(meter.clone(), pos2(100., 400.));
-        let ports = app.cables_and_ports_layout(&g, &app.patch.positions);
-        let sink = ports.iter().find(|p| p.end.node == meter).unwrap();
-        for id in [MIC, CALL] {
-            let source = ports.iter().find(|p| p.end.node == id && p.output).unwrap();
-            let to_meter = source.wire(&g, None, false);
-            let reverse = sink.wire(&g, None, false);
-            assert!(to_meter.targets(&g, &ports).contains(&sink.end));
-            assert!(reverse.targets(&g, &ports).contains(&source.end));
-            let next = to_meter.connected(&g, &sink.end).unwrap();
-            assert_eq!(reverse.connected(&g, &source.end), Some(next));
-        }
+    fn analysis_does_not_add_audio_jacks() {
+        let (app, _, _) = fixture();
+        let graph = mico_graph::studio_graph();
+        let positions = layout(&graph, &app.desktop.routing, &app.patch.rects);
+        let ports = app.cables_and_ports_layout(&graph, &positions);
+        let meter = &graph.links_from(CALL).next().unwrap().to.node;
+        assert!(
+            ports
+                .iter()
+                .all(|p| p.end.node != *meter && p.end.port != "tap")
+        );
+        assert!(positions[CALL].x - positions[MIC].x > 500.);
+        assert!(positions[meter].x > positions[CALL].x);
     }
 
     #[test]

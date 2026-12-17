@@ -1137,6 +1137,49 @@ impl MicoApp {
                 let start = ui.cursor().top();
                 let view = *view;
                 let title = self.title(node);
+                let tapped: Vec<_> = graph
+                    .links_to(&node.id)
+                    .filter_map(|l| graph.node(&l.from.node))
+                    .collect();
+                let selected = match &tapped[..] {
+                    [] => "Choose signal".into(),
+                    [source] => self.title(source),
+                    sources => format!("{} signals", sources.len()),
+                };
+                let picker = egui::ComboBox::from_id_salt(("signal", &node.id))
+                    .selected_text(selected)
+                    .width(ui.available_width())
+                    .truncate()
+                    .show_ui(ui, |ui| {
+                        for source in &graph.nodes {
+                            for port in source
+                                .kind
+                                .cable_outputs()
+                                .iter()
+                                .filter(|p| p.channels > 0)
+                            {
+                                let from = Endpoint::new(&source.id, port.name);
+                                let on = graph.links_to(&node.id).any(|l| l.from == from);
+                                let r = ui.selectable_label(on, self.title(source));
+                                if r.hovered() {
+                                    self.patch.hint = Some(source.id.clone());
+                                }
+                                if r.clicked() {
+                                    let req = self.patch.edit(|g| {
+                                        if on {
+                                            g.links
+                                                .retain(|l| l.to.node != node.id || l.from != from);
+                                        } else {
+                                            g.connect(&from, &Endpoint::new(&node.id, "in"));
+                                        }
+                                    });
+                                    self.send(req);
+                                }
+                            }
+                        }
+                    });
+                ui.ctx()
+                    .accesskit_node_builder(picker.response.id, |n| n.set_label("Meter sources"));
                 let views = mico_graph::MeterView::ALL;
                 if let Some(idx) = crate::widgets::mode_picker(
                     ui,

@@ -316,27 +316,32 @@ impl MicoApp {
         );
     }
 
-    /// Dotted lines from each modulator to the module it moves.
+    /// Modulation and read-only analysis are associations outside the audio path.
     pub(crate) fn paint_mod_links(&self, ui: &Ui, graph: &Graph) {
         for n in &graph.nodes {
-            let Some(target) = n.kind.mod_target().and_then(|t| t.target_node.as_deref()) else {
-                continue;
-            };
-            let (Some(a), Some(b)) = (self.patch.rects.get(&n.id), self.patch.rects.get(target))
-            else {
-                continue;
-            };
-            let from = a.center();
-            let to = pos2(b.center().x, b.top());
-            let color = Color32::from_rgba_unmultiplied(138, 111, 209, 160);
-            let steps = ((to - from).length() / 8.0).max(1.0) as usize;
-            for i in (0..steps).step_by(2) {
-                let p = from + (to - from) * (i as f32 / steps as f32);
-                let q = from + (to - from) * ((i + 1) as f32 / steps as f32);
-                ui.painter().line_segment([p, q], Stroke::new(1.5, color));
+            let target = n.kind.mod_target().and_then(|t| t.target_node.as_deref());
+            let sources = graph
+                .links_to(&n.id)
+                .filter(|_| matches!(n.kind, NodeKind::Meter { .. }))
+                .map(|l| l.from.node.as_str());
+            for target in target.into_iter().chain(sources) {
+                let (Some(a), Some(b)) =
+                    (self.patch.rects.get(&n.id), self.patch.rects.get(target))
+                else {
+                    continue;
+                };
+                let from = a.center();
+                let to = b.clamp(from);
+                let color = theme::node_color(&n.kind).gamma_multiply(0.8);
+                let steps = ((to - from).length() / 8.0).max(1.0) as usize;
+                for i in (0..steps).step_by(2) {
+                    let p = from + (to - from) * (i as f32 / steps as f32);
+                    let q = from + (to - from) * ((i + 1) as f32 / steps as f32);
+                    ui.painter().line_segment([p, q], Stroke::new(1.5, color));
+                }
+                ui.painter()
+                    .circle_filled(to, 3.0, theme::mix(color, Color32::WHITE, 0.2));
             }
-            ui.painter()
-                .circle_filled(to, 3.0, theme::mix(color, Color32::WHITE, 0.2));
         }
     }
 }

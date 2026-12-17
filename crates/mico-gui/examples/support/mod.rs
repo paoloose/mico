@@ -162,7 +162,11 @@ impl Fake {
     }
 
     pub fn graph(&self) -> mico_ipc::GraphInfo {
-        let mut graph = mico_graph::default_graph();
+        let mut graph = if self.has("nofx") {
+            mico_graph::studio_graph()
+        } else {
+            mico_graph::default_graph()
+        };
         if !self.has("nofx") {
             for (index, effect) in self.preview_effects().into_iter().enumerate() {
                 let mut node =

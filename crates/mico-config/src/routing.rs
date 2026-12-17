@@ -60,6 +60,16 @@ pub fn load_routing(path: &Path, legacy: &LegacyProfile<'_>) -> Result<Loaded<Gr
     let l: Loaded<RoutingFile> =
         load_versioned(path, "routing_version", ROUTING_VERSION, ROUTING_STEPS)?;
     if l.created {
+        if legacy.effects.is_empty()
+            && legacy.levels == LegacyLevels::default()
+            && legacy.routes == LegacyRoutes::default()
+        {
+            return Ok(Loaded {
+                value: mico_graph::studio_graph(),
+                created: true,
+                migrated: false,
+            });
+        }
         let effects: Vec<mico_graph::LegacyEffect> = legacy
             .effects
             .iter()
@@ -148,7 +158,18 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let l = load_routing(&dir.path().join("routing.toml"), &LegacyProfile::default()).unwrap();
         assert!(l.created && !l.migrated);
-        assert_eq!(l.value, mico_graph::default_graph());
+        assert_eq!(l.value, mico_graph::studio_graph());
+        assert!(mico_graph::validate(&l.value).is_empty());
+        assert_eq!(l.value.nodes.len(), 5);
+        assert_eq!(
+            l.value
+                .links_from(mico_graph::CALL)
+                .next()
+                .unwrap()
+                .from
+                .port,
+            "tap"
+        );
     }
 
     #[test]

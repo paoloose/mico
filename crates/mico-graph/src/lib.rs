@@ -1848,6 +1848,14 @@ pub fn default_graph() -> Graph {
     }
 }
 
+/// Studio's starting scene. The meter observes the final mix without changing it.
+pub fn studio_graph() -> Graph {
+    let mut graph = default_graph();
+    let meter = graph.add_node(NodeKind::meter());
+    graph.connect(&Endpoint::new(CALL, "tap"), &Endpoint::new(&meter, "in"));
+    graph
+}
+
 /// An effect from a v0.1 configuration (`[[effects.mic]]`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct LegacyEffect {

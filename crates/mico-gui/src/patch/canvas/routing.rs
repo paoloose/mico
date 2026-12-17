@@ -129,8 +129,12 @@ impl MicoApp {
             let Some(&rect) = bounds.get(&n.id) else {
                 continue;
             };
+            // Meter taps use the source picker and a dotted association, never audio jacks.
+            if matches!(n.kind, mico_graph::NodeKind::Meter { .. }) {
+                continue;
+            }
             let mut slots = Vec::new();
-            for (ports, output) in [(n.kind.inputs(), false), (n.kind.cable_outputs(), true)] {
+            for (ports, output) in [(n.kind.inputs(), false), (n.kind.outputs(), true)] {
                 for p in ports {
                     let end = Endpoint::new(&n.id, p.name);
                     let mut faces: Vec<(Face, Vec<String>)> = Vec::new();
@@ -140,7 +144,11 @@ impl MicoApp {
                         } else {
                             (&l.to, &l.from)
                         };
-                        if *here != end {
+                        if *here != end
+                            || graph.node(&peer.node).is_some_and(|n| {
+                                matches!(n.kind, mico_graph::NodeKind::Meter { .. })
+                            })
+                        {
                             continue;
                         }
                         let Some(&other) = bounds.get(&peer.node) else {
