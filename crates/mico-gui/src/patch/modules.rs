@@ -1138,21 +1138,21 @@ impl MicoApp {
                 let start = ui.cursor().top();
                 let view = *view;
                 let title = self.title(node);
-                // what it shows: a live setting
-                ui.horizontal_wrapped(|ui| {
-                    for v in mico_graph::MeterView::ALL {
-                        let r = ui.selectable_label(view == v, v.label());
-                        if r.clicked() && v != view {
-                            let id = node.id.clone();
-                            let req = self.patch.edit(|g| {
-                                if let Some(n) = g.node_mut(&id) {
-                                    n.kind = NodeKind::Meter { view: v };
-                                }
-                            });
-                            self.send(req);
+                let views = mico_graph::MeterView::ALL;
+                if let Some(idx) = crate::widgets::mode_picker(
+                    ui,
+                    "View",
+                    views.iter().position(|v| *v == view).unwrap_or_default(),
+                    &views.map(|v| v.label()),
+                    theme::node_color(&node.kind),
+                ) {
+                    let req = self.patch.edit(|g| {
+                        if let Some(n) = g.node_mut(&node.id) {
+                            n.kind = NodeKind::Meter { view: views[idx] };
                         }
-                    }
-                });
+                    });
+                    self.send(req);
+                }
                 let level = self
                     .port_level(graph, &Endpoint::new(&node.id, "in"), false)
                     .unwrap_or_default();

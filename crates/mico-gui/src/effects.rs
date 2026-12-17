@@ -155,6 +155,7 @@ impl MicoApp {
         let level = self.effect_input_level(&id);
         let mut changed = false;
         let mut release = false;
+        let inline = e.plugin == "clap:site.paoloose.apps.mico.compressor";
         let compact = ui.available_width() < 280.0;
         // a control an LFO or Follower moves is theirs: locked, showing the moving value
         let moved = self.moved_by(&id, &p.key);
@@ -165,11 +166,11 @@ impl MicoApp {
         }
         let hinted = self.patch.hint_param_shown.as_ref() == Some(&(id.clone(), p.key.clone()));
         let label = RichText::new(&p.name).color(theme::DIM);
-        if compact {
+        if compact && !inline && p.kind != ParamKind::Toggle {
             ui.label(label.clone());
         }
         let row = ui.horizontal(|ui| {
-            if !compact {
+            if !compact && !inline && p.kind != ParamKind::Toggle {
                 crate::app::field_label(ui, label);
             }
             if moved.is_some() {
@@ -187,7 +188,7 @@ impl MicoApp {
                 }
                 (_, ParamKind::Toggle) => {
                     let mut on = v >= 0.5;
-                    let r = ui.checkbox(&mut on, "");
+                    let r = ui.checkbox(&mut on, &p.name);
                     r.widget_info(|| {
                         egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, &p.name)
                     });
@@ -216,8 +217,10 @@ impl MicoApp {
                         .unit(&p.unit)
                         .default_value(p.default)
                         .color(theme::Category::Effects.color())
-                        .external_label()
                         .scale(p.slider_max.unwrap_or(p.max), p.log);
+                    if !inline {
+                        bar = bar.external_label();
+                    }
                     if matches!(kind, ParamKind::Int | ParamKind::Enum) {
                         bar = bar.integer();
                     }
@@ -291,19 +294,34 @@ impl MicoApp {
                         return;
                     }
                     "clap:site.paoloose.apps.mico.compressor" if e.params.len() == 11 => {
-                        self.compressor(ui, i, &e)
+                        self.compressor(ui, i, &e);
+                        for k in 0..11 {
+                            if k == 8 {
+                                if let Some(idx) = crate::widgets::mode_picker(
+                                    ui,
+                                    "Detector",
+                                    e.values[k] as usize,
+                                    &["RMS", "Peak"],
+                                    theme::Category::Effects.color(),
+                                ) {
+                                    self.adjust(i, k, idx as f32, true);
+                                }
+                            } else {
+                                self.param_row(ui, i, k);
+                            }
+                        }
+                        return;
                     }
                     "clap:site.paoloose.apps.mico.noise" if e.params.len() == 2 => {
-                        ui.horizontal_wrapped(|ui| {
-                            for (idx, name) in ["RNNoise", "DeepFilterNet"].iter().enumerate() {
-                                if ui
-                                    .selectable_label(e.values[0] == idx as f32, *name)
-                                    .clicked()
-                                {
-                                    self.adjust(i, 0, idx as f32, true);
-                                }
-                            }
-                        });
+                        if let Some(idx) = crate::widgets::mode_picker(
+                            ui,
+                            "Model",
+                            e.values[0] as usize,
+                            &["RNNoise", "DeepFilterNet"],
+                            theme::Category::Effects.color(),
+                        ) {
+                            self.adjust(i, 0, idx as f32, true);
+                        }
                         self.param_row(ui, i, 1);
                         return;
                     }

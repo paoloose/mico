@@ -470,3 +470,36 @@ pub(crate) fn level_history(
     }
     r
 }
+
+/// Use egui's painted arrow so the selector works with all bundled fonts.
+pub(crate) fn mode_picker(
+    ui: &mut Ui,
+    label: &str,
+    current: usize,
+    choices: &[&str],
+    color: Color32,
+) -> Option<usize> {
+    let mut picked = None;
+    ui.horizontal(|ui| {
+        ui.label(theme::caption(label));
+        ui.visuals_mut().selection.bg_fill = theme::mix(theme::CONTROL, color, 0.35);
+        let picker = egui::ComboBox::from_id_salt(label)
+            .selected_text(
+                egui::RichText::new(choices.get(current).copied().unwrap_or("Select"))
+                    .color(color)
+                    .strong(),
+            )
+            .width(ui.available_width())
+            .truncate()
+            .show_ui(ui, |ui| {
+                for (i, choice) in choices.iter().enumerate() {
+                    if ui.selectable_label(i == current, *choice).clicked() && i != current {
+                        picked = Some(i);
+                    }
+                }
+            });
+        ui.ctx()
+            .accesskit_node_builder(picker.response.id, |n| n.set_label(label));
+    });
+    picked
+}

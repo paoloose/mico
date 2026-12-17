@@ -51,20 +51,24 @@ impl MicoApp {
         self.send_param(&id, &key, v, force);
     }
     fn presets(&mut self, ui: &mut Ui, i: usize, e: &EffectInfo, names: &[&str]) {
-        ui.menu_button("Presets ▾", |ui| {
-            for name in names {
-                if ui.button(*name).clicked()
-                    && let Some(p) = mico_ipc::fx::preset(&e.plugin, &name.to_lowercase())
-                {
-                    for (k, param) in e.params.iter().enumerate() {
-                        if let Some(v) = p.get(&param.key) {
-                            self.adjust(i, k, *v, true);
+        let picker = egui::ComboBox::from_id_salt("presets")
+            .selected_text("Presets")
+            .show_ui(ui, |ui| {
+                for name in names {
+                    if ui.button(*name).clicked()
+                        && let Some(p) = mico_ipc::fx::preset(&e.plugin, &name.to_lowercase())
+                    {
+                        for (k, param) in e.params.iter().enumerate() {
+                            if let Some(v) = p.get(&param.key) {
+                                self.adjust(i, k, *v, true);
+                            }
                         }
+                        ui.close();
                     }
-                    ui.close();
                 }
-            }
-        });
+            });
+        ui.ctx()
+            .accesskit_node_builder(picker.response.id, |n| n.set_label("Presets"));
     }
     pub(super) fn compressor(&mut self, ui: &mut Ui, i: usize, e: &EffectInfo) {
         self.presets(ui, i, e, &["Speech", "Broadcast", "Gentle", "Strong"]);

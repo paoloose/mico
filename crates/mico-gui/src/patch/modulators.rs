@@ -92,13 +92,16 @@ impl MicoApp {
         let mut kind = node.kind.clone();
         let mut shape_picked = None;
         if let NodeKind::Lfo { shape, .. } = &node.kind {
-            ui.horizontal(|ui| {
-                for s in LfoShape::ALL {
-                    if ui.selectable_label(*shape == s, s.label()).clicked() && *shape != s {
-                        shape_picked = Some(s);
-                    }
-                }
-            });
+            let shapes = LfoShape::ALL;
+            if let Some(idx) = crate::widgets::mode_picker(
+                ui,
+                "Shape",
+                shapes.iter().position(|s| s == shape).unwrap_or_default(),
+                &shapes.map(|s| s.label()),
+                theme::node_color(&node.kind),
+            ) {
+                shape_picked = Some(shapes[idx]);
+            }
         }
         if picked != target || shape_picked.is_some() {
             if let Some(t) = kind.mod_target_mut() {

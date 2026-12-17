@@ -1277,6 +1277,8 @@ fn spectrogram_is_a_live_meter_choice() {
     let mut g = mico_graph::default_graph();
     let id = g.add_node(NodeKind::meter());
     let mut h = loaded_with(&mock, 0, g, vec![]);
+    h.get_by_value("Levels").click_accesskit();
+    h.run_steps(3);
     h.get_by_label("Spectrogram").click_accesskit();
     h.run_steps(4);
     assert!(matches!(
