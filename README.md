@@ -85,9 +85,9 @@ Opening the window turns Mico on. Click the status at the bottom left for **Sess
 
 **Studio** is the starting workspace. Use **Add** to browse installed modules, star favorites or search for a sound by purpose. Select an audio cable and choose **+** to insert an effect. A module’s **Connect to…** menu offers compatible destinations.
 
-**Scene: Default** shows which scene is live. A new scene starts with the microphone, soundboard, Mico Mic, playback and a meter. Choose **Copy current studio** to include the current modules, connections, layout, player selections and board collections. Select a name to review it. **Go live** applies it after playback and recording stop. **Previous studio** keeps the setup you left. The main microphone and playback device choices stay global.
+**Scene: Default** shows which scene is live. A new scene starts with the microphone, soundboard, Mico Mic, playback and a meter. Choose **Copy current studio** to include the current modules, connections, layout, player selections and board collections. Choose **Rename current** to change the name. Selecting a scene saves your current edits and switches immediately. Finish recording and playback before switching. The main microphone and playback device choices stay global.
 
-**Live Deck** opens a mixer in a separate window. Select a channel to edit its controls. Drag an effect or use its arrows to change the order on a single audio path. Use Studio for branches. The queue combines active and paused sounds from all Soundboards and Players. **Mute voice** stops your microphone. **Mute output** on Mico Mic silences the call mix while local playback can continue. Add **Output** modules for other speakers or headphones. Each starts with **None** selected.
+**Studio Mode** opens a mixer in a separate window. Select a channel to edit its controls. Drag an effect or use its arrows to change the order on a single audio path. Use Studio for branches. Drag favorite pads to reorder them above the shared playback controls for Soundboards and Players. **Mute voice** stops your microphone. **Mute output** on Mico Mic silences the call mix while local playback can continue. Add **Output** modules for other speakers or headphones. Each starts with **None** selected.
 
 New profiles open in Studio. Mico remembers the last workspace and board. Closing Settings does not change the saved workspace.
 
@@ -99,9 +99,7 @@ Choose **Record → Record Mico Mic** to hear your call mix before call-app proc
 For another source, select it in **Record** or choose **••• → Record output** on the module.
 Pause, resume or stop from the timer strip on that module. Paused time is excluded from
 the take. Choose **Mico Mic** for the final call mix. Click **Stop**
-to listen through the playback device, pause or seek on the waveform. Mico stores the take in a temporary file until you discard it or close the window. Available storage determines the duration. Save before closing the window. **Save WAV**
-writes a 48 kHz stereo file (RF64 for takes larger than 4 GiB) named `mico_recording_<timestamp>.wav`. Edit the name or use
-**Choose folder**. Mico remembers the last successful folder. You can then add the file to the soundboard.
+to listen through the playback device, pause or seek on the waveform. Mico stores the take in a temporary file until you discard it or close the window. Available storage determines the duration. Save before closing the window. **Save as…** opens the file picker with a suggested .wav name. Mico remembers the last successful folder. You can then add the file to the soundboard.
 
 Click **ⓘ** beside the listener count on Mico Mic to see the apps the system identifies.
 Resize patch cards using the right or bottom edge or the corner. Double-click a handle

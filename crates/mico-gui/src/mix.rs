@@ -91,6 +91,10 @@ fn deck_panel(ui: &mut Ui, key: &str, w: f32, h: f32, body: impl FnOnce(&mut Ui)
                 .show(ui, |ui| {
                     ui.set_width(w - 20.);
                     ui.set_height((h - 20.).max(1.));
+                    if key == "channels" {
+                        body(ui);
+                        return;
+                    }
                     egui::ScrollArea::vertical()
                         .id_salt(key)
                         .auto_shrink([false, false])
@@ -246,7 +250,9 @@ impl MicoApp {
         let inputs: Vec<_> = g
             .nodes
             .iter()
-            .filter(|n| source(n) && connected(&g, n))
+            .filter(|n| {
+                source(n) && !matches!(n.kind, NodeKind::Soundboard { .. }) && connected(&g, n)
+            })
             .collect();
         let outputs: Vec<_> = destinations(&g).collect();
         let effects: Vec<_> = g
@@ -277,7 +283,6 @@ impl MicoApp {
         {
             self.mix.selected = effects
                 .first()
-                .or_else(|| inputs.iter().find(|n| n.kind.is_board()))
                 .or(inputs.first())
                 .or(outputs.first())
                 .map(|n| n.id.clone());
@@ -312,20 +317,38 @@ impl MicoApp {
             0.
         };
         let list = |app: &mut Self, ui: &mut Ui| {
-            for (title, nodes) in [
-                ("Sources", &inputs),
-                ("Effects", &effects),
-                ("Outputs", &outputs),
-            ] {
-                ui.label(theme::caption(title));
-                for n in nodes {
-                    ui.push_id(&n.id, |ui| app.deck_row(ui, &g, n));
-                }
-                if nodes.is_empty() {
-                    ui.weak("None connected");
-                }
-                ui.add_space(6.);
-            }
+            let footer = ((inputs.len() + outputs.len()) as f32 * 27. + 42.).min(height * 0.52);
+            let top = if width < 620. {
+                180.
+            } else {
+                (ui.available_height() - footer - 13.).max(54.)
+            };
+            ui.label(theme::caption("Effects"));
+            egui::ScrollArea::vertical()
+                .id_salt("effects")
+                .max_height(top - 22.)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    for n in &effects {
+                        ui.push_id(&n.id, |ui| app.deck_row(ui, &g, n));
+                    }
+                    if effects.is_empty() {
+                        ui.weak("Add effects in Studio");
+                    }
+                });
+            ui.separator();
+            egui::ScrollArea::vertical()
+                .id_salt("io")
+                .max_height(footer)
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 3.;
+                    for (title, nodes) in [("Sources", &inputs), ("Outputs", &outputs)] {
+                        ui.label(theme::caption(title));
+                        for n in nodes {
+                            ui.push_id(&n.id, |ui| app.deck_row(ui, &g, n));
+                        }
+                    }
+                });
         };
         let editor = |app: &mut Self, ui: &mut Ui| {
             if let Some(n) = app.mix.selected.as_deref().and_then(|id| g.node(id)) {
@@ -336,10 +359,7 @@ impl MicoApp {
                             .size(17.)
                             .color(theme::node_color(&n.kind)),
                     );
-                    if Icon::Expand
-                        .mini(ui, "Show in Studio", theme::TEXT)
-                        .clicked()
-                    {
+                    if Icon::Fit.mini(ui, "Show in Studio", theme::TEXT).clicked() {
                         app.jump_to(&n.id);
                     }
                 });
@@ -348,13 +368,7 @@ impl MicoApp {
                 }
                 ui.separator();
                 app.node_health(ui, n);
-                ui.push_id(("controls", &n.id), |ui| {
-                    if matches!(n.kind, NodeKind::Soundboard { .. }) {
-                        app.board_controls(ui, &g, n);
-                    } else {
-                        app.module_body(ui, &g, n);
-                    }
-                });
+                ui.push_id(("controls", &n.id), |ui| app.module_body(ui, &g, n));
             }
         };
         if width < 620. {
@@ -387,20 +401,27 @@ impl MicoApp {
     }
 
     fn deck_queue(&mut self, ui: &mut Ui, g: &Graph) {
-        ui.heading("Queue");
-        let mut empty = true;
+        for board in g.soundboards() {
+            ui.push_id(&board.id, |ui| {
+                ui.horizontal(|ui| {
+                    ui.colored_label(theme::node_color(&board.kind), self.title(board));
+                    self.toggle_mix(ui, board, &self.title(board));
+                });
+                self.gain_bar(ui, board, "Level");
+                self.collection_pads(ui, &board.id, crate::board::FAVORITES);
+            });
+        }
+        ui.separator();
         for n in g.boards() {
             if self.now_playing.ids(&n.id).is_empty() {
                 continue;
             }
-            empty = false;
-            ui.colored_label(theme::node_color(&n.kind), self.title(n));
+            if matches!(n.kind, NodeKind::Player { .. }) || g.soundboards().count() > 1 {
+                ui.colored_label(theme::node_color(&n.kind), self.title(n));
+            }
             for req in self.now_playing.draw(ui, &self.clips, &n.id) {
                 self.link.send(req);
             }
-        }
-        if empty {
-            ui.weak("Play a sound from a Soundboard or Player to see it here.");
         }
     }
 
@@ -415,6 +436,31 @@ impl MicoApp {
             HEADPHONES => "local",
             _ => &title,
         };
+        if source(n) || n.kind.group() == Group::Outputs {
+            ui.horizontal(|ui| {
+                self.toggle_mix(ui, n, role);
+                let w = if n.gain_db().is_some() {
+                    ui.available_width() * 0.47
+                } else {
+                    ui.available_width()
+                };
+                if ui
+                    .add_sized(
+                        [w, 24.],
+                        egui::Button::selectable(selected, RichText::new(&title).color(tint))
+                            .truncate(),
+                    )
+                    .hint(&title)
+                    .clicked()
+                {
+                    self.mix.selected = Some(n.id.clone());
+                }
+                if n.gain_db().is_some() {
+                    self.gain_bar(ui, n, "Level");
+                }
+            });
+            return;
+        }
         let response = egui::Frame::new()
             .inner_margin(6)
             .corner_radius(6)
@@ -426,8 +472,25 @@ impl MicoApp {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
+                    let movable = serial(n)
+                        && (neighbor(g, id, true).is_some() || neighbor(g, id, false).is_some());
+                    if movable {
+                        let (rect, grip) =
+                            ui.allocate_exact_size(egui::vec2(12., 22.), egui::Sense::drag());
+                        for dx in [-2., 2.] {
+                            for dy in [-5., 0., 5.] {
+                                ui.painter().circle_filled(
+                                    rect.center() + egui::vec2(dx, dy),
+                                    1.2,
+                                    theme::DIM,
+                                );
+                            }
+                        }
+                        grip.dnd_set_drag_payload(DeckDrag(n.id.clone()));
+                        grip.on_hover_cursor(egui::CursorIcon::Grab)
+                            .hint("Drag to reorder");
+                    }
                     self.toggle_mix(ui, n, role);
-                    let movable = serial(n);
                     let w = ui.available_width() - if movable { 56. } else { 0. };
                     let row = ui.add_sized(
                         [w, 24.],

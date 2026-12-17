@@ -633,7 +633,7 @@ impl MicoApp {
         self.collection_pads(ui, board, &chosen);
     }
 
-    fn collection_pads(&mut self, ui: &mut Ui, board: &str, collection: &str) {
+    pub(crate) fn collection_pads(&mut self, ui: &mut Ui, board: &str, collection: &str) {
         let mut favs: Vec<ClipInfo> = self
             .clips
             .iter()
@@ -746,7 +746,15 @@ impl MicoApp {
             );
         }
         for (i, c) in order.iter().enumerate() {
-            let r = slot(i);
+            let target = slot(i);
+            let key = drag_id.with(&c.id);
+            let x =
+                ui.ctx()
+                    .animate_value_with_time(key.with("x"), target.left() - rect.left(), 0.12);
+            let y =
+                ui.ctx()
+                    .animate_value_with_time(key.with("y"), target.top() - rect.top(), 0.12);
+            let r = egui::Rect::from_min_size(rect.min + Vec2::new(x, y), target.size());
             let ghost = drag.as_ref().is_some_and(|d| d.clip == c.id);
             let color = c
                 .color
