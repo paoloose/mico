@@ -2,6 +2,7 @@
 //! `cargo run -p mico-gui --example preview [-- MODE]`.
 //!
 //! Use `stale` for a version mismatch and `review` to show the recording player.
+//! Use `fresh` for the default studio with an empty library. Combine with `guide` for the tour.
 //! Use `processors` after a debug workspace build for the equalizer and compressor.
 //! Modes: `voice` (Voice Tweaker), `live` (two apps on air), `muted`, `off`, `nofx` (no effects), `apps` (an
 //! application source on the Patch), `meter` (a Meter module on the microphone; `scope`, `spectrum`, `spectrogram` or `stereo` for its other
@@ -36,7 +37,10 @@ impl eframe::App for Preview {
 
 fn main() -> eframe::Result {
     let arg = std::env::args().nth(1).unwrap_or_default();
-    let modes: Vec<String> = arg.split(',').map(str::to_string).collect();
+    let mut modes: Vec<String> = arg.split(',').map(str::to_string).collect();
+    if modes.iter().any(|m| m == "fresh") {
+        modes.push("nofx".into());
+    }
     let options = eframe::NativeOptions {
         viewport: mico_gui::shell::main_viewport("Mico the Micophone (preview)"),
         ..Default::default()

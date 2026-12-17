@@ -235,13 +235,6 @@ impl Wire {
             } else {
                 (&self.from, &p.end)
             };
-            if a.port == "tap"
-                && !g
-                    .node(&b.node)
-                    .is_some_and(|n| matches!(n.kind, mico_graph::NodeKind::Meter { .. }))
-            {
-                continue;
-            }
             if !g
                 .links
                 .iter()

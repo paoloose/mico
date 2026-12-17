@@ -113,7 +113,7 @@ impl MicoApp {
         ui.label(format!("In {input:.1}   Out {output:.1} dBFS"));
         ui.add(
             egui::ProgressBar::new((gr / 24.).clamp(0., 1.))
-                .fill(theme::WARN)
+                .fill(theme::mix(theme::CONTROL, theme::WARN, 0.38))
                 .text(format!("Reduction {gr:.1} dB")),
         );
     }
@@ -200,17 +200,16 @@ impl MicoApp {
             if ui.checkbox(&mut enabled, "Enabled").changed() {
                 self.adjust(i, k, u8::from(enabled) as f32, true);
             }
-            let mut kind = (e.values[k + 1] as usize).min(5);
-            egui::ComboBox::from_id_salt("type")
-                .selected_text(FILTERS[kind])
-                .show_ui(ui, |ui| {
-                    for (j, name) in FILTERS.iter().enumerate() {
-                        if ui.selectable_value(&mut kind, j, *name).clicked() {
-                            self.adjust(i, k + 1, j as f32, true);
-                        }
-                    }
-                });
         });
+        if let Some(j) = crate::widgets::mode_picker(
+            ui,
+            "Filter",
+            e.values[k + 1] as usize,
+            &FILTERS,
+            theme::Category::Effects.color(),
+        ) {
+            self.adjust(i, k + 1, j as f32, true);
+        }
         for j in [2, 3, 4] {
             if j != 3 || e.values[k + 1] < 3. {
                 self.param_row(ui, i, k + j);

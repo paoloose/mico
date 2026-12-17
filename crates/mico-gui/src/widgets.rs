@@ -292,14 +292,18 @@ impl<'a> ValueBar<'a> {
         painter.rect_filled(
             fill,
             CornerRadius::same(theme::RADIUS),
-            theme::mix(theme::CONTROL, self.color, if hovered { 0.55 } else { 0.4 }),
+            theme::mix(
+                theme::CONTROL,
+                self.color,
+                if hovered { 0.42 } else { 0.32 },
+            ),
         );
         painter.line_segment(
             [
                 pos2(fill.right(), rect.top()),
                 pos2(fill.right(), rect.bottom()),
             ],
-            Stroke::new(2.0, self.color),
+            Stroke::new(2.0, theme::mix(theme::CONTROL, self.color, 0.74)),
         );
         if r.has_focus() {
             painter.rect_stroke(
@@ -486,7 +490,7 @@ pub(crate) fn mode_picker(
         let picker = egui::ComboBox::from_id_salt(label)
             .selected_text(
                 egui::RichText::new(choices.get(current).copied().unwrap_or("Select"))
-                    .color(color)
+                    .color(theme::mix(color, theme::TEXT, 0.32))
                     .strong(),
             )
             .width(ui.available_width())

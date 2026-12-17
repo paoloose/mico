@@ -312,37 +312,14 @@ impl MicoApp {
             (Some(w), Some(g)) => port_is_notes(g, &w.from, !w.reversed),
             _ => false,
         };
-        let tap = spawn
-            .wire
-            .as_ref()
-            .is_some_and(|wire| wire.from.port == "tap");
-        let meter = spawn.wire.as_ref().is_some_and(|wire| {
-            wire.reversed
-                && self
-                    .patch
-                    .graph()
-                    .and_then(|g| g.node(&wire.from.node))
-                    .is_some_and(|n| matches!(n.kind, NodeKind::Meter { .. }))
-        });
         let entries: Vec<Entry> = self
             .spawn_entries()
             .into_iter()
-            .filter(|e| {
-                !tap || matches!(
-                    e,
-                    Entry::Kind {
-                        kind: NodeKind::Meter { .. },
-                        ..
-                    }
-                )
-            })
             .filter(|e| match (&spawn.wire, &spawn.on_cable, e) {
                 // a cable needs something with a matching input (or, dragged backwards, a
                 // matching output): notes go to instruments, sound to sound
                 (Some(w), _, Entry::Kind { kind, .. }) => {
-                    let ports = if meter {
-                        kind.cable_outputs()
-                    } else if w.reversed {
+                    let ports = if w.reversed {
                         kind.outputs()
                     } else {
                         kind.inputs()

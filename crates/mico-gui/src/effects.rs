@@ -155,7 +155,20 @@ impl MicoApp {
         let level = self.effect_input_level(&id);
         let mut changed = false;
         let mut release = false;
-        let inline = e.plugin == "clap:site.paoloose.apps.mico.compressor";
+        let inline = e.plugin == "clap:site.paoloose.apps.mico.compressor" && e.params.len() == 11;
+        // CLAP doesn't expose a unit field in its parameter metadata.
+        let unit = if inline && p.unit.is_empty() {
+            match p.key.as_str() {
+                "0" | "4" | "5" => "dB",
+                "1" => ":1",
+                "2" | "3" => "ms",
+                "7" => "%",
+                "9" => "Hz",
+                _ => "",
+            }
+        } else {
+            &p.unit
+        };
         let compact = ui.available_width() < 280.0;
         // a control an LFO or Follower moves is theirs: locked, showing the moving value
         let moved = self.moved_by(&id, &p.key);
@@ -214,7 +227,7 @@ impl MicoApp {
                 }
                 (_, kind) => {
                     let mut bar = crate::widgets::ValueBar::new(&p.name, &mut v, p.min, p.max)
-                        .unit(&p.unit)
+                        .unit(unit)
                         .default_value(p.default)
                         .color(theme::Category::Effects.color())
                         .scale(p.slider_max.unwrap_or(p.max), p.log);

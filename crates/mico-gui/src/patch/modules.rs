@@ -1165,6 +1165,8 @@ impl MicoApp {
                                     self.patch.hint = Some(source.id.clone());
                                 }
                                 if r.clicked() {
+                                    self.pin_layout();
+                                    self.save_desktop();
                                     let req = self.patch.edit(|g| {
                                         if on {
                                             g.links

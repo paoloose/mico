@@ -1468,13 +1468,14 @@ fn browsing_a_saved_scene_requires_explicit_recall() {
     );
     h.get_by_label("Go live").click_accesskit();
     h.run_steps(2);
-    assert!(
-        mock.sent()
-            .iter()
-            .any(|r| matches!(r, Request::RecallScene { .. }))
-    );
+    assert!(mock.sent().iter().any(
+        |r| matches!(r, Request::RecallScene { graph,.. } if *graph==mico_graph::studio_graph())
+    ));
     assert!(h.state().desktop.previous_scene.is_none());
-    mock.push(Incoming::GraphApplied(Ok(graph_info(patch()))));
+    h.get_by_label("Scene: Default");
+    mock.push(Incoming::GraphApplied(Ok(graph_info(
+        mico_graph::studio_graph(),
+    ))));
     h.run_steps(2);
     assert!(h.state().desktop.previous_scene.is_some());
     h.get_by_label("Scene: Voice session");
@@ -1520,4 +1521,39 @@ fn live_deck_moves_effects_in_the_running_graph() {
     h.get_by_label("Move Gate later").click_accesskit();
     h.run_steps(3);
     assert_eq!(mico_graph::mic_chain(&applied(&mock)).unwrap(), ["C", "B"]);
+}
+
+#[test]
+fn meter_selection_only_changes_analysis() {
+    let mock = Mock::default();
+    let graph = mico_graph::studio_graph();
+    let mut h = loaded_with(&mock, 0, graph, vec![]);
+    h.get_by_label("Meter sources").click_accesskit();
+    h.run_steps(3);
+    h.get(By::new().role(egui::Role::Button).label("Mico Mic"))
+        .click_accesskit();
+    h.run_steps(2);
+    let applied = applied(&mock);
+    assert!(applied.links_from(mico_graph::CALL).next().is_none());
+    assert_eq!(applied.links, mico_graph::default_graph().links);
+}
+
+#[test]
+fn tour_opens_the_effect_browser_without_changing_the_patch() {
+    let mock = Mock::default();
+    let mut h = loaded_with(&mock, 0, mico_graph::studio_graph(), vec![]);
+    h.state_mut().show_guide = true;
+    h.run_steps(4);
+    h.get_by_label("Next").click_accesskit();
+    h.run_steps(3);
+    h.get_by_label("Compressor").click_accesskit();
+    h.run_steps(4);
+    h.get_by_label("Search modules");
+    assert!(mock.sent().contains(&Request::ListPlugins));
+    assert!(
+        !mock
+            .sent()
+            .iter()
+            .any(|r| matches!(r, Request::ApplyGraph { .. }))
+    );
 }

@@ -584,6 +584,13 @@ struct FavoriteDrag {
 
 impl MicoApp {
     pub(crate) fn soundboard_body(&mut self, ui: &mut Ui, graph: &Graph, node: &mico_graph::Node) {
+        self.board_controls(ui, graph, node);
+        for r in self.now_playing.compact(ui, &self.clips, &node.id) {
+            self.link.send(r);
+        }
+    }
+
+    pub(crate) fn board_controls(&mut self, ui: &mut Ui, graph: &Graph, node: &mico_graph::Node) {
         let board = &node.id;
         self.gain_bar(ui, node, "Level");
         self.port_meter(ui, graph, node, "out", true, "level");
@@ -624,9 +631,6 @@ impl MicoApp {
             self.save_desktop();
         }
         self.collection_pads(ui, board, &chosen);
-        for r in self.now_playing.compact(ui, &self.clips, board) {
-            self.link.send(r);
-        }
     }
 
     fn collection_pads(&mut self, ui: &mut Ui, board: &str, collection: &str) {

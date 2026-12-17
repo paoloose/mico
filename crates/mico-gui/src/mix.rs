@@ -348,7 +348,13 @@ impl MicoApp {
                 }
                 ui.separator();
                 app.node_health(ui, n);
-                ui.push_id(("controls", &n.id), |ui| app.module_body(ui, &g, n));
+                ui.push_id(("controls", &n.id), |ui| {
+                    if matches!(n.kind, NodeKind::Soundboard { .. }) {
+                        app.board_controls(ui, &g, n);
+                    } else {
+                        app.module_body(ui, &g, n);
+                    }
+                });
             }
         };
         if width < 620. {

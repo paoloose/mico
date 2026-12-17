@@ -1009,20 +1009,8 @@ impl MicoApp {
             if !allowed {
                 continue;
             }
-            // On a wired meter, pull the plug to move its cable, or pull
-            // the socket itself to add another source.
             if r.drag_started_by(egui::PointerButton::Primary) {
-                let tr = ui
-                    .ctx()
-                    .layer_transform_to_global(ui.layer_id())
-                    .unwrap_or_default();
-                let branch = ui.input(|i| {
-                    i.modifiers.shift
-                        || (matches!(node.kind, NodeKind::Meter { .. })
-                            && i.pointer.press_origin().is_some_and(|at| {
-                                (tr.inverse() * at - p.center).dot(p.normal) <= PORT_R
-                            }))
-                });
+                let branch = ui.input(|i| i.modifiers.shift);
                 self.patch.wire =
                     Some(p.wire(graph, self.patch.recent_branches.get(&p.end), branch));
                 self.patch.wire_dragging = true;
@@ -1044,11 +1032,7 @@ impl MicoApp {
                     self.link.send(req);
                 }
             }
-            let hint = if p.end.port == "tap" {
-                "Connect a Meter to the output mix"
-            } else if wired && matches!(node.kind, NodeKind::Meter { .. }) {
-                "Drag the socket to add a source · Drag the plug to move the cable"
-            } else if p.output && wired {
+            let hint = if p.output && wired {
                 "Drag to add a connection · Right-click to disconnect"
             } else if wired {
                 "Drag to move this cable · Shift-drag to branch · Right-click to disconnect"

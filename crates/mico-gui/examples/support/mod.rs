@@ -615,6 +615,7 @@ impl DaemonLink for Fake {
                         .into_iter()
                         .flatten(),
                 )
+                .filter(|_| !self.has("fresh"))
                 .collect(),
             }));
             if self.has("player") {
@@ -668,7 +669,10 @@ impl DaemonLink for Fake {
                         board: "board".into(),
                         underruns: 0,
                     },
-                ],
+                ]
+                .into_iter()
+                .filter(|p| !self.has("fresh") && (p.board != "player-1" || self.has("player")))
+                .collect(),
             }));
             if !self.has("nofx") {
                 out.push(Incoming::Event(Event::Effects {
