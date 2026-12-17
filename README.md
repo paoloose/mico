@@ -75,7 +75,7 @@ before installing the first update.
 
 1. Choose a microphone in **Studio**. The meter follows your voice while the Microphone module is enabled. Turn off that module to release the input, or select **None**. **System default** follows device changes.
 2. In your call app, select the input named on the **Mico Mic** card. **In use** means an app has opened the device. Watch the output meter to see whether audio is reaching it. The other app can still apply its own mute or noise suppression.
-3. Open **Sound Library**. You can add three offline starter clips from an empty board or drop in audio files. **Only me** plays up to five seconds through your selected playback device, outside the patch. Use headphones to avoid speaker bleed. Clicking the pad itself plays through the destinations shown on the board. The default board goes to both you and the call.
+3. Open **Sound Library**. Drop in audio files or a folder. **Only me** plays up to five seconds through your selected playback device, outside the patch. Use headphones to avoid speaker bleed. Clicking the pad itself plays through the destinations shown on the board. The default board goes to both you and the call.
 
 Find the guide under **Settings → Getting started**.
 

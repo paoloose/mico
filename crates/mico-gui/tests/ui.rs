@@ -757,7 +757,7 @@ fn empty_library_explains_how_to_add_clips() {
     let mut h = loaded_with(&mock, 0, patch(), vec![]);
     tab(&mut h, "Sound Library");
     h.get_by_label_contains("Drop audio, video or a folder");
-    h.get_by_label("Add applause, chime and pop");
+    assert!(h.query_by_label_contains("Add applause").is_none());
     h.get_by_label("Add sounds…");
 }
 

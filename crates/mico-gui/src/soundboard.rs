@@ -270,14 +270,8 @@ impl MicoApp {
                     ui.set_width(ui.available_width());
                     ui.vertical_centered(|ui| {
                         ui.label(
-                            RichText::new(
-                                "Drop audio, video or a folder here, or try three starter sounds.",
-                            )
-                            .color(theme::DIM),
+                            RichText::new("Drop audio, video or a folder here.").color(theme::DIM),
                         );
-                        if ui.button("Add applause, chime and pop").clicked() {
-                            self.add_starters(board);
-                        }
                     });
                 });
         }

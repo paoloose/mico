@@ -58,6 +58,7 @@ pub struct MicoApp {
     pub(crate) recorder: crate::recording::Recorder,
     software_rendering: bool,
     pub show_guide: bool,
+    pub(crate) guide_step: usize,
     pub link: Box<dyn DaemonLink>,
     pub status: Option<Status>,
     pub clips: Vec<ClipInfo>,
@@ -237,6 +238,7 @@ impl MicoApp {
             desktop: Default::default(),
             desktop_path: None,
             show_guide: false,
+            guide_step: 0,
             session_open: false,
             settings: None,
             settings_page: Default::default(),
@@ -1092,21 +1094,5 @@ impl MicoApp {
         self.patch.graph = Some(graph.clone());
         self.showcase_note = note;
         self.record_meters();
-    }
-
-    pub fn showcase_starters(&mut self) {
-        for (i, (name, samples)) in [2, 0, 1].into_iter().zip(crate::welcome::starter_samples()) {
-            let clip = &mut self.clips[i];
-            clip.name = name.to_lowercase();
-            clip.duration_secs = samples.len() as f64 / 24000.;
-            let peak = samples.iter().copied().map(f32::abs).fold(0., f32::max);
-            let peaks = samples
-                .chunks(samples.len().div_ceil(256))
-                .map(|chunk| {
-                    (chunk.iter().copied().map(f32::abs).fold(0., f32::max) * 255. / peak) as u8
-                })
-                .collect();
-            self.now_playing.waveform(clip.id.clone(), peaks);
-        }
     }
 }

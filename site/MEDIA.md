@@ -61,7 +61,7 @@ The renderer accepts --transparent for raw premultiplied RGBA output
 (bottom row first). The published films use an opaque canvas.
 
 The browser picker, participant tile and plugin controls are staged. The voice film uses measured
-speech, the soundboard uses the desktop starter sounds, and the keyboard drives
+speech, the soundboard uses the preview fixture, and the keyboard drives
 a synthesized carrier for the spectrum. This is an illustration of routing,
 not a recording of an external instrument or a live call.
 

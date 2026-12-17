@@ -60,7 +60,6 @@ impl Film {
         let mut graph = fake.graph().graph;
         let mut app = MicoApp::new(Box::new(fake));
         app.pump();
-        app.showcase_starters();
         app.fx.plugins = Some(support::plugin_list());
         graph.nodes.push(Node::new(
             "voc",

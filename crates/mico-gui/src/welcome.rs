@@ -1,141 +1,125 @@
-//! First-run tour and original, offline soundboard clips.
-use std::f32::consts::TAU;
-use std::path::{Path, PathBuf};
+//! A movable tour so the studio stays usable while following each step.
+use crate::{MicoApp, patch::Spawn, shell::View, theme};
+use egui::{RichText, vec2};
 
-use egui::RichText;
-
-use crate::{MicoApp, theme};
+const STEPS: [(&str, &str); 5] = [
+    (
+        "Start with your voice",
+        "Pick your input on the Microphone card and speak. Follow the cable to Mico Mic. Choose Mico Mic in your call app. Anyone already listening can hear your mix.",
+    ),
+    (
+        "Add your first effect",
+        "Choose Noise Suppression for background noise or Compressor for uneven speech. Select the effect, then click to place it on the highlighted microphone cable. Use the power switch to compare.",
+    ),
+    (
+        "Check the call mix",
+        "The dotted line shows what the meter hears. Try Spectrum in View. Choose Record, then Record Mico Mic. Stop to listen privately before saving. Your call app may process the sound further.",
+    ),
+    (
+        "Bring in a sound",
+        "Drop a file into Sound Library. Only me previews it privately. In the default scene, a pad plays to your headphones and the call.",
+    ),
+    (
+        "Keep a setup",
+        "Open Scene and check Copy current studio to save this mix under a name. Select it and choose Go live to switch. Live Deck keeps the mix, effects and playback queue together.",
+    ),
+];
 
 impl MicoApp {
     pub(crate) fn guide(&mut self, ctx: &egui::Context) {
+        let mut open = true;
         let mut done = false;
-        let board = self.default_board();
-        let modal = egui::Modal::new(egui::Id::unique("getting-started")).frame(egui::Frame::window(&ctx.global_style()).inner_margin(22)).show(ctx, |ui| {
-            ui.set_width(420.0_f32.min(ctx.content_rect().width() - 48.0));
-            ui.label(RichText::new("Welcome to Mico").size(24.0).strong());
-            ui.label("Mix your voice and sound effects into one microphone.");
-            ui.add_space(12.0);
-            for (title, body) in [
-                ("1   Choose your microphone", "Choose your input in Studio. The meter follows your voice while the Microphone module is on."),
-                ("2   Connect your call", "Choose Mico Mic in your call app. In use means an app has opened it. Check the output meter for signal."),
-                ("3   Try a sound", "In Sound Library, Only me plays up to five seconds on your device. A pad follows the destinations shown above it. Change those connections in Studio."),
-            ] {
-                ui.label(RichText::new(title).strong().color(theme::accent()));
+        let step = self.guide_step;
+        let (title, body) = STEPS[step];
+        egui::Window::new("Getting started")
+            .default_pos(ctx.content_rect().right_bottom() - vec2(372., 320.))
+            .default_width(318.)
+            .collapsible(false)
+            .resizable(false)
+            .open(&mut open)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::Image::from_texture(self.logo(ctx)).fit_to_exact_size(vec2(28., 28.)),
+                    );
+                    ui.label(RichText::new(title).strong().size(16.));
+                });
                 ui.label(body);
-                ui.add_space(10.0);
-            }
-            ui.label(RichText::new("Opening Mico starts the virtual mic. Turn off removes it. Close the last window to stop a session started here.").color(theme::DIM));
-            ui.add_space(14.0);
-            ui.horizontal_wrapped(|ui| {
-                if let Some(board) = board {
-                    let empty = self.clips.is_empty();
-                    let action = if empty {"Add 3 starter sounds"} else {"Open library"};
-                    if ui.add(egui::Button::new(RichText::new(action).strong().color(theme::ON_ACCENT)).fill(theme::accent())).clicked() {
-                        self.open_board(&board);
-                        if empty { self.add_starters(&board); }
-                        done = true;
+                ui.add_space(6.);
+                match step {
+                    0 if self.view != View::Patch => {
+                        if ui.button("Open Studio").clicked() {
+                            self.view = View::Patch;
+                        }
                     }
+                    1 => {
+                        ui.horizontal_wrapped(|ui| {
+                            for query in ["Noise Suppression", "Compressor"] {
+                                if ui.button(query).clicked() {
+                                    self.view = View::Patch;
+                                    let mut spawn = Spawn::new(
+                                        self.patch.view.center(),
+                                        ctx.content_rect().left_top() + vec2(42., 72.),
+                                    );
+                                    spawn.query = query.into();
+                                    if let Some(g) = self.patch.graph() {
+                                        let mut links = g.links_from(mico_graph::MIC).filter(|l| {
+                                            g.reaches(&l.from, mico_graph::CALL)
+                                                && l.to.port == "in"
+                                                && !g.node(&l.to.node).is_some_and(|n| {
+                                                    matches!(
+                                                        n.kind,
+                                                        mico_graph::NodeKind::Meter { .. }
+                                                    )
+                                                })
+                                        });
+                                        if let Some(link) = links.next()
+                                            && links.next().is_none()
+                                        {
+                                            spawn.on_cable = Some(link.id.clone());
+                                        }
+                                    }
+                                    self.open_spawn(spawn);
+                                }
+                            }
+                        });
+                    }
+                    3 => {
+                        if let Some(board) = self.default_board()
+                            && ui.button("Open library").clicked()
+                        {
+                            self.open_board(&board);
+                        }
+                    }
+                    4 => {
+                        if ui.button("Open Live Deck").clicked() {
+                            self.open_live_deck();
+                        }
+                    }
+                    _ => {}
                 }
-                if ui.button("Explore Studio").clicked() {
-                    self.view = crate::shell::View::Patch;
-                    done = true;
-                }
+                ui.separator();
+                ui.horizontal(|ui| {
+                    ui.label(theme::caption(&format!("{} / {}", step + 1, STEPS.len())));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let last = step + 1 == STEPS.len();
+                        if ui.button(if last { "Finish" } else { "Next" }).clicked() {
+                            if last {
+                                done = true;
+                            } else {
+                                self.guide_step += 1;
+                            }
+                            self.view = View::Patch;
+                        }
+                        if step > 0 && ui.button("Back").clicked() {
+                            self.guide_step -= 1;
+                        }
+                    });
+                });
             });
-            ui.label(theme::caption("Turning off the Mico Mic module stops the whole mix from reaching your call."));
-        });
-        if done || modal.should_close() {
+        if !open || done {
             self.show_guide = false;
-            self.save_desktop();
+            self.guide_step = 0;
         }
-    }
-
-    pub(crate) fn add_starters(&mut self, board: &str) {
-        self.open_board(board);
-        self.board.active.clear();
-        match starters(
-            &mico_config::Paths::from_env()
-                .cache_dir
-                .join("starter-sounds"),
-        ) {
-            Ok(files) => self.import(files),
-            Err(e) => self.toast(format!("Could not prepare starter sounds: {e}")),
-        }
-    }
-}
-
-const RATE: u32 = 24000;
-
-fn starters(dir: &Path) -> Result<Vec<PathBuf>, hound::Error> {
-    std::fs::create_dir_all(dir)?;
-    let spec = hound::WavSpec {
-        channels: 1,
-        sample_rate: RATE,
-        bits_per_sample: 16,
-        sample_format: hound::SampleFormat::Int,
-    };
-    let mut paths = Vec::new();
-    for (name, samples) in starter_samples() {
-        let path = dir.join(format!("{name}.wav"));
-        let peak = samples.iter().map(|x| x.abs()).fold(0.0_f32, f32::max);
-        let mut writer = hound::WavWriter::create(&path, spec)?;
-        for x in samples {
-            writer.write_sample((x * 15000.0 / peak) as i16)?;
-        }
-        writer.finalize()?;
-        paths.push(path);
-    }
-    Ok(paths)
-}
-
-pub(crate) fn starter_samples() -> [(&'static str, Vec<f32>); 3] {
-    let mut seed = 7105_u32;
-    let mut random = || {
-        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-        seed as f32 / u32::MAX as f32
-    };
-    let rate = RATE as f32;
-    let mut applause = vec![0.0_f32; 2 * RATE as usize];
-    // Stagger palm impacts with a short noisy tail and a damped resonance.
-    for _ in 0..130 {
-        let start = (random() * 1.75 * rate) as usize;
-        let pitch = 750.0 + 650.0 * random();
-        let mut prev = 0.0;
-        for (i, x) in applause[start..].iter_mut().take(2400).enumerate() {
-            let t = i as f32 / rate;
-            let noise = random() - 0.5;
-            *x += (noise - prev + 0.45 * (TAU * pitch * t).sin()) * (-65.0 * t).exp();
-            prev = noise;
-        }
-    }
-    let chime = (0..RATE)
-        .map(|i| {
-            let t = i as f32 / rate;
-            let bell = |f: f32, t: f32| (TAU * f * t).sin() * (-6.0 * t).exp();
-            bell(784.0, t) + bell(1174.66, (t - 0.16).max(0.0))
-        })
-        .collect();
-    let pop = (0..RATE / 4)
-        .map(|i| {
-            let t = i as f32 / rate;
-            (TAU * (170.0 * t + 2100.0 * t * t)).sin() * (-32.0 * t).exp()
-        })
-        .collect();
-    [("Applause", applause), ("Chime", chime), ("Pop", pop)]
-}
-
-#[test]
-fn starter_clips_are_audible_and_have_headroom() {
-    let dir = tempfile::tempdir().unwrap();
-    let paths = starters(dir.path()).unwrap();
-    assert_eq!(paths.len(), 3);
-    for path in paths {
-        let mut reader = hound::WavReader::open(path).unwrap();
-        assert_eq!(reader.spec().sample_rate, RATE);
-        let peak = reader
-            .samples::<i16>()
-            .map(|s| s.unwrap().abs())
-            .max()
-            .unwrap();
-        assert!((14999..=15001).contains(&peak));
     }
 }

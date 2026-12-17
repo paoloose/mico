@@ -214,6 +214,7 @@ repository secret `CLOUDFLARE_API_TOKEN`. The movie renderer and required tools 
 
 ## Debugging
 
+- `MICO_TOUR=1` opens the first-run tour for one launch, including on existing profiles.
 - `mico doctor`, `mico logs -f`, `mico debug level debug`; `MICO_LOG=debug` from the start.
 - `mico-fx-host --process …` runs a plugin without the daemon.
 - `cargo run -p mico-gui --example preview [MODE[,MODE…]]` shows the window with made-up data

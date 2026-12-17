@@ -2692,7 +2692,6 @@ dependencies = [
  "eframe",
  "egui",
  "egui_kittest",
- "hound",
  "mico-clap",
  "mico-config",
  "mico-fx",
