@@ -32,7 +32,9 @@ impl MicoApp {
         let step = self.guide_step;
         let (title, body) = STEPS[step];
         egui::Window::new("Getting started")
-            .default_pos(ctx.content_rect().right_bottom() - vec2(372., 320.))
+            .pivot(egui::Align2::CENTER_BOTTOM)
+            .default_pos(ctx.content_rect().center_bottom() - vec2(0., 48.))
+            .default_height(220.)
             .default_width(318.)
             .collapsible(false)
             .resizable(false)
