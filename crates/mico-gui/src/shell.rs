@@ -100,7 +100,7 @@ pub fn native_window(
 
 impl MicoApp {
     pub(crate) fn toolbar(&mut self, ui: &mut Ui) {
-        let compact = ui.available_width() < 905.
+        let compact = ui.available_width() < 1010.
             && (matches!(self.view, View::Patch | View::Settings) || self.cue.is_some());
         ui.horizontal(|ui| {
             ui.set_height(32.);
@@ -144,6 +144,7 @@ impl MicoApp {
             {
                 self.open_live_deck();
             }
+            self.record_control(ui, false);
             self.scenes_menu(ui);
         }
         if self.view != View::Patch && self.view != View::Settings {

@@ -1363,7 +1363,7 @@ fn patch_controls_mute_the_selected_scope_without_a_check_mode() {
     let mut h = loaded(&mock, 1);
     assert!(h.query_by_label("Check level").is_none());
     assert!(h.query_by_label("Mute Mico Mic").is_none());
-    assert!(h.query_by_label("Record").is_none());
+    h.get_by_label("Record");
     assert!(h.query_by_label("Mix").is_none());
     h.get_by_label("Live Deck").click();
     h.run_steps(3);
@@ -1446,7 +1446,7 @@ fn named_output_does_not_borrow_the_previous_headphones_label() {
 fn browsing_a_saved_scene_requires_explicit_recall() {
     let mock = Mock::default();
     let mut h = loaded(&mock, 0);
-    h.get_by_label("Scenes").click();
+    h.get_by_label("Scene: Default").click();
     h.run_steps(3);
     let field = || {
         By::new()
@@ -1477,6 +1477,7 @@ fn browsing_a_saved_scene_requires_explicit_recall() {
     mock.push(Incoming::GraphApplied(Ok(graph_info(patch()))));
     h.run_steps(2);
     assert!(h.state().desktop.previous_scene.is_some());
+    h.get_by_label("Scene: Voice session");
 }
 
 #[test]
@@ -1493,4 +1494,19 @@ fn unplugged_device_keeps_its_friendly_name() {
             || h.query_by_label_contains("soundcore Q30").is_some()
     );
     assert!(h.query_by_label_contains("bluez_output.q30").is_none());
+}
+
+#[test]
+fn toolbar_records_the_call_bus() {
+    let mock = Mock::default();
+    let mut h = loaded(&mock, 0);
+    h.get_by_label("Record").click();
+    h.run_steps(3);
+    h.get_by_label("Record Mico Mic").click_accesskit();
+    h.run_steps(2);
+    assert!(mock.sent().contains(&Request::Record {
+        action: mico_ipc::RecordAction::Start {
+            node: mico_graph::CALL.into()
+        }
+    }));
 }

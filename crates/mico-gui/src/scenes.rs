@@ -40,12 +40,26 @@ impl Scene {
 pub(crate) struct Session {
     name: String,
     selection: Option<String>,
-    pub pending: Option<(Scene, Scene)>,
+    copy: bool,
+    pub pending: Option<(Scene, Scene, String)>,
 }
 
 impl MicoApp {
     pub(crate) fn scenes_menu(&mut self, ui: &mut egui::Ui) {
-        let button = ui.button("Scenes");
+        let active = &self.desktop.active_scene;
+        let title = format!("Scene: {active}");
+        let button = ui
+            .add_sized([132., 24.], egui::Button::new(&title).truncate())
+            .on_hover_text(title);
+        // A user may already have saved a snapshot called Default.
+        let default = if self.desktop.scenes.contains_key("Default") {
+            "Factory default"
+        } else {
+            "Default"
+        };
+        if button.clicked() {
+            self.scenes.selection = Some(active.clone());
+        }
         egui::Popup::from_toggle_button_response(&button)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
@@ -57,7 +71,9 @@ impl MicoApp {
                     ui.spinner();
                     return;
                 }
-                ui.label(theme::caption("Save current studio"));
+                ui.label(theme::caption("New scene"));
+                ui.checkbox(&mut self.scenes.copy, "Copy current studio");
+                let basic = Scene::capture(&mico_graph::studio_graph(), &Desktop::default());
                 ui.horizontal(|ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.scenes.name)
@@ -67,26 +83,40 @@ impl MicoApp {
                     let name = self.scenes.name.trim().to_owned();
                     if ui
                         .add_enabled(
-                            !name.is_empty() && !self.desktop.scenes.contains_key(&name),
+                            !name.is_empty()
+                                && name != default
+                                && !self.desktop.scenes.contains_key(&name),
                             egui::Button::new("Save"),
                         )
                         .clicked()
                     {
-                        self.desktop
-                            .scenes
-                            .insert(name.clone(), Scene::capture(&g, &self.desktop));
+                        self.desktop.scenes.insert(
+                            name.clone(),
+                            if self.scenes.copy {
+                                Scene::capture(&g, &self.desktop)
+                            } else {
+                                basic.clone()
+                            },
+                        );
+                        self.scenes.copy = false;
                         self.scenes.selection = Some(name);
                         self.scenes.name.clear();
                         self.save_desktop();
                     }
                 });
-                if self.desktop.scenes.is_empty() && self.desktop.previous_scene.is_none() {
-                    return;
-                }
                 ui.separator();
                 egui::ScrollArea::vertical()
                     .max_height(160.)
                     .show(ui, |ui| {
+                        if ui
+                            .selectable_label(
+                                self.scenes.selection.as_deref() == Some(default),
+                                default,
+                            )
+                            .clicked()
+                        {
+                            self.scenes.selection = Some(default.into());
+                        }
                         for name in self.desktop.scenes.keys() {
                             if ui
                                 .add(
@@ -114,6 +144,7 @@ impl MicoApp {
                     });
                 let selected = self.scenes.selection.clone();
                 let Some(scene) = (match &selected {
+                    Some(name) if name == default => Some(&basic),
                     Some(name) => self.desktop.scenes.get(name),
                     None => self.desktop.previous_scene.as_ref(),
                 }) else {
@@ -154,10 +185,19 @@ impl MicoApp {
                             base_revision: g.revision,
                             graph: scene.graph.clone(),
                         });
-                        self.scenes.pending = Some((Scene::capture(&g, &self.desktop), scene));
+                        self.scenes.pending = Some((
+                            Scene::capture(&g, &self.desktop),
+                            scene,
+                            selected
+                                .clone()
+                                .or_else(|| self.desktop.previous_scene_name.clone())
+                                .unwrap_or_else(|| default.into()),
+                        ));
                         ui.close();
                     }
-                    if let Some(name) = selected {
+                    if let Some(name) = selected
+                        && name != default
+                    {
                         ui.menu_button("Manage", |ui| {
                             if ui.button("Replace with current studio").clicked() {
                                 self.desktop
@@ -166,7 +206,13 @@ impl MicoApp {
                                 self.save_desktop();
                                 ui.close();
                             }
-                            if ui.button("Delete saved scene").clicked() {
+                            if ui
+                                .add_enabled(
+                                    name != self.desktop.active_scene,
+                                    egui::Button::new("Delete saved scene"),
+                                )
+                                .clicked()
+                            {
                                 self.desktop.scenes.remove(&name);
                                 self.scenes.selection = None;
                                 self.save_desktop();
@@ -179,11 +225,12 @@ impl MicoApp {
     }
 
     pub(crate) fn finish_scene(&mut self) {
-        let Some((previous, s)) = self.scenes.pending.take() else {
+        let Some((previous, s, name)) = self.scenes.pending.take() else {
             return;
         };
         self.patch.clear();
         let d = &mut self.desktop;
+        d.previous_scene_name = Some(std::mem::replace(&mut d.active_scene, name));
         d.previous_scene = Some(previous);
         d.routing = s.routing;
         d.widths = s.widths;
@@ -194,6 +241,7 @@ impl MicoApp {
         d.player_sounds = s.player_sounds;
         d.last_board = s.board;
         self.patch.collapsed = d.collapsed.clone();
+        self.patch.view = egui::Rect::ZERO;
         if let Some([a, b, c, e]) = s.view {
             self.patch.view = egui::Rect::from_min_max(egui::pos2(a, b), egui::pos2(c, e));
         }

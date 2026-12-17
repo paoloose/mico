@@ -86,8 +86,7 @@ impl MicoApp {
             });
     }
 
-    #[cfg(feature = "showcase")]
-    fn record_control(&mut self, ui: &mut Ui, show_sources: bool) {
+    pub(crate) fn record_control(&mut self, ui: &mut Ui, show_sources: bool) {
         if let Some(t) = &self.recorder.take {
             if t.recording {
                 let label = format!("Stop · {}", stamp(t.duration));
@@ -112,7 +111,13 @@ impl MicoApp {
             .filter(|n| n.kind.recordable())
             .map(|n| (n.id.clone(), self.title(n)))
             .collect();
-        let button = ui.button(RichText::new("Record").strong().color(theme::TEXT));
+        let button = ui.button(RichText::new("    Record").strong().color(theme::TEXT));
+        ui.painter().circle_filled(
+            button.rect.left_center() + egui::vec2(10., 0.),
+            4.,
+            theme::LIVE,
+        );
+        button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Record"));
         let popup = egui::Popup::menu(&button);
         let popup = if show_sources {
             popup.open(true)
@@ -120,14 +125,42 @@ impl MicoApp {
             popup
         };
         popup.show(|ui| {
-            ui.set_min_width(215.0);
-            ui.strong("Record an output");
-            ui.weak("Select to start");
-            ui.separator();
+            ui.set_width(254.);
+            if sources.iter().any(|(id, _)| id == mico_graph::CALL) {
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::Image::from_texture(self.logo(ui.ctx()))
+                            .fit_to_exact_size(egui::Vec2::splat(34.)),
+                    );
+                    ui.vertical(|ui| {
+                        ui.strong("Mico Mic");
+                        ui.label(theme::caption("Your mix before call processing"));
+                    });
+                });
+                let m = self.meters.output;
+                crate::widgets::meter(ui, m.peak, m.rms, "Call mix", 6.);
+                if ui
+                    .add_sized(
+                        [ui.available_width(), 30.],
+                        egui::Button::new(
+                            RichText::new("Record Mico Mic")
+                                .strong()
+                                .color(theme::ON_ACCENT),
+                        )
+                        .fill(theme::accent()),
+                    )
+                    .clicked()
+                {
+                    self.start_take(mico_graph::CALL);
+                    ui.close();
+                }
+                ui.separator();
+            }
+            ui.label(theme::caption("Record another source"));
             egui::ScrollArea::vertical()
                 .max_height(340.0)
                 .show(ui, |ui| {
-                    for (id, title) in &sources {
+                    for (id, title) in sources.iter().filter(|(id, _)| id != mico_graph::CALL) {
                         let name = if sources.iter().filter(|(_, n)| n == title).count() > 1 {
                             format!("{title} · {id}")
                         } else {
