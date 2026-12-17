@@ -37,6 +37,7 @@ use clap_sys::ext::params::{
     CLAP_EXT_PARAMS, CLAP_PARAM_IS_AUTOMATABLE, CLAP_PARAM_IS_STEPPED, clap_param_info,
     clap_plugin_params,
 };
+use clap_sys::ext::render::*;
 use clap_sys::ext::state::{CLAP_EXT_STATE, clap_host_state, clap_plugin_state};
 use clap_sys::ext::tail::{CLAP_EXT_TAIL, clap_plugin_tail};
 use clap_sys::host::clap_host;
@@ -99,6 +100,7 @@ pub trait Plugin: Sized + Send + 'static {
         0
     }
     fn reset(&mut self) {}
+    fn offline(&mut self, _enabled: bool) {}
 
     /// The plugin keeps state beyond its parameters: it gets a [`StateCell`] to keep it in
     /// (see [`Plugin::attach_state`]) and the host saves and restores it.
@@ -212,6 +214,7 @@ pub struct Export {
 
 #[repr(C)]
 struct Instance<P: Plugin> {
+    offline: bool,
     clap: clap_plugin,
     _host: *const clap_host,
     values: Vec<f64>,
@@ -244,6 +247,7 @@ pub fn create<P: Plugin>(desc: &'static SyncDesc, host: *const clap_host) -> *co
         _host: host,
         values: P::PARAMS.iter().map(|p| p.default).collect(),
         dsp: None,
+        offline: false,
         state: StateCell {
             host: Some(HostPtr(host)),
             ..StateCell::default()
@@ -278,6 +282,7 @@ unsafe extern "C" fn activate<P: Plugin>(
     if P::HAS_STATE {
         d.attach_state(i.state.clone());
     }
+    d.offline(i.offline);
     i.dsp = Some(d);
     true
 }
@@ -603,7 +608,19 @@ unsafe extern "C" fn tail_get<P: Plugin>(p: *const clap_plugin) -> u32 {
     inst::<P>(p).dsp.as_ref().map_or(0, |d| d.tail())
 }
 
+unsafe extern "C" fn hard_rt(_p: *const clap_plugin) -> bool {
+    false
+}
+unsafe extern "C" fn render_mode<P: Plugin>(p: *const clap_plugin, mode: i32) -> bool {
+    let i = inst::<P>(p);
+    i.offline = mode == CLAP_RENDER_OFFLINE;
+    if let Some(d) = &mut i.dsp {
+        d.offline(i.offline);
+    }
+    true
+}
 struct Exts {
+    render: clap_plugin_render,
     params: clap_plugin_params,
     ports: clap_plugin_audio_ports,
     latency: clap_plugin_latency,
@@ -671,6 +688,10 @@ trait HasExts {
 
 impl<P: Plugin> HasExts for P {
     const EXTS: Exts = Exts {
+        render: clap_plugin_render {
+            has_hard_realtime_requirement: Some(hard_rt),
+            set: Some(render_mode::<P>),
+        },
         params: clap_plugin_params {
             count: Some(params_count::<P>),
             get_info: Some(params_info::<P>),
@@ -708,7 +729,9 @@ unsafe extern "C" fn get_extension<P: Plugin>(
     let e: &'static Exts = &<P as HasExts>::EXTS;
     // SAFETY: NUL-terminated id.
     let id = unsafe { CStr::from_ptr(id) };
-    if id == CLAP_EXT_PARAMS {
+    if id == CLAP_EXT_RENDER {
+        (&e.render as *const clap_plugin_render).cast()
+    } else if id == CLAP_EXT_PARAMS {
         (&e.params as *const clap_plugin_params).cast()
     } else if id == CLAP_EXT_AUDIO_PORTS {
         (&e.ports as *const clap_plugin_audio_ports).cast()

@@ -862,6 +862,15 @@ impl ClapEffect {
         initial: &HashMap<String, f32>,
         state: Option<PathBuf>,
     ) -> Result<Self, String> {
+        Self::load_mode(path, id, initial, state, false)
+    }
+    pub(crate) fn load_mode(
+        path: &Path,
+        id: &str,
+        initial: &HashMap<String, f32>,
+        state: Option<PathBuf>,
+        offline: bool,
+    ) -> Result<Self, String> {
         mark_main_thread();
         let lib = open(path)?;
         let inst = Instance::create(&lib, id, path)?;
@@ -940,6 +949,16 @@ impl ClapEffect {
                 unsafe { flush(e.inst.plugin, &e.in_events, &e.out_events) };
             }
             e.events.events.clear();
+        }
+        if offline {
+            use clap_sys::ext::render::*;
+            let render = e.ext(CLAP_EXT_RENDER).cast::<clap_plugin_render>();
+            // SAFETY: instance is initialized, inactive and on its main thread.
+            unsafe {
+                if let Some(set) = render.as_ref().and_then(|r| r.set) {
+                    set(e.inst.plugin, CLAP_RENDER_OFFLINE);
+                }
+            }
         }
         // SAFETY: activate on the main thread.
         let ok = unsafe {

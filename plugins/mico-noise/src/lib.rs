@@ -3,14 +3,23 @@ use deep_filter_rt::tract::DfTract;
 use mico_clap::{Info, Param, Plugin, dsp::*, export_clap};
 use ndarray::Array2;
 use rtrb::{Consumer, Producer, RingBuffer};
-use std::thread;
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+    thread,
+};
 type Frame = [f32; 480];
 type Job = (u64, bool, Frame);
 const DELAY: usize = 6;
 pub struct Noise {
     tx: Producer<Job>,
     rx: Consumer<Job>,
-    worker: thread::JoinHandle<()>,
+    worker: Option<thread::JoinHandle<()>>,
+    stop: Arc<AtomicBool>,
+    processed: Arc<AtomicU64>,
+    offline: bool,
     dry: [Frame; DELAY],
     wet: Frame,
     at: usize,
@@ -18,18 +27,32 @@ pub struct Noise {
     deep: bool,
     mix: f32,
 }
-fn work(mut input: Consumer<Job>, mut output: Producer<Job>) {
+impl Drop for Noise {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(t) = self.worker.take() {
+            t.thread().unpark();
+            let _ = t.join();
+        }
+    }
+}
+fn work(
+    mut input: Consumer<Job>,
+    mut output: Producer<Job>,
+    stop: Arc<AtomicBool>,
+    processed: Arc<AtomicU64>,
+) {
     let mut rn = nnnoiseless::DenoiseState::new();
     let mut df = DfTract::default();
     let mut x = Array2::zeros((1, 480));
     let mut y = x.clone();
     let mut previous = None;
-    while !input.is_abandoned() {
+    while !stop.load(Ordering::Acquire) {
         let Ok((seq, deep, mut frame)) = input.pop() else {
             thread::park_timeout(std::time::Duration::from_millis(10));
             continue;
         };
-        if previous.is_some_and(|p| p != (seq, deep)) {
+        if previous.is_some_and(|(next, mode)| mode != deep || seq >= next + 100) {
             if deep {
                 df = DfTract::default();
             } else {
@@ -40,6 +63,7 @@ fn work(mut input: Consumer<Job>, mut output: Producer<Job>) {
         let lag = if deep {
             x.as_slice_mut().unwrap().copy_from_slice(&frame);
             if df.process(x.view(), y.view_mut()).is_err() {
+                processed.store(seq + 1, Ordering::Release);
                 continue;
             }
             frame.copy_from_slice(y.as_slice().unwrap());
@@ -55,6 +79,7 @@ fn work(mut input: Consumer<Job>, mut output: Producer<Job>) {
         if let Some(id) = seq.checked_sub(lag as u64) {
             let _ = output.push((id, deep, frame));
         }
+        processed.store(seq + 1, Ordering::Release);
     }
 }
 impl Plugin for Noise {
@@ -73,11 +98,18 @@ impl Plugin for Noise {
     fn new(_: f32, _: u32) -> Self {
         let (tx, input) = RingBuffer::new(8);
         let (output, rx) = RingBuffer::new(8);
-        let worker = thread::spawn(move || work(input, output));
+        let stop = Arc::new(AtomicBool::new(false));
+        let ending = stop.clone();
+        let processed = Arc::new(AtomicU64::new(0));
+        let done = processed.clone();
+        let worker = Some(thread::spawn(move || work(input, output, ending, done)));
         Self {
             tx,
             rx,
             worker,
+            stop,
+            processed,
+            offline: false,
             dry: [[0.; 480]; DELAY],
             wet: [0.; 480],
             at: 0,
@@ -85,6 +117,9 @@ impl Plugin for Noise {
             deep: false,
             mix: 1.,
         }
+    }
+    fn offline(&mut self, enabled: bool) {
+        self.offline = enabled;
     }
     fn latency(&self) -> u32 {
         (480 * DELAY) as u32
@@ -125,8 +160,17 @@ impl Plugin for Noise {
             self.dry[slot][self.at] = x;
             self.at += 1;
             if self.at == 480 {
-                let _ = self.tx.push((self.seq, self.deep, self.dry[slot]));
-                self.worker.thread().unpark();
+                let sent = self.tx.push((self.seq, self.deep, self.dry[slot])).is_ok();
+                if let Some(t) = &self.worker {
+                    t.thread().unpark();
+                    // Offline renders can run faster than the worker. Wait only in CLAP offline mode.
+                    if self.offline && sent {
+                        while self.processed.load(Ordering::Acquire) <= self.seq && !t.is_finished()
+                        {
+                            thread::yield_now();
+                        }
+                    }
+                }
                 self.seq += 1;
                 self.at = 0;
             }

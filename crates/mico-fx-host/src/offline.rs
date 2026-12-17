@@ -71,7 +71,17 @@ pub fn process(
     block: usize,
 ) -> Result<(Vec<f32>, Report), String> {
     let block = block.clamp(1, MAX_BLOCK);
-    let mut e = load(reference, path, params)?;
+    let mut e: Box<dyn crate::effect::Effect> = if let Some(id) = reference.strip_prefix("clap:") {
+        Box::new(crate::clap::ClapEffect::load_mode(
+            Path::new(path),
+            id,
+            &params.clone().into_iter().collect(),
+            None,
+            true,
+        )?)
+    } else {
+        load(reference, path, params)?
+    };
     let name = e.info().name.clone();
     let latency = e.latency();
     let nm = e.info().meters.len();
