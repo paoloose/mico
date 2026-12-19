@@ -1,9 +1,9 @@
 name: Mico builds and releases
 
+# Branch pushes and pull requests are not releases. In particular, a push of
+# main and a version tag together must enqueue only the tag's release run.
 on:
-  pull_request:
   push:
-    branches: [main]
     tags: ['v*']
   workflow_dispatch:
 
