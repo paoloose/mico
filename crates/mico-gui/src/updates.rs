@@ -305,12 +305,15 @@ fn install(d: Download, _: &Path) -> io::Result<()> {
 
 #[cfg(windows)]
 fn install(d: Download, _: &Path) -> io::Result<()> {
-    run(command("powershell.exe").env("MICO_SETUP", &d.path).args([
-        "-NoProfile",
-        "-NonInteractive",
-        "-Command",
-        include_str!("updates/windows.ps1"),
-    ]))
+    run(command("powershell.exe")
+        .env("MICO_SETUP", &d.path)
+        .env("MICO_SETUP_DIR", d.dir.path())
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            include_str!("updates/windows.ps1"),
+        ]))
 }
 
 fn lock_update(dir: &Path) -> io::Result<fs::File> {

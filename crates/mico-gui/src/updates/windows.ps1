@@ -15,6 +15,6 @@ try {
     [void][System.Windows.Forms.MessageBox]::Show("Mico could not finish updating. $($_.Exception.Message) Reopen Mico and try again.", 'Mico update')
 } finally {
     Remove-Item -LiteralPath $env:MICO_SETUP -ErrorAction SilentlyContinue
-    [IO.Directory]::Delete((Split-Path $env:MICO_SETUP))
+    [IO.Directory]::Delete($env:MICO_SETUP_DIR)
 }
 exit $result
