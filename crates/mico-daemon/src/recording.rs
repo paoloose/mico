@@ -46,6 +46,10 @@ pub(super) struct Take {
 }
 
 impl Take {
+    pub(super) fn blocks_update(&self) -> bool {
+        self.saved.is_none() || self.saving.is_some() || self.is_recording()
+    }
+
     pub(super) fn is_recording(&self) -> bool {
         self.capture.is_some()
     }

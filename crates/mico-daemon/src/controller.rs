@@ -907,7 +907,18 @@ impl Controller {
                 self.gui_managed = false;
                 ok(Response::Ok)
             }
-            Request::Shutdown => {
+            Request::PrepareUpdate { .. }
+                if self.consumers != 0
+                    || self.take.as_ref().is_some_and(|take| take.blocks_update()) =>
+            {
+                Some(ServerEnvelope::err(
+                    rid,
+                    ErrorCode::BadRequest,
+                    "Finish your call and save your recording before updating.",
+                ))
+            }
+            Request::PrepareUpdate { stop: false } => ok(Response::Ok),
+            Request::Shutdown | Request::PrepareUpdate { stop: true } => {
                 self.broadcast(Topic::State, Event::TurningOff);
                 self.running = false;
                 ok(Response::Ok)

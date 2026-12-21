@@ -382,4 +382,8 @@ pub enum DaemonAction {
     Start,
     Stop,
     Restart,
+    /// Check that calls and recordings are idle before an upgrade.
+    UpdateCheck,
+    /// Shut down for an upgrade only if calls and recordings are idle.
+    UpdateStop,
 }

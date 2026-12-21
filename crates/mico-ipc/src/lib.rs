@@ -50,7 +50,7 @@ pub const ENVELOPE_VERSION: u32 = 1;
 /// Protocol version spoken by this crate.
 pub const PROTO: Proto = Proto {
     major: 2,
-    minor: 12,
+    minor: 13,
 };
 /// Longest line the daemon accepts from a client (a request).
 pub const MAX_LINE: usize = 1 << 20;
@@ -402,6 +402,10 @@ pub enum Request {
     },
     Doctor,
     Shutdown,
+    /// Refuse while any client has an unsaved take or the mic has listeners.
+    PrepareUpdate {
+        stop: bool,
+    },
     /// Explicitly leave a window-managed daemon running after the last window closes.
     KeepRunning,
     /// Installed effect plugins (from the last scan).

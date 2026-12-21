@@ -130,11 +130,22 @@ fn stop_any_daemon(socket: &Path) -> Res<bool> {
         Err(ClientError::NotRunning(_)) => return Ok(false),
         Err(e) => return Err(e.into()),
     }
+    wait_for_shutdown(socket)
+}
+
+fn absent(e: &std::io::Error) -> bool {
+    matches!(
+        e.kind(),
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+    )
+}
+
+fn wait_for_shutdown(socket: &Path) -> Res<bool> {
     let deadline = Instant::now() + Duration::from_secs(5);
     while Instant::now() < deadline {
         if matches!(
             Client::connect(socket, CLIENT),
-            Err(ClientError::NotRunning(_))
+            Err(ClientError::NotRunning(e)) if absent(&e)
         ) {
             return Ok(true);
         }
@@ -1021,6 +1032,20 @@ fn daemon(paths: &Paths, action: DaemonAction) -> Res<()> {
                 Err(_) => start_daemon(&paths.socket())?,
             }
             println!("micod started");
+        }
+        DaemonAction::UpdateCheck | DaemonAction::UpdateStop => {
+            let stop = matches!(action, DaemonAction::UpdateStop);
+            let socket = paths.socket();
+            let mut client = match Client::connect(&socket, CLIENT) {
+                Ok(c) => c,
+                Err(ClientError::NotRunning(e)) if absent(&e) => return Ok(()),
+                Err(e) => return Err(e.into()),
+            };
+            client.request(Request::PrepareUpdate { stop })?;
+            if stop {
+                drop(client);
+                wait_for_shutdown(&socket)?;
+            }
         }
         DaemonAction::Stop => {
             if stop()? {

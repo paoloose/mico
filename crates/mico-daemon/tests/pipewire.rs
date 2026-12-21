@@ -465,6 +465,7 @@ fn mic_is_opened_only_while_an_app_records_the_virtual_mic() {
         let s = status(&mut c);
         s.consumers == 1 && s.mic_listeners.len() == 1
     }));
+    assert!(c.request(Request::PrepareUpdate { stop: true }).is_err());
     let _ = rec.finish();
     assert!(wait_until(Duration::from_secs(3), || {
         let s = status(&mut c);
@@ -2073,8 +2074,18 @@ fn recording_call_opens_on_demand_and_saves_stereo() {
     assert!(stack.wait_node("mico_capture", Duration::from_secs(5)));
     let mut other = connect(&d.socket);
     assert!(other.request(req(A::Stop)).is_err());
+    assert!(
+        other
+            .request(Request::PrepareUpdate { stop: true })
+            .is_err()
+    );
     std::thread::sleep(Duration::from_millis(1500));
     c.request(req(A::Stop)).unwrap();
+    assert!(
+        other
+            .request(Request::PrepareUpdate { stop: false })
+            .is_err()
+    );
     assert!(stack.wait_no_node("mico_capture", Duration::from_secs(5)));
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("take.wav");
@@ -2095,6 +2106,9 @@ fn recording_call_opens_on_demand_and_saves_stereo() {
             }
         }
     }
+    other
+        .request(Request::PrepareUpdate { stop: false })
+        .unwrap();
     let mut wav = hound::WavReader::open(path).unwrap();
     assert_eq!(wav.spec().channels, 2);
     assert_eq!(wav.spec().sample_rate, 48000);
