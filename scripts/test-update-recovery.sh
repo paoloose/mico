@@ -52,3 +52,14 @@ sh "$helper" 99999999 "$root" "$old"
 grep -qx -- '--no-start status' "$tmp/commands"
 test "$(stat -c %d:%i "$root")" != "$old"
 echo "Updater locking, stop refusal, recovery and health checks passed"
+# Two successive upgrades keep one clean backup. Local additions and changes
+# are never discarded by retention.
+gui 'exit 0'
+gui 'exit 0'
+test "$(find "$tmp" -type d -name previous | wc -l)" = 1
+echo user-data > "$root/local-file"
+gui 'exit 0'
+gui 'exit 0'
+test "$(find "$tmp" -name local-file -exec cat {} \;)" = user-data
+test "$(find "$tmp" -type d -name previous | wc -l)" = 2
+echo 'Backup retention passed'

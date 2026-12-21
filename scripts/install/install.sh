@@ -63,6 +63,31 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' INT TERM HUP
 
+# Only prune a pristine backup created by this installer for the same path.
+# Unknown files, changed binaries, symlinks and failed upgrades stay untouched.
+prune_backup() (
+    set -e
+    backup=$1
+    [ ! -L "$backup" ] && [ ! -L "$backup/previous" ] || exit 1
+    [ -f "$backup/destination" ] && [ ! -L "$backup/destination" ] || exit 1
+    cmp -s "$work/destination" "$backup/destination" || exit 1
+    cd "$backup/previous" || exit 1
+    [ -f SHA256SUMS ] && [ -x mico-gui ] && [ -x mico ] || exit 1
+    find . ! -type d ! -type f -print > "$tmp/special" || exit 1
+    [ ! -s "$tmp/special" ] || exit 1
+    find . -type f ! -path ./SHA256SUMS -printf '%P\0' > "$tmp/files" || exit 1
+    xargs -0 -r sha256sum -- < "$tmp/files" > "$tmp/actual" || exit 1
+    LC_ALL=C sort "$tmp/actual" -o "$tmp/actual" || exit 1
+    LC_ALL=C sort SHA256SUMS > "$tmp/expected" || exit 1
+    cmp -s "$tmp/actual" "$tmp/expected" || exit 1
+    # Remove only the files we enumerated. A concurrent addition survives.
+    xargs -0 -r rm -- < "$tmp/files" || exit 1
+    rm SHA256SUMS || exit 1
+    find . -depth -mindepth 1 -type d -empty -delete || exit 1
+    cd "$parent" || exit 1
+    rmdir "$backup/previous" && rm "$backup/destination" && rmdir "$backup"
+)
+
 # Also shipped inside the archive. Both the GUI and the one-line installer use
 # this path. Never unpack a new version over a running executable.
 install_tree() {
@@ -101,6 +126,12 @@ install_tree() {
     # Preserve files added locally. Never recursively delete an install folder.
     if [ -d "$work/previous" ]; then
         say "previous installation saved in $work/previous"
+        printf '%s\n' "$dest" > "$work/destination"
+        for backup in "$parent"/.mico-upgrade.*; do
+            [ "$backup" != "$work" ] || continue
+            [ -d "$backup/previous" ] || continue
+            prune_backup "$backup" || :
+        done
     else
         rmdir "$work"
     fi
