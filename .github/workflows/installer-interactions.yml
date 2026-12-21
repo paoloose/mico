@@ -1,0 +1,37 @@
+name: Installer monitors
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/installer-interactions.yml'
+      - '.github/installer-tests/**'
+      - 'crates/mico-gui/src/updates/macos.sh'
+      - 'crates/mico-gui/src/updates/windows.ps1'
+permissions:
+  contents: read
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - shell: powershell
+        run: ./.github/installer-tests/windows.ps1
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: sh .github/installer-tests/macos.sh
