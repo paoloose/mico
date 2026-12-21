@@ -151,17 +151,20 @@ jobs:
       - name: Prepare Windows audio on the runner
         shell: pwsh
         run: ./scripts/windows/setup-ci-audio.ps1
-      - name: Install silently
+      - name: Install the published v0.4.6 baseline
         shell: pwsh
         run: |
-          $p = Start-Process -Wait -PassThru dist\mico-windows-${{ matrix.cpu }}-setup.exe `
+          $cpu = '${{ matrix.cpu }}'
+          $expected = if ($cpu -eq 'arm64') { '11a4b36c82486fcb696214dc3bb7e66d0781d4cf2987e37c827c98d7de21bfe9' } else { '00c3f876d8548a05a3d267c9256ce471cbd305e7458b1c6f335abfa2ffd0ce2b' }
+          $old = Join-Path $env:RUNNER_TEMP 'previous.exe'
+          Invoke-WebRequest "https://github.com/paoloose/mico-the-micophone/releases/download/v0.4.6/mico-windows-$cpu-setup.exe" -OutFile $old
+          if ((Get-FileHash $old).Hash -ne $expected) { throw 'Baseline checksum mismatch' }
+          $p = Start-Process -Wait -PassThru $old `
             -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=autostart', '/LOG=install.log'
           if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 60; throw "setup exited with $($p.ExitCode)" }
-          $mico = 'C:\Program Files\Mico\mico.exe'
-          & $mico --version
-          if ($LASTEXITCODE -ne 0) { throw 'mico --version failed' }
-          ./scripts/windows/test-lilv-package.ps1 -AppDir 'C:\Program Files\Mico'
-          if (-not (Test-Path 'C:\Program Files\USBip\usbip.exe')) { throw 'usbip-win2 was not installed' }
+          if ((& 'C:\Program Files\Mico\mico.exe' --version) -ne 'mico 0.4.6') { throw 'Wrong baseline' }
+          New-Item -ItemType Directory -Force "$env:APPDATA\mico" | Out-Null
+          Set-Content "$env:APPDATA\mico\upgrade-test" preserved
           Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Mico
       - name: Exercise setup over an existing installation
         shell: pwsh
@@ -169,6 +172,9 @@ jobs:
           $p = Start-Process -Wait -PassThru dist\mico-windows-${{ matrix.cpu }}-setup.exe `
             -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/LOG=upgrade.log'
           if ($p.ExitCode -ne 0) { Get-Content upgrade.log -Tail 60; throw "upgrade exited with $($p.ExitCode)" }
+          if ((Get-Content "$env:APPDATA\mico\upgrade-test") -ne 'preserved') { throw 'Profile lost' }
+          if ((& 'C:\Program Files\Mico\mico.exe' --version) -eq 'mico 0.4.6' -or $LASTEXITCODE -ne 0) { throw 'Upgrade failed' }
+          if (-not (Test-Path 'C:\Program Files\USBip\usbip.exe')) { throw 'usbip-win2 was not installed' }
           ./scripts/windows/test-lilv-package.ps1 -AppDir 'C:\Program Files\Mico'
           Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Mico
       - name: Record from the installed Mico Mic as a standard user

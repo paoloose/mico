@@ -1,0 +1,30 @@
+#!/bin/sh
+# Disposable GitHub runners only. Installing the HAL driver restarts Core Audio.
+set -eu
+[ "${GITHUB_ACTIONS:-}" = true ] && [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ] || exit 1
+tmp=$(mktemp -d)
+mount=$tmp/mount
+mkdir "$mount"
+trap 'hdiutil detach "$mount" >/dev/null 2>&1 || :' EXIT
+curl -fLsS --retry 3 https://github.com/paoloose/mico-the-micophone/releases/download/v0.4.6/mico-macos.dmg -o "$tmp/old.dmg"
+echo "377efd55f8300252df479450127bcfe0d1dfb35fd390ccaeca342d0053448c0a  $tmp/old.dmg" | shasum -a 256 -c -
+install_image() {
+    hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$1"
+    sudo installer -pkg "$mount/Install Mico.pkg" -target /
+    hdiutil detach "$mount"
+    for id in io.github.paoloose.mico io.github.paoloose.mico.driver; do
+        pkgutil --pkg-info "$id" | grep -Fx "version: $2"
+    done
+    codesign --verify --deep --strict /Applications/Mico.app
+    test "$(/Applications/Mico.app/Contents/MacOS/mico --version)" = "mico $2"
+}
+install_image "$tmp/old.dmg" 0.4.6
+# The old app may lack the install handshake. Close it on this fresh runner.
+pkill -f '^/Applications/Mico\.app/Contents/MacOS/mico-gui( |$)' || :
+profile="$HOME/Library/Application Support/mico"
+mkdir -p "$profile"
+echo preserved > "$profile/upgrade-test"
+image=$1
+version=${image##*/mico-macos-}
+install_image "$image" "${version%.dmg}"
+test "$(cat "$profile/upgrade-test")" = preserved

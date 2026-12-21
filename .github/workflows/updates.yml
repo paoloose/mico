@@ -22,3 +22,35 @@ jobs:
       - run: sh scripts/test-update-recovery.sh
       - run: cargo build --locked -p mico-gui
       - run: xvfb-run -a -s '-screen 0 1360x900x24' sh scripts/test-updates.sh
+  mac-package:
+    uses: ./.github/workflows/macos.yml
+  mac-upgrade:
+    needs: mac-package
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: mico-macos
+          path: dist
+      - run: sh scripts/macos/test-upgrade.sh dist/mico-macos-*.dmg
+  linux-package:
+    uses: ./.github/workflows/linux.yml
+  linux-upgrade:
+    needs: linux-package
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: mico-linux-x86_64
+          path: dist
+      - run: sh scripts/test-linux-packages.sh dist
