@@ -44,7 +44,10 @@ case "$1" in
     https://github.com/paoloose/mico-the-micophone/releases/download/v999.0.1/mico-linux-x86_64.tar.gz.sig) cat "$HOME/mico-linux-x86_64.tar.gz.sig" ;;
     https://github.com/paoloose/mico-the-micophone/releases/download/v999.0.1/mico-linux-x86_64.tar.gz)
         head -c 512 "$HOME/release.tar.gz" >"$out"
-        sleep 1
+        if [ -f "$HOME/pause" ]; then
+            echo $$ > "$HOME/download-pid"
+            exec sleep 60
+        fi
         cp "$HOME/release.tar.gz" "$out" ;;
     https://github.com/paoloose/mico-the-micophone/releases/latest/download/SHA256SUMS) cp "$HOME/SHA256SUMS" "$out" ;;
     https://github.com/paoloose/mico-the-micophone/releases/latest/download/mico-linux-x86_64.tar.gz)
@@ -86,9 +89,18 @@ for mode in external gui; do
     xprop -len 300000 -id "$id" 32c _NET_WM_ICON | head -c 120 | grep ' = 256, 256'
     import -window "$id" "$base/target/update-offer.png"
     if [ "$mode" = gui ]; then
+        touch pause
         xdotool mousemove --window "$id" 217 12 click 1
+        timeout 15 sh -c 'while [ ! -s download-pid ]; do sleep 0.1; done'
         sleep 0.5
         import -window "$id" "$base/target/update-progress.png"
+        xdotool mousemove --window "$id" 492 12 click 1
+        timeout 10 sh -c 'while kill -0 "$(cat download-pid)" 2>/dev/null; do sleep 0.1; done'
+        test ! -e commands
+        test ! -e log
+        rm pause
+        sleep 0.5
+        xdotool mousemove --window "$id" 217 12 click 1
     else
         # Re-running the download command must detect this user installation.
         sh "$base/scripts/install/install.sh"

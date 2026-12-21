@@ -57,7 +57,9 @@ microphone.
 
 Official desktop installs check GitHub for a newer stable version at launch.
 Choose **Update and restart** to download the same package format and verify
-its SHA-256 before installation. **Later** skips this offer for the session.
+its SHA-256 and an Ed25519 signature covering the version, filename and
+digest before installation. You can cancel during download. **Later** skips
+this offer for the session.
 Save recordings and finish calls first. System packages may ask for administrator
 approval. On macOS, complete the native installer when it opens.
 
@@ -68,7 +70,9 @@ updater saves the old directory alongside the new one in a hidden
 `.mico-upgrade.*/previous` folder. On Linux, portable updates require
 `flock`. If the replacement exits with an error during startup, Mico tries
 to restore the previous directory and keeps the failed build under `failed`.
-A slow but running window is left open. Settings, clips and plugin data remain
+A slow but running window is left open. Later upgrades prune older backups
+only when their original checksums and file lists still match. Locally
+modified and unrecognized backups stay in place. Settings, clips and plugin data remain
 in your existing user profile. Close versions that predate update support
 before installing the first update.
 

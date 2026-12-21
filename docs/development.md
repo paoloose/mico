@@ -228,12 +228,14 @@ repository secret `CLOUDFLARE_API_TOKEN`. The movie renderer and required tools 
 ### Desktop updates
 
 Build and run the Linux upgrade smoke test in a disposable X11 display.
-It requires Python 3, flock, Xvfb, xauth, xdotool, xprop, ImageMagick and desktop-file-utils. No
+It requires OpenSSL 3, Python 3, flock, Xvfb, xauth, xdotool, xprop, ImageMagick and desktop-file-utils. No
 system package is installed. The debug GUI runs against a fake release,
 CLI and daemon in a temporary home. The test checks a bad checksum, command
 reinstallation and the in-app button. The replacement executable records
 its launch. The fixture withholds status, reports one listener and then clears
-it. See `target/update-offer.png` and `target/update-waiting.png`. The separate
+it. See `target/update-offer.png`, `target/update-progress.png` and
+`target/update-waiting.png`. The fixture uses a disposable Ed25519 key.
+Only debug builds read `MICO_TEST_UPDATE_PUBLIC_KEY` at runtime. The separate
 recovery test covers lock contention, shutdown refusal, early crash and health.
 Both run in the portable updates workflow. The gate skips the graphical test
 when its desktop dependencies are missing.
@@ -247,9 +249,46 @@ xvfb-run -a -s '-screen 0 1360x900x24' sh scripts/test-updates.sh
 The updater queries the public GitHub latest-release endpoint once per desktop
 launch. A stable tag must have the form `vX.Y.Z` and include an asset with a
 SHA-256 digest for the detected installation. Downloads use the selected tag,
-never a moving latest URL. A digest from the same release protects against
-corrupt downloads but cannot authenticate a compromised publisher.
+never a moving latest URL. The desktop verifies a detached Ed25519 signature
+on the release identity before fetching the package, then checks its digest.
+The separate shell installers still verify checksums only.
 Linux system installs use pkexec with apt-get, dnf or zypper. Without a
 working graphical authorization agent, use the normal command-line installer.
 Test Windows Setup and the macOS package on their native systems with a
 previous release running, both idle and with an unsaved recording.
+
+#### Signing desktop updates
+
+Release builds embed the GitHub Actions variable `MICO_UPDATE_PUBLIC_KEY`
+(64 lowercase hexadecimal characters). Only the release signing step needs
+the private key, stored as the multiline GitHub Actions secret
+`MICO_UPDATE_PRIVATE_KEY`. Provision it from an owner-controlled machine
+with OpenSSL 3 and the GitHub CLI. Back up the private key securely outside
+the repository. Never commit it or put it in a build artifact.
+
+```sh
+umask 077
+# Run in a new, private directory outside the checkout.
+openssl genpkey -algorithm ED25519 -out update-key.pem
+public=$(openssl pkey -in update-key.pem -pubout -outform DER | tail -c 32 | od -An -tx1 -v | tr -d ' \n')
+gh secret set MICO_UPDATE_PRIVATE_KEY -R paoloose/mico < update-key.pem
+gh variable set MICO_UPDATE_PUBLIC_KEY -R paoloose/mico --body "$public"
+```
+
+`scripts/sign-updates.sh` checks that the key pair matches, then signs the
+UTF-8 text `mico-update-v1\nvX.Y.Z\nfilename\nsha256hex\n` for each
+supported desktop package. Each adjacent `.sig` file contains 64 raw bytes.
+A missing key or invalid signature fails closed. Older desktop versions
+continue their existing checksum-only behavior until upgraded. Changing the
+public key requires a transition release trusted by existing installations.
+
+#### Previous-release verification
+
+The upgrade workflows install a digest-pinned v0.4.6 baseline and upgrade
+to the branch packages. Windows uses x64 and ARM64 runners. Disposable macOS
+runners exercise both architectures with the system package installer.
+For Linux run `CONTAINER_RUNTIME=podman sh scripts/test-linux-packages.sh dist`
+after building packages. This installs DEB and RPM files inside disposable
+containers, then tests the portable installer under a temporary prefix.
+The script expects branch packages with the version in Cargo.toml. Native
+interactive cancellation and elevation prompts still need manual checks.

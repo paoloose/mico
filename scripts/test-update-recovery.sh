@@ -33,6 +33,20 @@ old=$(stat -c %d:%i "$root")
 # Competing installer cannot move the current tree.
 if flock "$tmp" sh install.sh --local "$root"; then exit 1; fi
 test "$(stat -c %d:%i "$root")" = "$old"
+# Simulate exhausting storage while staging. Even a partial copy must not
+# replace the old installation.
+cat > "$tmp/tools/cp" <<'COPY'
+#!/bin/sh
+mkdir "$3"
+echo partial > "$3/mico"
+echo "No space left on device" >&2
+exit 1
+COPY
+chmod +x "$tmp/tools/cp"
+if sh install.sh --local "$root"; then exit 1; fi
+rm "$tmp/tools/cp"
+test "$(stat -c %d:%i "$root")" = "$old"
+(cd "$root" && sha256sum -c --quiet SHA256SUMS)
 # A failed stop must never launch the replacement, even if it is executable.
 gui 'echo unexpected >> "$HOME/log"'
 touch "$tmp/refuse"
