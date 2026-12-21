@@ -23,7 +23,16 @@ install_image() {
     codesign --verify --deep --strict /Applications/Mico.app
     test "$(/Applications/Mico.app/Contents/MacOS/mico --version)" = "mico $2"
 }
+# v0.4.6 can hang in AudioDeviceCreateIOProcID on hosted VMs. Exercise
+# the offline upgrade here, and the live daemon veto on a separate VM.
+# Only the baseline GUI inherits this unsupported backend selection.
+test -z "$(launchctl getenv MICO_BACKEND || :)"
+trap 'launchctl unsetenv MICO_BACKEND || :; hdiutil detach "$mount" >/dev/null 2>&1 || :' EXIT
+launchctl setenv MICO_BACKEND offline-test
 install_image "$tmp/old.dmg" 0.4.6
+pgrep -f '^/Applications/Mico[.]app/Contents/MacOS/mico-gui( |$)' >/dev/null
+launchctl unsetenv MICO_BACKEND
+trap 'hdiutil detach "$mount" >/dev/null 2>&1 || :' EXIT
 profile="$HOME/Library/Application Support/mico"
 mkdir -p "$profile"
 echo preserved > "$profile/upgrade-test"
