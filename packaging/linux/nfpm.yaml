@@ -34,6 +34,7 @@ overrides:
       - libegl1
       - libgl1
       - libxkbcommon0
+      - libxkbcommon-x11-0
       - curl
       - coreutils
       - unzip
@@ -50,6 +51,7 @@ overrides:
       - libEGL.so.1()(64bit)
       - libGL.so.1()(64bit)
       - libxkbcommon.so.0()(64bit)
+      - libxkbcommon-x11.so.0()(64bit)
       - /usr/bin/curl
       - /usr/bin/sha256sum
       - unzip

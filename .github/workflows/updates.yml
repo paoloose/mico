@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y xvfb xauth xdotool x11-utils imagemagick desktop-file-utils libgl1-mesa-dri
+      - run: sudo apt-get update && sudo apt-get install -y xvfb xauth xdotool x11-utils imagemagick desktop-file-utils libgl1-mesa-dri libxkbcommon-x11-0
       - run: sh scripts/test-update-recovery.sh
       - run: cargo build --locked -p mico-gui
       - run: xvfb-run -a -s '-screen 0 1360x900x24' sh scripts/test-updates.sh

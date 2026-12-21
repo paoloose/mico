@@ -19,8 +19,6 @@ install_image() {
     test "$(/Applications/Mico.app/Contents/MacOS/mico --version)" = "mico $2"
 }
 install_image "$tmp/old.dmg" 0.4.6
-# The old app may lack the install handshake. Close it on this fresh runner.
-pkill -f '^/Applications/Mico\.app/Contents/MacOS/mico-gui( |$)' || :
 profile="$HOME/Library/Application Support/mico"
 mkdir -p "$profile"
 echo preserved > "$profile/upgrade-test"
