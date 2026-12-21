@@ -53,7 +53,10 @@ jobs:
           fi
 
           # Where the tag this run releases already points, if it exists at all.
-          existing=$(gh api "repos/$GITHUB_REPOSITORY/tags/$proposed" --jq '.commit.sha' 2>/dev/null || true)
+          # Query the tag list once. A failed API request must abort the gate,
+          # never count an HTTP error body as an existing tag.
+          refs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/tags" --jq '.[] | [.name, .commit.sha] | @tsv')
+          existing=$(printf '%s\n' "$refs" | awk -v tag="$proposed" '$1 == tag {print $2}')
 
           # The tag this run releases is not a version it has to beat. A tag that already
           # sits on an older commit is: that version is out, and the check below says so.
@@ -65,7 +68,7 @@ jobs:
             beat=
           fi
 
-          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/tags" --jq '.[].name')
+          tags=$(printf '%s\n' "$refs" | cut -f1)
           current=$(printf '%s\n' "$tags" | grep -Fvx "$beat" | grep -e '^v[0-9]' || true)
           highest=$(printf '%s\n' "$current" | sed -e '/^$/d' | sort -V | tail -n 1)
           if [ -n "$highest" ]; then
