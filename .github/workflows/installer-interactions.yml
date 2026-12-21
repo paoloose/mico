@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/installer-interactions.yml'
       - '.github/installer-tests/**'
+      - 'packaging/macos/preinstall'
       - 'crates/mico-gui/src/updates/macos.sh'
       - 'crates/mico-gui/src/updates/windows.ps1'
 permissions:
@@ -34,4 +35,5 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - run: sh .github/installer-tests/preinstall.sh
       - run: sh .github/installer-tests/macos.sh

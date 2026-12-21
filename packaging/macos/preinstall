@@ -21,7 +21,10 @@ fi
 backend='^/Applications/Mico\.app/Contents/MacOS/micod-coreaudio( |$)'
 n=0
 while pgrep -f "$backend" >/dev/null; do
-    if [ "$n" -ge 10 ]; then
+    # On a cold first launch the GUI can exit before it connects. The
+    # managed daemon allows 20 s for that connection, then needs time to
+    # release its device and plugin hosts before files can be replaced.
+    if [ "$n" -ge 30 ]; then
         echo "Stop the Mico audio server before upgrading." >&2
         exit 1
     fi

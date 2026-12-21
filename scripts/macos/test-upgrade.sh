@@ -10,7 +10,12 @@ curl -fLsS --retry 3 https://github.com/paoloose/mico-the-micophone/releases/dow
 echo "377efd55f8300252df479450127bcfe0d1dfb35fd390ccaeca342d0053448c0a  $tmp/old.dmg" | shasum -a 256 -c -
 install_image() {
     hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$1"
-    sudo installer -pkg "$mount/Install Mico.pkg" -target /
+    if ! sudo installer -verboseR -pkg "$mount/Install Mico.pkg" -target /; then
+        # Installer otherwise reduces preinstall vetoes to a generic error.
+        sudo tail -n 300 /var/log/install.log | grep -Ei 'mico|preinstall|postinstall' || :
+        ps -ax -o pid,etime,command | grep '^ *[0-9].*/Applications/Mico[.]app/Contents/MacOS/' || :
+        exit 1
+    fi
     hdiutil detach "$mount"
     for id in io.github.paoloose.mico io.github.paoloose.mico.driver; do
         pkgutil --pkg-info "$id" | grep -Fx "version: $2"

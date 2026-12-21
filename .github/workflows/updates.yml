@@ -5,6 +5,8 @@ on:
     paths:
       - 'crates/mico-gui/**'
       - 'scripts/install/**'
+      - 'packaging/macos/preinstall'
+      - 'scripts/macos/test-upgrade.sh'
       - 'scripts/*update*'
       - '.github/workflows/updates.yml'
   workflow_dispatch:
