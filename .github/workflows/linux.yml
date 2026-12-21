@@ -17,6 +17,9 @@ on:
 permissions:
   contents: read
 
+env:
+  MICO_UPDATE_PUBLIC_KEY: ${{ vars.MICO_UPDATE_PUBLIC_KEY }}
+
 jobs:
   package:
     name: Package Linux x86-64

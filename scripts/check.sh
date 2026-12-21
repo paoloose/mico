@@ -24,7 +24,8 @@ if [ "$(uname -sm)" = "Linux x86_64" ]; then
     sh scripts/test-update-recovery.sh
     if command -v xvfb-run >/dev/null && command -v xdotool >/dev/null &&
         command -v xprop >/dev/null && command -v import >/dev/null &&
-        command -v desktop-file-validate >/dev/null && command -v python3 >/dev/null; then
+        command -v desktop-file-validate >/dev/null && command -v python3 >/dev/null &&
+        command -v openssl >/dev/null; then
         cargo build -q -p mico-gui
         xvfb-run -a -s '-screen 0 1360x900x24' sh scripts/test-updates.sh
     else

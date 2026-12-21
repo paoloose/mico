@@ -7,7 +7,11 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
     process::Command,
-    sync::mpsc::{Receiver, channel},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc::{Receiver, channel},
+    },
     time::{Duration, Instant},
 };
 
@@ -26,6 +30,8 @@ struct Release {
 struct Asset {
     name: String,
     digest: Option<String>,
+    #[serde(default)]
+    size: u64,
 }
 
 #[derive(Debug)]
@@ -33,6 +39,7 @@ struct Offer {
     version: Version,
     file: &'static str,
     hash: String,
+    size: u64,
 }
 
 fn offer(release: Release, file: &'static str) -> Option<Offer> {
@@ -47,11 +54,8 @@ fn offer(release: Release, file: &'static str) -> Option<Offer> {
     {
         return None;
     }
-    let digest = release
-        .assets
-        .into_iter()
-        .find(|a| a.name == file)?
-        .digest?;
+    let asset = release.assets.into_iter().find(|a| a.name == file)?;
+    let digest = asset.digest?;
     let hash = digest.strip_prefix("sha256:")?;
     if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
@@ -60,6 +64,7 @@ fn offer(release: Release, file: &'static str) -> Option<Offer> {
         version,
         file,
         hash: hash.to_ascii_lowercase(),
+        size: asset.size,
     })
 }
 
@@ -150,22 +155,86 @@ fn verify(path: &Path, hash: &str) -> io::Result<()> {
     Ok(())
 }
 
-fn download(item: Offer) -> io::Result<Download> {
+fn authenticate(item: &Offer, key: &str, signature: &[u8]) -> io::Result<()> {
+    let invalid = || io::Error::other("Update signature verification failed");
+    if key.len() != 64 || !key.is_ascii() {
+        return Err(invalid());
+    }
+    let mut bytes = [0; 32];
+    for (i, byte) in bytes.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&key[2 * i..2 * i + 2], 16).map_err(|_| invalid())?;
+    }
+    let key = ed25519_dalek::VerifyingKey::from_bytes(&bytes).map_err(|_| invalid())?;
+    let signature = ed25519_dalek::Signature::from_slice(signature).map_err(|_| invalid())?;
+    let message = format!(
+        "mico-update-v1\nv{}\n{}\n{}\n",
+        item.version, item.file, item.hash
+    );
+    key.verify_strict(message.as_bytes(), &signature)
+        .map_err(|_| invalid())
+}
+
+#[derive(Default)]
+struct Transfer {
+    bytes: AtomicU64,
+    cancelled: AtomicBool,
+}
+
+fn download(item: &Offer, transfer: &Transfer) -> io::Result<Download> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join(item.file);
-    run(curl()
+    let url = format!(
+        "https://github.com/{REPO}/releases/download/v{}/{}",
+        item.version, item.file
+    );
+    // Only a debug executable accepts a disposable test key at runtime.
+    #[cfg(debug_assertions)]
+    let key = std::env::var("MICO_TEST_UPDATE_PUBLIC_KEY").ok();
+    #[cfg(not(debug_assertions))]
+    let key: Option<String> = None;
+    let key = key
+        .as_deref()
+        .or(option_env!("MICO_UPDATE_PUBLIC_KEY"))
+        .filter(|k| !k.is_empty())
+        .ok_or_else(|| {
+            io::Error::other("No release verification key in this build. Install manually.")
+        })?;
+    let signature = curl()
+        .args(["--max-time", "20", "--max-filesize", "64"])
+        .arg(format!("{url}.sig"))
+        .output()?;
+    if !signature.status.success() {
+        return Err(io::Error::other("Release signature unavailable"));
+    }
+    authenticate(item, key, &signature.stdout)?;
+    let mut child = curl()
         .args(["--max-time", "600", "--max-filesize", "524288000", "-o"])
         .arg(&path)
-        .arg(format!(
-            "https://github.com/{REPO}/releases/download/v{}/{}",
-            item.version, item.file
-        )))?;
+        .arg(url)
+        .spawn()?;
+    loop {
+        if transfer.cancelled.load(Ordering::Relaxed) {
+            let _ = child.kill();
+            child.wait()?;
+            return Err(io::Error::other("Download cancelled"));
+        }
+        if let Some(status) = child.try_wait()? {
+            if !status.success() {
+                return Err(io::Error::other(format!("curl failed ({status})")));
+            }
+            break;
+        }
+        if let Ok(metadata) = path.metadata() {
+            transfer.bytes.store(metadata.len(), Ordering::Relaxed);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
     verify(&path, &item.hash)?;
     Ok(Download {
         dir,
         path,
         #[cfg(target_os = "macos")]
-        version: item.version,
+        version: item.version.clone(),
     })
 }
 
@@ -344,7 +413,7 @@ fn prepare(root: &Path) -> io::Result<()> {
 enum State {
     Idle,
     Available(Offer),
-    Downloading,
+    Downloading(Arc<Transfer>, u64),
     Ready(Download),
     Installing,
     #[cfg(target_os = "linux")]
@@ -495,7 +564,10 @@ impl Updates {
             }
             self.state = State::Failed("Could not restart Mico. Reopen it manually.".into());
         }
-        if matches!(self.state, State::Idle | State::Failed(_)) {
+        if matches!(
+            self.state,
+            State::Idle | State::Available(_) | State::Failed(_)
+        ) {
             self.lock = None;
         }
         if matches!(self.state, State::Idle) {
@@ -507,16 +579,23 @@ impl Updates {
                     ui.label(format!("Mico {} is available", item.version));
                     if ui.button("Update and restart").clicked()
                         && let State::Available(item) =
-                            std::mem::replace(&mut self.state, State::Downloading)
+                            std::mem::replace(&mut self.state, State::Idle)
                     {
                         match lock_update(&mico_config::Paths::from_env().state_dir) {
                             Ok(lock) => {
                                 self.lock = Some(lock);
+                                let transfer = Arc::new(Transfer::default());
+                                self.state = State::Downloading(transfer.clone(), item.size);
                                 self.work(move || {
-                                    download(item).map_or_else(
-                                        |e| State::Failed(format!("Download failed. {e}")),
-                                        State::Ready,
-                                    )
+                                    let result = download(&item, &transfer);
+                                    if transfer.cancelled.load(Ordering::Relaxed) {
+                                        State::Available(item)
+                                    } else {
+                                        result.map_or_else(
+                                            |e| State::Failed(format!("Download failed. {e}")),
+                                            State::Ready,
+                                        )
+                                    }
                                 });
                             }
                             Err(e) => self.state = State::Failed(e.to_string()),
@@ -526,9 +605,23 @@ impl Updates {
                         self.state = State::Idle;
                     }
                 }
-                State::Downloading => {
+                State::Downloading(transfer, size) => {
                     ui.spinner();
-                    ui.label("Downloading and verifying Mico…");
+                    let bytes = transfer.bytes.load(Ordering::Relaxed);
+                    if *size > 0 {
+                        ui.add(
+                            egui::ProgressBar::new(bytes as f32 / *size as f32)
+                                .desired_width(170.0)
+                                .show_percentage(),
+                        );
+                    }
+                    ui.label(format!(
+                        "Downloading and verifying Mico… {:.1} MiB",
+                        bytes as f64 / 1048576.0
+                    ));
+                    if ui.button("Cancel").clicked() {
+                        transfer.cancelled.store(true, Ordering::Relaxed);
+                    }
                 }
                 State::Ready(_) if !busy => {
                     if let State::Ready(d) = std::mem::replace(&mut self.state, State::Installing) {
@@ -600,6 +693,7 @@ mod tests {
             prerelease: false,
             assets: vec![Asset {
                 name: "app".into(),
+                size: 3,
                 digest: Some(format!("sha256:{}", "ab".repeat(32))),
             }],
         }
@@ -625,6 +719,33 @@ mod tests {
         r.assets[0].digest = None;
         assert!(offer(r, "app").is_none());
     }
+    #[test]
+    fn signature_binds_version_platform_and_digest() {
+        use ed25519_dalek::{Signer, SigningKey};
+        let signing = SigningKey::from_bytes(&[7; 32]);
+        let key = signing
+            .verifying_key()
+            .to_bytes()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>();
+        let mut item = offer(release("v999.10.0"), "app").unwrap();
+        let signature = signing
+            .sign(format!("mico-update-v1\nv999.10.0\napp\n{}\n", item.hash).as_bytes())
+            .to_bytes();
+        authenticate(&item, &key, &signature).unwrap();
+        assert!(authenticate(&item, &key, &signature[..63]).is_err());
+        assert!(authenticate(&item, &"00".repeat(32), &signature).is_err());
+        item.version.patch += 1;
+        assert!(authenticate(&item, &key, &signature).is_err());
+        item.version.patch -= 1;
+        item.file = "different";
+        assert!(authenticate(&item, &key, &signature).is_err());
+        item.file = "app";
+        item.hash = "00".repeat(32);
+        assert!(authenticate(&item, &key, &signature).is_err());
+    }
+
     #[test]
     fn update_lock_releases_on_drop() {
         let dir = tempfile::tempdir().unwrap();

@@ -27,6 +27,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Require the desktop verification key before tagging
+        env:
+          PUBLIC_KEY: ${{ vars.MICO_UPDATE_PUBLIC_KEY }}
+        run: '[[ "$PUBLIC_KEY" =~ ^[a-f0-9]{64}$ ]]'
       - name: Resolve the tag, check the version is higher, tag the commit on a manual run
         id: version
         env:
@@ -130,6 +134,15 @@ jobs:
         with:
           name: mico-windows-arm64
           path: dist
+      - name: Sign desktop update assets
+        working-directory: dist
+        env:
+          MICO_UPDATE_PUBLIC_KEY: ${{ vars.MICO_UPDATE_PUBLIC_KEY }}
+          MICO_UPDATE_PRIVATE_KEY: ${{ secrets.MICO_UPDATE_PRIVATE_KEY }}
+          RELEASE_TAG: ${{ needs.gate.outputs.tag }}
+        run: |
+          cp mico-macos-*.dmg mico-macos.dmg
+          sh ../scripts/sign-updates.sh mico-linux-*.deb mico-linux-*.rpm mico-linux-*.tar.gz mico-macos.dmg mico-windows-*-setup.exe
       - name: Verify and publish the tagged release
         working-directory: dist
         env:
@@ -141,9 +154,9 @@ jobs:
           sha256sum -c SHA256SUMS-windows
           sha256sum -c SHA256SUMS-windows-arm64
           # A stable name for the website and install.sh (the versioned one stays too).
-          cp mico-macos-*.dmg mico-macos.dmg
           sha256sum mico-macos.dmg > mico-macos.dmg.sha256
           assets=(
+            *.sig
             mico-linux-amd64.deb mico-linux-x86_64.rpm mico-linux-x86_64.tar.gz SHA256SUMS
             mico-macos-*.dmg mico-macos-*.dmg.sha256 mico-macos.dmg mico-macos.dmg.sha256
             mico-windows-x86_64-setup.exe SHA256SUMS-windows

@@ -20,10 +20,18 @@ chmod +x mico micod mico-gui
 sha256sum mico micod mico-gui mico.png mico.desktop install.sh >SHA256SUMS
 cd "$tmp"
 tar -czf release.tar.gz mico
+asset=mico-linux-x86_64.tar.gz
+cp release.tar.gz "$asset"
+openssl genpkey -algorithm ED25519 -out test-key.pem
+MICO_TEST_UPDATE_PUBLIC_KEY=$(openssl pkey -in test-key.pem -pubout -outform DER | tail -c 32 | od -An -tx1 -v | tr -d ' \n')
+export MICO_TEST_UPDATE_PUBLIC_KEY
+MICO_UPDATE_PRIVATE_KEY="$(cat test-key.pem)" MICO_UPDATE_PUBLIC_KEY="$MICO_TEST_UPDATE_PUBLIC_KEY" \
+    RELEASE_TAG=v999.0.1 sh "$base/scripts/sign-updates.sh" "$asset"
+rm test-key.pem
 digest=$(sha256sum release.tar.gz | cut -d' ' -f1)
 echo "$digest  mico-linux-x86_64.tar.gz" >SHA256SUMS
 cat > release.json <<JSON
-{"tag_name":"v999.0.1","draft":false,"prerelease":false,"assets":[{"name":"mico-linux-x86_64.tar.gz","digest":"sha256:$digest"}]}
+{"tag_name":"v999.0.1","draft":false,"prerelease":false,"assets":[{"name":"mico-linux-x86_64.tar.gz","digest":"sha256:$digest","size":$(stat -c %s release.tar.gz)}]}
 JSON
 cat > tools/curl <<'MOCK'
 #!/bin/sh
@@ -33,7 +41,11 @@ while [ "$#" -gt 1 ]; do
 done
 case "$1" in
     https://api.github.com/repos/paoloose/mico-the-micophone/releases/latest) cat "$HOME/release.json" ;;
-    https://github.com/paoloose/mico-the-micophone/releases/download/v999.0.1/mico-linux-x86_64.tar.gz) cp "$HOME/release.tar.gz" "$out" ;;
+    https://github.com/paoloose/mico-the-micophone/releases/download/v999.0.1/mico-linux-x86_64.tar.gz.sig) cat "$HOME/mico-linux-x86_64.tar.gz.sig" ;;
+    https://github.com/paoloose/mico-the-micophone/releases/download/v999.0.1/mico-linux-x86_64.tar.gz)
+        head -c 512 "$HOME/release.tar.gz" >"$out"
+        sleep 1
+        cp "$HOME/release.tar.gz" "$out" ;;
     https://github.com/paoloose/mico-the-micophone/releases/latest/download/SHA256SUMS) cp "$HOME/SHA256SUMS" "$out" ;;
     https://github.com/paoloose/mico-the-micophone/releases/latest/download/mico-linux-x86_64.tar.gz)
         if [ -e "$HOME/interrupt" ]; then
@@ -75,6 +87,8 @@ for mode in external gui; do
     import -window "$id" "$base/target/update-offer.png"
     if [ "$mode" = gui ]; then
         xdotool mousemove --window "$id" 217 12 click 1
+        sleep 0.5
+        import -window "$id" "$base/target/update-progress.png"
     else
         # Re-running the download command must detect this user installation.
         sh "$base/scripts/install/install.sh"
