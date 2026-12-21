@@ -1,12 +1,12 @@
 ---
 source: crates/mico-ipc/src/lib.rs
-assertion_line: 1162
 expression: lines.concat()
 ---
-{"v":1,"id":1,"req":{"type":"hello","proto":{"major":2,"minor":12},"client":"mico-cli/0.1.0"}}
+{"v":1,"id":1,"req":{"type":"hello","proto":{"major":2,"minor":13},"client":"mico-cli/0.1.0"}}
 {"v":1,"id":2,"req":{"type":"play","clip":"airhorn"}}
 {"v":1,"id":3,"req":{"type":"set_level","target":"clips_to_mic","db":-6.0}}
 {"v":1,"id":4,"req":{"type":"update_clip","clip":"a","patch":{"hotkey":null}}}
+{"v":1,"id":5,"req":{"type":"prepare_update","stop":true}}
 {"v":1,"id":2,"err":{"code":"clip_not_found","message":"no clip named 'airhorn'"}}
 {"v":1,"id":3,"ok":{"type":"ok"}}
 {"v":1,"ev":{"type":"meters","mic":{"peak":-12.0,"rms":null},"clips":{"peak":null,"rms":null},"output":{"peak":null,"rms":null},"monitor":{"peak":null,"rms":null},"limiter_gr_db":0.0}}

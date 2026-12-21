@@ -1149,6 +1149,11 @@ mod tests {
                     },
                 },
             }),
+            encode(&RequestEnvelope {
+                v: 1,
+                id: 5,
+                req: Request::PrepareUpdate { stop: true },
+            }),
             encode(&ServerEnvelope::err(
                 2,
                 ErrorCode::ClipNotFound,
