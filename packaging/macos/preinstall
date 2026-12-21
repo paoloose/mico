@@ -16,5 +16,15 @@ if pgrep -f "$gui" >/dev/null; then
         n=$((n + 1))
     done
 fi
-# Stop only the installed backend. It owns the lifetime of its plugin hosts.
-pkill -f '^/Applications/Mico\.app/Contents/MacOS/micod-coreaudio( |$)' 2>/dev/null || true
+# The last window releases a managed daemon. Never kill a headless daemon
+# (it could be recording), or run an installed user-controlled binary as root.
+backend='^/Applications/Mico\.app/Contents/MacOS/micod-coreaudio( |$)'
+n=0
+while pgrep -f "$backend" >/dev/null; do
+    if [ "$n" -ge 10 ]; then
+        echo "Stop the Mico audio server before upgrading." >&2
+        exit 1
+    fi
+    sleep 1
+    n=$((n + 1))
+done

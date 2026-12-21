@@ -70,6 +70,11 @@ install_tree() {
     prefix=${MICO_PREFIX:-$HOME/.local}
     dest=${2:-$prefix/lib/mico}
     case "$dest" in /*) ;; *) die "use an absolute install path" ;; esac
+    parent=$(dirname "$dest")
+    mkdir -p "$parent"
+    # Share the directory lock with the restart and recovery helper.
+    exec 9<"$parent"
+    flock -n 9 || die "could not lock $parent for an update"
     if [ "$#" = 1 ]; then
         for binary in mico mico-gui; do
             path=$prefix/bin/$binary
@@ -82,14 +87,17 @@ install_tree() {
     [ ! -e "$dest" ] || { [ -f "$dest/SHA256SUMS" ] && [ -x "$dest/mico-gui" ]; } ||
         die "$dest is not a Mico installation"
     (cd "$src" && sha256sum -c --quiet SHA256SUMS) || die "damaged Mico archive"
-    parent=$(dirname "$dest")
-    mkdir -p "$parent"
     work=$(mktemp -d "$parent/.mico-upgrade.XXXXXXXX")
     cp -a "$src" "$work/new"
-    if [ -e "$dest" ]; then
-        mv -T "$dest" "$work/previous"
+    # Newer coreutils can atomically exchange nonempty directories.
+    if [ -e "$dest" ] && mv --exchange -T "$work/new" "$dest" 2>/dev/null; then
+        mv -T "$work/new" "$work/previous"
+    else
+        if [ -e "$dest" ]; then
+            mv -T "$dest" "$work/previous"
+        fi
+        mv -T "$work/new" "$dest" || die "could not replace Mico"
     fi
-    mv -T "$work/new" "$dest" || die "could not replace Mico"
     # Preserve files added locally. Never recursively delete an install folder.
     if [ -d "$work/previous" ]; then
         say "previous installation saved in $work/previous"

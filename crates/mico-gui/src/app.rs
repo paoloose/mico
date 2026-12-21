@@ -966,9 +966,20 @@ impl MicoApp {
         theme::select(ui.ctx(), self.desktop.theme);
         self.pump();
         let ctx = ui.ctx().clone();
-        self.handle_close(&ctx);
-
-        let busy = self.consumers() > 0 || self.unsaved_take();
+        let busy = self.unsaved_take()
+            || (!matches!(self.link.state(), LinkState::Off)
+                && (!self.running() || self.status.as_ref().is_none_or(|s| s.consumers != 0)));
+        // Setup posts WM_CLOSE after elevation. A call may have begun while
+        // the user was answering the prompt, or status may have gone away.
+        #[cfg(windows)]
+        let veto = busy && self.updates.as_ref().is_some_and(|u| u.installing());
+        #[cfg(not(windows))]
+        let veto = false;
+        if veto && ctx.input(|i| i.viewport().close_requested()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        } else {
+            self.handle_close(&ctx);
+        }
         if let Some(updates) = &mut self.updates
             && updates.show(ui, busy)
         {

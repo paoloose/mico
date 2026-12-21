@@ -33,7 +33,8 @@ UninstallDisplayIcon={app}\mico-gui.exe
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-CloseApplications=yes
+SetupMutex=Global\MicoSetup
+CloseApplications=no
 RestartApplications=no
 
 [Tasks]
@@ -99,6 +100,24 @@ begin
     exit;
   end;
   WasRunning := WasRunning or (Code = 10);
-  ExecAsOriginalUser(ExpandConstant('{app}\mico.exe'), 'daemon stop', '',
-    SW_HIDE, ewWaitUntilTerminated, Code);
+  { A managed backend normally exits after its last window. Only invoke the
+    guarded command if one remains. Older headless builds must stop manually. }
+  if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    ExpandConstant('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{tmp}\close-running.ps1" -CheckBackend'),
+    ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code) then
+  begin
+    Result := 'Could not check the running Mico audio server.';
+    exit;
+  end;
+  if Code = 0 then exit;
+  if (Code <> 11) or not ExecAsOriginalUser(ExpandConstant('{app}\mico.exe'), 'daemon update-stop', '',
+    SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+  begin
+    Result := 'Could not stop Mico safely. Finish calls, save recordings and stop the audio server before retrying.';
+    exit;
+  end;
+  if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    ExpandConstant('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{tmp}\close-running.ps1" -CheckBackend'),
+    ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+    Result := 'The Mico audio server is still running. Close it before retrying.';
 end;

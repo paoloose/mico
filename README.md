@@ -65,7 +65,10 @@ You can also run the installer again. Keep the same prefix for custom Linux
 installs. From an extracted Linux archive, run `sh mico/install.sh --local`
 to install under `~/.local` with an Applications menu entry. The portable
 updater saves the old directory alongside the new one in a hidden
-`.mico-upgrade.*/previous` folder. Settings, clips and plugin data remain
+`.mico-upgrade.*/previous` folder. On Linux, portable updates require
+`flock`. If the replacement exits with an error during startup, Mico tries
+to restore the previous directory and keeps the failed build under `failed`.
+A slow but running window is left open. Settings, clips and plugin data remain
 in your existing user profile. Close versions that predate update support
 before installing the first update.
 

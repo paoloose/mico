@@ -76,10 +76,16 @@ fn command(program: &str) -> Command {
 }
 
 fn run(cmd: &mut Command) -> io::Result<()> {
-    if cmd.status()?.success() {
+    let status = cmd
+        .status()
+        .map_err(|e| io::Error::other(format!("{:?}: {e}", cmd.get_program())))?;
+    if status.success() {
         Ok(())
     } else {
-        Err(io::Error::other("command failed"))
+        Err(io::Error::other(format!(
+            "{:?} failed ({status})",
+            cmd.get_program()
+        )))
     }
 }
 
@@ -100,7 +106,16 @@ fn curl() -> Command {
 
 fn check(file: &'static str) -> Option<Offer> {
     let output = curl()
-        .args(["--max-time", "15", "--max-filesize", "2097152"])
+        .args([
+            "--retry",
+            "2",
+            "--retry-max-time",
+            "60",
+            "--max-time",
+            "15",
+            "--max-filesize",
+            "2097152",
+        ])
         .arg(format!(
             "https://api.github.com/repos/{REPO}/releases/latest"
         ))
@@ -146,10 +161,17 @@ fn download(item: Offer) -> io::Result<Download> {
             item.version, item.file
         )))?;
     verify(&path, &item.hash)?;
-    Ok(Download { dir, path })
+    Ok(Download {
+        dir,
+        path,
+        #[cfg(target_os = "macos")]
+        version: item.version,
+    })
 }
 
 struct Download {
+    #[cfg(target_os = "macos")]
+    version: Version,
     dir: tempfile::TempDir,
     path: PathBuf,
 }
@@ -195,6 +217,30 @@ fn artifact(root: &Path) -> Option<&'static str> {
 }
 
 #[cfg(target_os = "linux")]
+fn system_install(args: [&str; 3], package: &Path) -> io::Result<()> {
+    let status = command("pkexec")
+        .args(args)
+        .arg(package)
+        .status()
+        .map_err(|e| {
+            io::Error::other(format!(
+                "Could not run pkexec ({e}). Use the command-line installer."
+            ))
+        })?;
+    match status.code() {
+        Some(0) => Ok(()),
+        Some(126) => Err(io::Error::other("Administrator approval was cancelled.")),
+        Some(127) => Err(io::Error::other(
+            "Authorization failed. Check the desktop authentication agent.",
+        )),
+        _ => Err(io::Error::other(format!(
+            "{} failed ({status}). Wait for other package operations to finish or install manually.",
+            args[0]
+        ))),
+    }
+}
+
+#[cfg(target_os = "linux")]
 fn install(d: Download, root: &Path) -> io::Result<()> {
     match artifact(root) {
         Some(TAR) => {
@@ -216,16 +262,14 @@ fn install(d: Download, root: &Path) -> io::Result<()> {
             }
             run(&mut cmd)
         }
-        Some(DEB) => run(command("pkexec")
-            .args(["/usr/bin/apt-get", "install", "-y"])
-            .arg(d.path)),
+        Some(DEB) => system_install(["/usr/bin/apt-get", "install", "-y"], &d.path),
         Some(RPM) => {
             let args = if Path::new("/usr/bin/dnf").is_file() {
                 ["/usr/bin/dnf", "install", "-y"]
             } else {
                 ["/usr/bin/zypper", "--non-interactive", "install"]
             };
-            run(command("pkexec").args(args).arg(d.path))
+            system_install(args, &d.path)
         }
         _ => Err(io::Error::other("installation changed")),
     }
@@ -252,27 +296,46 @@ fn install(d: Download, _: &Path) -> io::Result<()> {
     copied?;
     fs::remove_dir(mount)?;
     fs::remove_file(d.path)?;
-    command("/bin/sh")
-        .args([
-            "-c",
-            r#"/usr/bin/open -W "$1"; unlink "$1" && rmdir "$2""#,
-            "mico",
-        ])
+    run(command("/bin/sh")
+        .args(["-c", include_str!("updates/macos.sh"), "mico"])
         .arg(package)
         .arg(d.dir.path())
-        .spawn()?;
-    let _ = d.dir.keep();
-    Ok(())
+        .arg(d.version.to_string()))
 }
 
 #[cfg(windows)]
 fn install(d: Download, _: &Path) -> io::Result<()> {
-    command("powershell.exe").env("MICO_SETUP", &d.path).args(["-NoProfile","-NonInteractive","-Command",r#"
-        try { Start-Process -FilePath $env:MICO_SETUP -ArgumentList '/SILENT','/NORESTART','/MICORESTART=1' -Wait -ErrorAction Stop }
-        finally { Remove-Item -LiteralPath $env:MICO_SETUP; [IO.Directory]::Delete((Split-Path $env:MICO_SETUP)) }
-    "#]).spawn()?;
-    let _ = d.dir.keep();
-    Ok(())
+    run(command("powershell.exe").env("MICO_SETUP", &d.path).args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        include_str!("updates/windows.ps1"),
+    ]))
+}
+
+fn lock_update(dir: &Path) -> io::Result<fs::File> {
+    fs::create_dir_all(dir)?;
+    let lock = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join("update.lock"))?;
+    lock.try_lock().map_err(|e| {
+        io::Error::other(format!(
+            "Cannot lock update. Another window may be updating Mico ({e})."
+        ))
+    })?;
+    Ok(lock)
+}
+
+fn prepare(root: &Path) -> io::Result<()> {
+    let mut cli =
+        mico_ipc::helper_command(root.join(format!("mico{}", std::env::consts::EXE_SUFFIX)));
+    run(cli.args(["daemon", "update-check"])).map_err(|e| {
+        io::Error::other(format!(
+            "Cannot confirm audio is idle. Finish calls and save recordings. {e}"
+        ))
+    })
 }
 
 enum State {
@@ -281,8 +344,9 @@ enum State {
     Downloading,
     Ready(Download),
     Installing,
+    #[cfg(target_os = "linux")]
     Installed,
-    Failed,
+    Failed(String),
 }
 
 pub(crate) struct Updates {
@@ -291,7 +355,10 @@ pub(crate) struct Updates {
     worker: Option<Receiver<State>>,
     #[cfg(target_os = "linux")]
     inode: u64,
+    #[cfg(target_os = "linux")]
+    directory: String,
     next_poll: Instant,
+    lock: Option<fs::File>,
 }
 
 impl Updates {
@@ -310,13 +377,18 @@ impl Updates {
         if !root.join("SHA256SUMS").is_file() {
             return None;
         }
+        #[cfg(target_os = "linux")]
+        let directory = root.metadata().ok()?;
         let mut this = Self {
+            #[cfg(target_os = "linux")]
+            directory: format!("{}:{}", directory.dev(), directory.ino()),
             root,
             state: State::Idle,
             worker: None,
             #[cfg(target_os = "linux")]
             inode: exe.metadata().ok()?.ino(),
             next_poll: Instant::now(),
+            lock: None,
         };
         let path = this.root.clone();
         this.work(move || {
@@ -347,18 +419,19 @@ impl Updates {
             && self.root.join("SHA256SUMS").exists()
     }
 
+    #[cfg(windows)]
+    pub fn installing(&self) -> bool {
+        matches!(self.state, State::Installing)
+    }
+
     pub fn show(&mut self, ui: &mut egui::Ui, busy: bool) -> bool {
         #[cfg(target_os = "macos")]
         if self.root == Path::new("/Applications/Mico.app/Contents/MacOS")
             && Instant::now() >= self.next_poll
         {
             self.next_poll = Instant::now() + Duration::from_secs(1);
-            if Path::new("/var/run/mico-installing").is_dir() {
-                if !busy {
-                    return true;
-                }
-            } else if matches!(self.state, State::Installed) {
-                self.state = State::Idle;
+            if Path::new("/var/run/mico-installing").is_dir() && !busy {
+                return true;
             }
         }
         if let Some(rx) = &self.worker {
@@ -369,16 +442,23 @@ impl Updates {
                     self.next_poll = Instant::now() + Duration::from_secs(5);
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    self.state = State::Failed;
+                    self.state = State::Failed("Update worker stopped unexpectedly.".into());
                     self.worker = None;
                 }
                 Err(_) => {}
             }
         }
         #[cfg(target_os = "linux")]
-        if self.worker.is_none() && Instant::now() >= self.next_poll {
+        if self.worker.is_none()
+            && matches!(self.state, State::Idle | State::Available(_))
+            && Instant::now() >= self.next_poll
+        {
             self.next_poll = Instant::now() + Duration::from_secs(4);
             if self.replaced() && !busy {
+                let Ok(lock) = lock_update(&mico_config::Paths::from_env().state_dir) else {
+                    return false;
+                };
+                self.lock = Some(lock);
                 let root = self.root.clone();
                 self.work(move || {
                     if run(command("sha256sum").current_dir(&root).args([
@@ -396,34 +476,24 @@ impl Updates {
                 self.state = State::Installing;
             }
         }
+        #[cfg(target_os = "linux")]
         if matches!(self.state, State::Installed) && !busy {
-            #[cfg(target_os = "linux")]
+            if self.replaced()
+                && command("/bin/sh")
+                    .args(["-c", include_str!("updates/restart.sh"), "mico-restart"])
+                    .arg(std::process::id().to_string())
+                    .arg(&self.root)
+                    .arg(&self.directory)
+                    .spawn()
+                    .is_ok()
             {
-                if self.replaced()
-                    && command("/bin/sh")
-                        .args([
-                            "-c",
-                            r#"
-                        while kill -0 "$1" 2>/dev/null; do sleep 0.2; done
-                        "$2/mico" daemon stop
-                        exec "$2/mico-gui"
-                    "#,
-                            "mico-restart",
-                        ])
-                        .arg(std::process::id().to_string())
-                        .arg(&self.root)
-                        .spawn()
-                        .is_ok()
-                {
-                    self.state = State::Idle;
-                    return true;
-                }
-                self.state = State::Failed;
-            }
-            #[cfg(windows)]
-            if Instant::now() >= self.next_poll {
                 self.state = State::Idle;
+                return true;
             }
+            self.state = State::Failed("Could not restart Mico. Reopen it manually.".into());
+        }
+        if matches!(self.state, State::Idle | State::Failed(_)) {
+            self.lock = None;
         }
         if matches!(self.state, State::Idle) {
             return false;
@@ -436,7 +506,18 @@ impl Updates {
                         && let State::Available(item) =
                             std::mem::replace(&mut self.state, State::Downloading)
                     {
-                        self.work(move || download(item).map_or(State::Failed, State::Ready));
+                        match lock_update(&mico_config::Paths::from_env().state_dir) {
+                            Ok(lock) => {
+                                self.lock = Some(lock);
+                                self.work(move || {
+                                    download(item).map_or_else(
+                                        |e| State::Failed(format!("Download failed. {e}")),
+                                        State::Ready,
+                                    )
+                                });
+                            }
+                            Err(e) => self.state = State::Failed(e.to_string()),
+                        }
                     }
                     if ui.button("Later").clicked() && matches!(self.state, State::Available(_)) {
                         self.state = State::Idle;
@@ -449,19 +530,44 @@ impl Updates {
                 State::Ready(_) if !busy => {
                     if let State::Ready(d) = std::mem::replace(&mut self.state, State::Installing) {
                         let root = self.root.clone();
-                        self.work(move || {
-                            install(d, &root).map_or(State::Failed, |_| State::Installed)
-                        });
+                        self.work(
+                            move || match prepare(&root).and_then(|()| install(d, &root)) {
+                                Err(e) => {
+                                    State::Failed(format!("Installation cancelled or failed. {e}"))
+                                }
+                                #[cfg(target_os = "linux")]
+                                Ok(()) => State::Installed,
+                                #[cfg(not(target_os = "linux"))]
+                                Ok(()) => State::Idle,
+                            },
+                        );
                     }
                 }
-                State::Ready(_) | State::Installed if busy => {
-                    ui.label("Finish your call and save your recording to restart Mico.");
-                    if matches!(self.state, State::Ready(_)) && ui.button("Cancel").clicked() {
+                State::Ready(_) => {
+                    ui.label(
+                        "Waiting for audio status, calls and unsaved recordings before updating.",
+                    );
+                    if ui.button("Cancel").clicked() {
                         self.state = State::Idle;
                     }
                 }
-                State::Failed => {
-                    ui.label("Update couldn't finish.");
+                #[cfg(target_os = "linux")]
+                State::Installed if busy => {
+                    ui.label(
+                        "Waiting for audio status, calls and unsaved recordings before restart.",
+                    );
+                }
+                State::Failed(reason) => {
+                    ui.label(reason);
+                    if ui.button("Check again").clicked() {
+                        let root = self.root.clone();
+                        self.state = State::Idle;
+                        self.work(move || {
+                            artifact(&root)
+                                .and_then(check)
+                                .map_or(State::Idle, State::Available)
+                        });
+                    }
                     if ui.button("Download manually").clicked() {
                         let _ = crate::open_external(&format!(
                             "https://github.com/{REPO}/releases/latest"
@@ -516,6 +622,15 @@ mod tests {
         r.assets[0].digest = None;
         assert!(offer(r, "app").is_none());
     }
+    #[test]
+    fn update_lock_releases_on_drop() {
+        let dir = tempfile::tempdir().unwrap();
+        let guard = lock_update(dir.path()).unwrap();
+        assert!(lock_update(dir.path()).is_err());
+        drop(guard);
+        lock_update(dir.path()).unwrap();
+    }
+
     #[test]
     fn verify_download_before_install() {
         let dir = tempfile::tempdir().unwrap();
