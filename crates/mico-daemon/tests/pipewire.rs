@@ -888,6 +888,9 @@ fn rnnoise_lv2_denoises_the_live_mic() {
     assert!(stack.wait_node("mico_mic", Duration::from_secs(10)));
     let mut c = connect(&d.socket);
     wait_plugin(&mut c, RNNOISE);
+    // Keep the same live source through dry, wet and bypass measurements.
+    // Reopening capture between them also resets the effects bridge.
+    c.request(Request::HoldMic { on: true }).unwrap();
     let rms = |rec: &[Vec<f32>]| {
         let x = &rec[0][48_000..rec[0].len() - 4800];
         10.0 * (x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / x.len() as f64).log10()
@@ -916,6 +919,24 @@ fn rnnoise_lv2_denoises_the_live_mic() {
     );
     let e = effect(&mut c, &id);
     assert!(e.params.iter().any(|p| p.key == "vad_threshold"), "{e:?}");
+    // Running means the host started. Wait for audio to traverse the slot
+    // and the wet crossfade to finish before measuring the complete take.
+    let mut meters = connect(&d.socket);
+    meters
+        .request(Request::Subscribe {
+            topics: vec![mico_ipc::Topic::Meters],
+        })
+        .unwrap();
+    assert!(
+        wait_until(Duration::from_secs(10), || {
+            matches!(meters.next_event(Some(Duration::from_millis(100))).unwrap(),
+            Some(mico_ipc::Event::Meters(m)) if m.effects.iter().any(|fx|
+                fx.id == id && fx.input_rms > -40.0 && fx.output.is_some_and(|o| o.rms < -50.0)))
+        }),
+        "RNNoise did not start processing live noise\n{}",
+        d.log()
+    );
+    drop(meters);
     let after = rms(&stack.record("mico_mic", 4.0, false).unwrap());
     assert!(
         after < before - 20.0,

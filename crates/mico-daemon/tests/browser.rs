@@ -16,7 +16,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use mico_ipc::{Client, Request, Response};
-use mico_testkit::signal::{sine, tone_db};
+use mico_testkit::signal::{db, sine, tone_amplitude};
 use mico_testkit::stack::wait_until;
 use mico_testkit::{AudioStack, StackOptions};
 use serde_json::Value;
@@ -183,7 +183,14 @@ fn chromium_playback_reaches_mico_mic_through_a_mix() {
         "Chromium signal did not appear on the application, Mix and Mico Mic meters"
     );
     for channel in &recorded {
-        let level = tone_db(&channel[48_000..], 1700.0);
+        // Match the browser's phase-independent 100 ms power measurement.
+        let blocks = channel[48_000..].chunks_exact(4800);
+        let count = blocks.len();
+        assert!(count > 0);
+        let power = blocks
+            .map(|b| tone_amplitude(b, 1700.0).powi(2))
+            .sum::<f32>();
+        let level = db((power / count as f32).sqrt());
         assert!(
             level > -27.0,
             "browser playback is {level:.1} dBFS\n{}",
@@ -208,9 +215,7 @@ fn browser_captures_mico_mic_like_a_video_call() {
     }
 
     let stack = AudioStack::start(StackOptions::default()).unwrap();
-    let _mic = stack
-        .fake_mic("test_mic", &sine(1000.0, -12.0, 48_000))
-        .unwrap();
+    let mut _mic = None;
     let d = stack
         .spawn_micod(
             Path::new(env!("CARGO_BIN_EXE_micod-pipewire")),
@@ -256,6 +261,13 @@ fn browser_captures_mico_mic_like_a_video_call() {
         eprintln!("{v}");
         match v["event"].as_str() {
             Some("devices") => {
+                // pw-cat ends after 120 s. Cold browser startup can exceed that.
+                _mic = Some(
+                    stack
+                        .fake_mic("test_mic", &sine(1000.0, -12.0, 48_000))
+                        .unwrap(),
+                );
+                writeln!(stdin, "capture").unwrap();
                 let labels: Vec<&str> = v["devices"]
                     .as_array()
                     .unwrap()

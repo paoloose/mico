@@ -55,7 +55,20 @@ async function analyse(stream, seconds, freqs) {
   const { x, rate } = await record(stream, seconds);
   // skip the first 300 ms (device start-up)
   const body = x.subarray(Math.min(x.length, Math.floor(rate * 0.3)));
-  const tones = {}; for (const f of freqs) tones[f] = goertzel(body, f, rate);
+  // Independent clocks can drift or slip a period. Average power over
+  // 100 ms blocks so a phase change cannot cancel the entire recording.
+  const tones = {};
+  const block = Math.floor(rate / 10);
+  const count = Math.floor(body.length / block);
+  if (!count) throw new Error('No complete audio measurement block');
+  for (const f of freqs) {
+    let power = 0;
+    for (let i = 0; i < count; i++) {
+      const db = goertzel(body.subarray(i * block, (i + 1) * block), f, rate);
+      power += 10 ** (db / 10);
+    }
+    tones[f] = 10 * Math.log10(power / count);
+  }
   return { samples: body.length, rate, rms_db: rmsDb(body), tones };
 }
 async function devices() {
@@ -146,6 +159,8 @@ try {
     const devs = await page.evaluate(() => devices());
     out({ event: 'devices', browser: which, version: browser.version(), devices: devs.map(d => d.label) });
 
+    // The fixture starts its finite microphone signal after browser startup.
+    await waitLine();
     const freqs = [1000, 3000];
     let raw = await page.evaluate(async ([l, f]) => { window.s = await open(l, false); return analyse(window.s, 1.5, f); }, [label, freqs]);
     // Mico opens the real mic when the browser starts recording; on a loaded machine that can
