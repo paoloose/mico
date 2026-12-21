@@ -6,8 +6,8 @@ tmp=$(mktemp -d)
 mount=$tmp/mount
 mkdir "$mount"
 trap 'hdiutil detach "$mount" >/dev/null 2>&1 || :' EXIT
-curl -fLsS --retry 3 https://github.com/paoloose/mico-the-micophone/releases/download/v0.4.6/mico-macos.dmg -o "$tmp/old.dmg"
-echo "377efd55f8300252df479450127bcfe0d1dfb35fd390ccaeca342d0053448c0a  $tmp/old.dmg" | shasum -a 256 -c -
+curl -fLsS --retry 3 https://github.com/paoloose/mico-the-micophone/releases/download/v0.5.2/mico-macos.dmg -o "$tmp/old.dmg"
+echo "5894ba11274589fa44c3bfaa53dd43b08c8f5a1ca751a7fefb47962c97f15830  $tmp/old.dmg" | shasum -a 256 -c -
 install_image() {
     hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$1"
     if ! sudo installer -verboseR -pkg "$mount/Install Mico.pkg" -target /; then
@@ -23,13 +23,13 @@ install_image() {
     codesign --verify --deep --strict /Applications/Mico.app
     test "$(/Applications/Mico.app/Contents/MacOS/mico --version)" = "mico $2"
 }
-# v0.4.6 can hang in AudioDeviceCreateIOProcID on hosted VMs. Exercise
+# The legacy backend can hang in AudioDeviceCreateIOProcID on hosted VMs. Exercise
 # the offline upgrade here, and the live daemon veto on a separate VM.
 # Only the baseline GUI inherits this unsupported backend selection.
 test -z "$(launchctl getenv MICO_BACKEND || :)"
 trap 'launchctl unsetenv MICO_BACKEND || :; hdiutil detach "$mount" >/dev/null 2>&1 || :' EXIT
 launchctl setenv MICO_BACKEND offline-test
-install_image "$tmp/old.dmg" 0.4.6
+install_image "$tmp/old.dmg" 0.5.2
 pgrep -f '^/Applications/Mico[.]app/Contents/MacOS/mico-gui( |$)' >/dev/null
 launchctl unsetenv MICO_BACKEND
 trap 'hdiutil detach "$mount" >/dev/null 2>&1 || :' EXIT

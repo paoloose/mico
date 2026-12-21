@@ -284,7 +284,7 @@ public key requires a transition release trusted by existing installations.
 
 #### Previous-release verification
 
-The upgrade workflows install a digest-pinned v0.4.6 baseline and upgrade
+The upgrade workflows install a digest-pinned v0.5.2 baseline and upgrade
 to the branch packages. Windows uses x64 and ARM64 runners. Disposable macOS
 runners exercise both architectures with the system package installer.
 For Linux run `CONTAINER_RUNTIME=podman sh scripts/test-linux-packages.sh dist`
