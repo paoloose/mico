@@ -228,13 +228,18 @@ repository secret `CLOUDFLARE_API_TOKEN`. The movie renderer and required tools 
 ### Desktop updates
 
 Build and run the Linux upgrade smoke test in a disposable X11 display.
-It requires Xvfb, xauth, xdotool, xprop, ImageMagick and desktop-file-utils. No
+It requires Python 3, flock, Xvfb, xauth, xdotool, xprop, ImageMagick and desktop-file-utils. No
 system package is installed. The debug GUI runs against a fake release,
 CLI and daemon in a temporary home. The test checks a bad checksum, command
 reinstallation and the in-app button. The replacement executable records
-its launch. See `target/update-offer.png` for the actual offer.
+its launch. The fixture withholds status, reports one listener and then clears
+it. See `target/update-offer.png` and `target/update-waiting.png`. The separate
+recovery test covers lock contention, shutdown refusal, early crash and health.
+Both run in the portable updates workflow. The gate skips the graphical test
+when its desktop dependencies are missing.
 
 ```sh
+sh scripts/test-update-recovery.sh
 cargo build -p mico-gui
 xvfb-run -a -s '-screen 0 1360x900x24' sh scripts/test-updates.sh
 ```

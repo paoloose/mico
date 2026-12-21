@@ -475,6 +475,8 @@ fn mic_is_opened_only_while_an_app_records_the_virtual_mic() {
         stack.wait_no_node("mico_capture", Duration::from_secs(5)),
         "mic left open"
     );
+    c.request(Request::PrepareUpdate { stop: true }).unwrap();
+    assert!(stack.wait_no_node("mico_mic", Duration::from_secs(5)));
 }
 
 #[test]

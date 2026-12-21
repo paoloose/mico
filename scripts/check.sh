@@ -20,4 +20,15 @@ fi
 if rustup target list --installed 2>/dev/null | grep -q aarch64-pc-windows-msvc; then
     sh scripts/check-windows.sh aarch64-pc-windows-msvc
 fi
+if [ "$(uname -sm)" = "Linux x86_64" ]; then
+    sh scripts/test-update-recovery.sh
+    if command -v xvfb-run >/dev/null && command -v xdotool >/dev/null &&
+        command -v xprop >/dev/null && command -v import >/dev/null &&
+        command -v desktop-file-validate >/dev/null && command -v python3 >/dev/null; then
+        cargo build -q -p mico-gui
+        xvfb-run -a -s '-screen 0 1360x900x24' sh scripts/test-updates.sh
+    else
+        echo "skipping graphical updater smoke (see docs/development.md)"
+    fi
+fi
 echo "all checks passed"
